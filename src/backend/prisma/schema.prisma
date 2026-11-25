@@ -25,6 +25,7 @@ model User {
   createdEvents   FamilyEvent[]        @relation("EventCreator")
   eventGuests     EventGuest[]
   notifications   Notification[]
+  bookFiles       FamilyBookFile[]
 }
 
 enum Gender {
@@ -57,7 +58,12 @@ model FamilyTree {
   name          String
   description   String?
   coverUrl      String?
+  coverPublicId String?
   originPlace   String?
+  /// Nguồn gốc dòng họ, in ở đầu cuốn gia phả.
+  originStory   String?
+  /// Quy ước của dòng họ.
+  clanRules     String?
   createdById   String
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
@@ -67,9 +73,32 @@ model FamilyTree {
   memberships   Membership[]
   invitations   Invitation[]
   events        FamilyEvent[]
+  bookFiles     FamilyBookFile[]
 
   @@index([createdById, updatedAt])
 }
+
+/// Một bản cuốn gia phả PDF đã tạo. File lưu ở Cloudinary dạng riêng tư (raw, private),
+/// chỉ tải qua API sau khi kiểm tra quyền.
+model FamilyBookFile {
+  id             String     @id @default(cuid())
+  treeId         String
+  name           String
+  publicId       String     @unique
+  bytes          Int
+  pageCount      Int
+  paperSize      String
+  maxGenerations Int
+  sections       String[]
+  includePhotos  Boolean
+  createdById    String?
+  createdAt      DateTime   @default(now())
+  tree           FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  createdBy      User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([treeId, createdAt])
+}
+
 
 enum EventCategory {
   DEATH_ANNIVERSARY
@@ -237,6 +266,10 @@ model Person {
   biography          String?
   notes              String?
   burialPlace        String?
+  /// Ngày giỗ âm lịch nhập tay. Có thì dùng thay cho ngày đổi từ deathDate.
+  deathLunarDay      Int?
+  deathLunarMonth    Int?
+  deathLunarLeap     Boolean            @default(false)
   avatarUrl          String?
   avatarPublicId     String?
   createdAt          DateTime           @default(now())

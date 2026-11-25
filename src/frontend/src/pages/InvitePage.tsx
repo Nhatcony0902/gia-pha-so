@@ -40,7 +40,7 @@ export function InvitePage() {
           : "Đã tham gia gia phả",
         "success",
       );
-      navigate(`/trees/${result.treeId}/tree`, { replace: true });
+      navigate(`/trees/${result.treeId}/overview`, { replace: true });
     },
     onError: (error) =>
       notice.alert(

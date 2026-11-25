@@ -22,6 +22,8 @@ import { HomePage } from "../pages/HomePage";
 import { InvitePage } from "../pages/InvitePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
+import { BookPage } from "../pages/BookPage";
+import { TreeOverviewPage } from "../pages/TreeOverviewPage";
 
 function LegacyTreeRedirect() {
   const { treeId } = useParams();
@@ -33,7 +35,9 @@ function LegacyTreeRedirect() {
       ? "members"
       : legacyTab === "relationships"
         ? "relationships"
-        : "tree";
+        : legacyTab === "tree" || params.has("person")
+          ? "tree"
+          : "overview";
   params.delete("tab");
   const remainingSearch = params.toString();
   return (
@@ -75,6 +79,14 @@ export function App() {
                     }
                   />
                   <Route
+                    path="/trees/:treeId/overview"
+                    element={
+                      <ProtectedRoute>
+                        <TreeOverviewPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/trees/:treeId/tree"
                     element={
                       <ProtectedRoute>
@@ -111,6 +123,14 @@ export function App() {
                     element={
                       <ProtectedRoute>
                         <ChatPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/book"
+                    element={
+                      <ProtectedRoute>
+                        <BookPage />
                       </ProtectedRoute>
                     }
                   />

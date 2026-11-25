@@ -9,6 +9,8 @@ import { TreesModule } from "./modules/trees/trees.module.js";
 import { MembershipsModule } from "./modules/memberships/memberships.module.js";
 import { EventsModule } from "./modules/events/events.module.js";
 import { AiModule } from "./modules/ai/ai.module.js";
+import { BookModule } from "./modules/book/book.module.js";
+import { OverviewModule } from "./modules/overview/overview.module.js";
 
 @Module({
   imports: [
@@ -20,6 +22,8 @@ import { AiModule } from "./modules/ai/ai.module.js";
     MembershipsModule,
     EventsModule,
     AiModule,
+    BookModule,
+    OverviewModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

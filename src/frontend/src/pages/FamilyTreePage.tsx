@@ -346,17 +346,15 @@ export function FamilyTreePage({
         items={[
           { label: "Trang chủ", to: "/" },
           { label: "Danh sách gia phả", to: "/trees" },
+          { label: graph.data.tree.name, to: `/trees/${treeId}/overview` },
           {
-            label: graph.data.tree.name,
-            ...(activeTab === "tree" ? {} : { to: `/trees/${treeId}/tree` }),
+            label:
+              activeTab === "tree"
+                ? "Cây gia phả"
+                : activeTab === "members"
+                  ? "Thành viên"
+                  : "Quan hệ",
           },
-          ...(activeTab === "tree"
-            ? []
-            : [
-                {
-                  label: activeTab === "members" ? "Thành viên" : "Quan hệ",
-                },
-              ]),
         ]}
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-[#5d7167] min-[801px]:w-auto">

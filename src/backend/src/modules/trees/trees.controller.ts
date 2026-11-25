@@ -60,6 +60,14 @@ export class TreesController {
     return this.trees.deleteTree(treeId, request.user.userId);
   }
 
+  @Post(":treeId/uploads/signature")
+  coverSignature(
+    @Param("treeId") treeId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.trees.treeCoverSignature(treeId, request.user.userId);
+  }
+
   @Get(":treeId/graph")
   graph(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {
     return this.trees.graph(treeId, request.user.userId);

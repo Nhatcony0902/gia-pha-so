@@ -21,6 +21,10 @@ import type {
   RelatedPerson,
   TreeRole,
 } from "@family-tree/shared-types";
+import {
+  destroyPrivateFile,
+  requireCloudinary,
+} from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type {
   AddPersonImageDto,
@@ -37,6 +41,31 @@ import {
 } from "./relationship-validation.js";
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
+
+/** Ngày giỗ âm lịch nhập tay phải có đủ cả ngày lẫn tháng, hoặc để trống cả hai. */
+function assertLunarDeathDate(
+  day: number | null | undefined,
+  month: number | null | undefined,
+) {
+  const hasDay = day !== null && day !== undefined;
+  const hasMonth = month !== null && month !== undefined;
+  if (!hasDay && !hasMonth) return;
+  const valid =
+    hasDay &&
+    hasMonth &&
+    Number.isInteger(day) &&
+    Number.isInteger(month) &&
+    day >= 1 &&
+    day <= 30 &&
+    month >= 1 &&
+    month <= 12;
+  if (!valid)
+    throw new BadRequestException({
+      code: "INVALID_LUNAR_DEATH_DATE",
+      message:
+        "Ngày giỗ âm lịch cần đủ ngày (1–30) và tháng (1–12), hoặc để trống cả hai",
+    });
+}
 
 /** Kèm số người và vai trò của chính user trong gia phả, dùng cho `summary`. */
 const summaryInclude = (userId: string) => ({
@@ -148,27 +177,67 @@ export class TreesService {
   }
 
   async updateTree(treeId: string, userId: string, body: UpdateTreeDto) {
-    await this.writableTree(treeId, userId);
+    const current = await this.writableTree(treeId, userId);
     const name = body.name?.trim();
     if (body.name !== undefined && !name)
       throw new BadRequestException({
         code: "TREE_NAME_REQUIRED",
         message: "Tên gia phả không được để trống",
       });
+    const text = (value: string | null | undefined) =>
+      value === undefined ? undefined : value?.trim() || null;
     const tree = await this.prisma.familyTree.update({
       where: { id: treeId },
-      data: { ...body, ...(name ? { name } : {}) },
+      data: {
+        ...(name ? { name } : {}),
+        description: text(body.description),
+        originPlace: text(body.originPlace),
+        originStory: text(body.originStory),
+        clanRules: text(body.clanRules),
+        coverUrl: body.coverUrl,
+        // Bỏ ảnh đại diện thì bỏ luôn public id của ảnh đó.
+        coverPublicId:
+          body.coverPublicId !== undefined
+            ? body.coverPublicId
+            : body.coverUrl !== undefined
+              ? null
+              : undefined,
+      },
       include: summaryInclude(userId),
     });
+    if (current.coverPublicId && current.coverPublicId !== tree.coverPublicId)
+      // Ảnh cũ không xoá được thì chỉ còn sót trên Cloudinary, gia phả vẫn đã cập nhật.
+      await this.destroyCloudinaryAsset(current.coverPublicId).catch(() => {});
     return this.summary(tree);
   }
 
-  async deleteTree(treeId: string, userId: string) {
+  /** Chữ ký để trình duyệt tải ảnh đại diện của gia phả thẳng lên Cloudinary. */
+  async treeCoverSignature(
+    treeId: string,
+    userId: string,
+  ): Promise<CloudinarySignature> {
     await this.writableTree(treeId, userId);
-    const memberships = await this.prisma.familyTreePerson.findMany({
-      where: { treeId },
-      select: { personId: true },
-    });
+    const { cloudName, apiKey, secret } = requireCloudinary();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = `gia-pha-so/trees/${treeId}/cover`;
+    const signature = createHash("sha1")
+      .update(`folder=${folder}&timestamp=${timestamp}${secret}`)
+      .digest("hex");
+    return { cloudName, apiKey, timestamp, signature, folder };
+  }
+
+  async deleteTree(treeId: string, userId: string) {
+    const tree = await this.writableTree(treeId, userId);
+    const [memberships, bookFiles] = await Promise.all([
+      this.prisma.familyTreePerson.findMany({
+        where: { treeId },
+        select: { personId: true },
+      }),
+      this.prisma.familyBookFile.findMany({
+        where: { treeId },
+        select: { publicId: true },
+      }),
+    ]);
     await this.prisma.$transaction(async (tx) => {
       await tx.relationship.deleteMany({ where: { treeId } });
       await tx.familyTreePerson.deleteMany({ where: { treeId } });
@@ -178,6 +247,20 @@ export class TreesService {
           await tx.person.delete({ where: { id: personId } });
       }
     });
+    // Dọn file trên Cloudinary sau khi đã xoá trong DB; lỗi thì chỉ còn sót file, không chặn việc xoá.
+    if (tree.coverPublicId)
+      await this.destroyCloudinaryAsset(tree.coverPublicId).catch(() => {});
+    if (bookFiles.length)
+      try {
+        const cloudinary = requireCloudinary();
+        await Promise.all(
+          bookFiles.map(({ publicId }) =>
+            destroyPrivateFile(cloudinary, publicId).catch(() => {}),
+          ),
+        );
+      } catch {
+        // Cloudinary chưa cấu hình thì không có gì để dọn.
+      }
     return { success: true };
   }
 
@@ -254,6 +337,7 @@ export class TreesService {
         code: "PERSON_NAME_REQUIRED",
         message: "Họ và tên thành viên không được để trống",
       });
+    assertLunarDeathDate(body.deathLunarDay, body.deathLunarMonth);
     const { birthDate, deathDate, socialLinks, ...fields } = body;
     const person = await this.prisma.person.create({
       data: {
@@ -797,6 +881,9 @@ export class TreesService {
       biography: person.biography,
       notes: person.notes,
       burialPlace: person.burialPlace,
+      deathLunarDay: person.deathLunarDay,
+      deathLunarMonth: person.deathLunarMonth,
+      deathLunarLeap: person.deathLunarLeap,
       images: person.images.map((image) => ({
         id: image.id,
         url: image.url,
@@ -841,7 +928,15 @@ export class TreesService {
     userId: string,
     body: UpdatePersonDto,
   ) {
-    await this.ownedPerson(treeId, personId, userId);
+    const current = await this.ownedPerson(treeId, personId, userId);
+    assertLunarDeathDate(
+      body.deathLunarDay === undefined
+        ? current.deathLunarDay
+        : body.deathLunarDay,
+      body.deathLunarMonth === undefined
+        ? current.deathLunarMonth
+        : body.deathLunarMonth,
+    );
     if (body.fullName !== undefined && !body.fullName.trim())
       throw new BadRequestException({
         code: "PERSON_NAME_REQUIRED",

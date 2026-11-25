@@ -233,7 +233,7 @@ function ChatView({ treeId }: { treeId: string }) {
         items={[
           { label: "Trang chủ", to: "/" },
           { label: "Danh sách gia phả", to: "/trees" },
-          { label: info.treeName, to: `/trees/${treeId}/tree` },
+          { label: info.treeName, to: `/trees/${treeId}/overview` },
           { label: "Hỏi đáp AI" },
         ]}
       >

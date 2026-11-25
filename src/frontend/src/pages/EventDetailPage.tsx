@@ -541,7 +541,7 @@ export function EventDetailPage() {
           items={[
             { label: "Trang chủ", to: "/" },
             { label: "Danh sách gia phả", to: "/trees" },
-            { label: treeName, to: `/trees/${treeId}/tree` },
+            { label: treeName, to: `/trees/${treeId}/overview` },
             { label: "Dòng thời gian", to: `/trees/${treeId}/timeline` },
             { label: isCreating ? "Thêm sự kiện" : detail?.title ?? "Sự kiện" },
           ]}

@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  BookOpen,
   Check,
   ChevronDown,
   Clock3,
   GitFork,
+  LayoutDashboard,
   List,
   Network,
   Plus,
@@ -25,11 +27,13 @@ import { primaryButtonClass } from "../lib/ui-classes";
 import { NotificationBell } from "./NotificationBell";
 
 const treeNavItems = [
+  { view: "overview", label: "Tổng quan", Icon: LayoutDashboard },
   { view: "tree", label: "Cây gia phả", Icon: Network },
   { view: "members", label: "Thành viên", Icon: List },
   { view: "relationships", label: "Quan hệ", Icon: GitFork },
   { view: "timeline", label: "Dòng thời gian", Icon: Clock3 },
   { view: "chat", label: "Hỏi đáp AI", Icon: Sparkles },
+  { view: "book", label: "Xuất gia phả", Icon: BookOpen },
 ] as const;
 
 const menuItemClass = ({ isActive }: { isActive: boolean }) =>
@@ -56,11 +60,9 @@ export function Navbar() {
       ? "timeline"
       : treePathSegment === "persons"
         ? "members"
-        : ["tree", "members", "relationships", "timeline", "chat"].includes(
-              treePathSegment,
-            )
+        : treeNavItems.some((item) => item.view === treePathSegment)
           ? treePathSegment
-          : "tree";
+          : "overview";
   const availableTrees = [
     ...(trees.data?.createdByMe ?? []),
     ...(trees.data?.sharedWithMe ?? []),
@@ -253,8 +255,8 @@ export function Navbar() {
           onClick={() => setOpen(false)}
         >
           <Icon size={16} className="shrink-0" />
-          {/* Màn hình vừa (901–1199px) không đủ chỗ cho 5 mục: chỉ hiện icon, chữ vẫn có cho trình đọc màn hình. */}
-          <span className="whitespace-nowrap min-[901px]:max-[1199px]:sr-only">
+          {/* Màn hình vừa (901–1439px) không đủ chỗ cho 7 mục: chỉ hiện icon, chữ vẫn có cho trình đọc màn hình. */}
+          <span className="whitespace-nowrap min-[901px]:max-[1439px]:sr-only">
             {label}
           </span>
         </NavLink>

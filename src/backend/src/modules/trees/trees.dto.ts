@@ -16,6 +16,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Max,
   MaxLength,
   Min,
 } from "class-validator";
@@ -31,11 +32,14 @@ export class CreateTreeDto {
 
 export class UpdateTreeDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(200) name?: string;
-  @IsOptional() @IsString() @MaxLength(2000) description?: string | null;
+  @IsOptional() @IsString() @MaxLength(6000) description?: string | null;
   @IsOptional()
   @IsUrl({ require_protocol: true })
   coverUrl?: string | null;
+  @IsOptional() @IsString() @MaxLength(300) coverPublicId?: string | null;
   @IsOptional() @IsString() @MaxLength(500) originPlace?: string | null;
+  @IsOptional() @IsString() @MaxLength(6000) originStory?: string | null;
+  @IsOptional() @IsString() @MaxLength(6000) clanRules?: string | null;
 }
 
 export class UpdatePersonDto {
@@ -73,6 +77,9 @@ export class UpdatePersonDto {
   @IsOptional() @IsString() biography?: string | null;
   @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsString() burialPlace?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(30) deathLunarDay?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(12) deathLunarMonth?: number | null;
+  @IsOptional() @IsBoolean() deathLunarLeap?: boolean;
   @IsOptional() @IsUrl({ require_protocol: true }) avatarUrl?: string | null;
   @IsOptional() @IsString() avatarPublicId?: string | null;
 }

@@ -62,8 +62,13 @@ type Field = {
     | "precision"
     | "boolean"
     | "aliases"
-    | "json";
+    | "json"
+    | "number"
+    | "leap";
   span?: boolean;
+  min?: number;
+  max?: number;
+  hint?: string;
 };
 const sections: Array<{ title: string; fields: Field[] }> = [
   {
@@ -103,6 +108,22 @@ const sections: Array<{ title: string; fields: Field[] }> = [
       },
       { key: "deathPlace", label: "Nơi mất" },
       { key: "burialPlace", label: "Nơi an táng" },
+      {
+        key: "deathLunarDay",
+        label: "Ngày giỗ âm lịch – ngày",
+        type: "number",
+        min: 1,
+        max: 30,
+        hint: "Để trống thì tự tính từ ngày mất",
+      },
+      {
+        key: "deathLunarMonth",
+        label: "Ngày giỗ âm lịch – tháng",
+        type: "number",
+        min: 1,
+        max: 12,
+      },
+      { key: "deathLunarLeap", label: "Mất vào tháng nhuận", type: "leap" },
     ],
   },
   {
@@ -160,6 +181,7 @@ const emptyForm: Record<string, unknown> = {
   fullName: "",
   gender: "UNKNOWN",
   isDeceased: false,
+  deathLunarLeap: false,
   aliases: "",
   socialLinks: "",
 };
@@ -178,6 +200,12 @@ const toPayload = (form: Record<string, unknown>): PersonUpdateInput => {
           .map((item) => item.trim())
           .filter(Boolean);
       else if (field.type === "json") payload.socialLinks = socialLinks;
+      else if (field.type === "number")
+        (payload as Record<string, unknown>)[field.key] =
+          value === "" || value === null || value === undefined
+            ? null
+            : Number(value);
+      else if (field.type === "leap") payload.deathLunarLeap = Boolean(value);
       else if (field.type === "date")
         (payload as Record<string, unknown>)[field.key] = value
           ? new Date(`${value}T00:00:00.000Z`).toISOString()
@@ -507,7 +535,7 @@ export function PersonDetailPage() {
             items={[
               { label: "Trang chủ", to: "/" },
               { label: "Danh sách gia phả", to: "/trees" },
-              { label: "Gia phả", to: `/trees/${treeId}/tree` },
+              { label: "Gia phả", to: `/trees/${treeId}/overview` },
               { label: "Thành viên", to: `/trees/${treeId}/members` },
               { label: "Thêm thành viên" },
             ]}
@@ -939,7 +967,7 @@ export function PersonDetailPage() {
             { label: "Danh sách gia phả", to: "/trees" },
             {
               label: currentTree?.name ?? "Gia phả",
-              to: `/trees/${treeId}/tree`,
+              to: `/trees/${treeId}/overview`,
             },
             { label: "Thành viên", to: `/trees/${treeId}/members` },
             { label: person.fullName },
@@ -1305,7 +1333,7 @@ function FieldInput({
         {selectArrow}
       </div>
     );
-  if (field.type === "boolean")
+  if (field.type === "boolean" || field.type === "leap")
     return (
       <div className="relative">
         <select
@@ -1314,11 +1342,29 @@ function FieldInput({
           value={String(Boolean(value))}
           onChange={(event) => onChange(event.target.value === "true")}
         >
-          <option value="false">Còn sống</option>
-          <option value="true">Đã mất</option>
+          <option value="false">
+            {field.type === "leap" ? "Không" : "Còn sống"}
+          </option>
+          <option value="true">
+            {field.type === "leap" ? "Có, tháng nhuận" : "Đã mất"}
+          </option>
         </select>
         {selectArrow}
       </div>
+    );
+  if (field.type === "number")
+    return (
+      <input
+        type="number"
+        inputMode="numeric"
+        min={field.min}
+        max={field.max}
+        placeholder={field.hint}
+        className={common}
+        disabled={disabled}
+        value={String(value ?? "")}
+        onChange={(event) => onChange(event.target.value)}
+      />
     );
   return (
     <input

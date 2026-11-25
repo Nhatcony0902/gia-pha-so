@@ -168,6 +168,10 @@ export interface PersonSidebarDetail extends PersonNode {
   biography: string | null;
   notes: string | null;
   burialPlace: string | null;
+  /** Ngày giỗ âm lịch nhập tay. Trống thì cuốn gia phả tự đổi từ ngày mất. */
+  deathLunarDay: number | null;
+  deathLunarMonth: number | null;
+  deathLunarLeap: boolean;
   images: PersonImage[];
   visibleTrees: PersonVisibleTree[];
   parents: PersonParent[];
@@ -252,6 +256,9 @@ export type PersonUpdateInput = Partial<{
   biography: string | null;
   notes: string | null;
   burialPlace: string | null;
+  deathLunarDay: number | null;
+  deathLunarMonth: number | null;
+  deathLunarLeap: boolean;
   avatarUrl: string | null;
   avatarPublicId: string | null;
 }>;
@@ -468,6 +475,129 @@ export interface AcceptInvitationResponse {
   alreadyMember: boolean;
 }
 
+// ── Trang tổng quan gia phả ────────────────────────────────────────────────
+
+/** Thông tin chung của dòng họ. Cuốn gia phả PDF lấy nội dung từ đây. */
+export interface TreeProfile {
+  id: string;
+  name: string;
+  /** Giới thiệu chung, in thành lời giới thiệu của cuốn gia phả. */
+  description: string | null;
+  originPlace: string | null;
+  originStory: string | null;
+  clanRules: string | null;
+  coverUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: { name: string };
+}
+
+export interface TreeStats {
+  personCount: number;
+  maleCount: number;
+  femaleCount: number;
+  /** Chưa rõ hoặc giới tính khác. */
+  otherGenderCount: number;
+  livingCount: number;
+  deceasedCount: number;
+  coupleCount: number;
+  /** Số tài khoản được xem gia phả này. */
+  accountCount: number;
+  generations: Array<{ generation: number; count: number }>;
+  /** Tuổi thọ trung bình (năm) của người đã mất có đủ năm sinh và năm mất. */
+  averageLifespan: { years: number; basedOn: number } | null;
+}
+
+export interface UpcomingAnniversary {
+  personId: string;
+  name: string;
+  lunarDay: number;
+  lunarMonth: number;
+  /** Ngày dương lịch của lần giỗ sắp tới (YYYY-MM-DD). */
+  date: string;
+  daysLeft: number;
+}
+
+export interface UpcomingEvent {
+  id: string;
+  title: string;
+  category: EventCategory;
+  startAt: string;
+  location: string | null;
+}
+
+/** `GET /trees/{treeId}/overview`. */
+export interface TreeOverview {
+  profile: TreeProfile;
+  myRole: TreeRole;
+  stats: TreeStats;
+  /** Tổ tiên đời đầu của dòng họ. */
+  founder: { personId: string; name: string } | null;
+  /** Ngày giỗ trong 60 ngày tới. */
+  upcomingAnniversaries: UpcomingAnniversary[];
+  upcomingEvents: UpcomingEvent[];
+  latestBook: { id: string; name: string; createdAt: string } | null;
+}
+
+export interface TreeProfileUpdateInput {
+  name?: string;
+  description?: string | null;
+  originPlace?: string | null;
+  originStory?: string | null;
+  clanRules?: string | null;
+  coverUrl?: string | null;
+  coverPublicId?: string | null;
+}
+
+// ── Xuất cuốn gia phả PDF ──────────────────────────────────────────────────
+
+export type BookSection =
+  "intro" | "charts" | "entries" | "deaths" | "rules" | "index";
+
+export type BookPaperSize = "A4" | "A3";
+
+/** Một bản cuốn gia phả PDF đã tạo, lưu trên Cloudinary. */
+export interface BookFile {
+  id: string;
+  name: string;
+  createdAt: string;
+  createdBy: { name: string } | null;
+  bytes: number;
+  pageCount: number;
+  paperSize: BookPaperSize;
+  maxGenerations: number;
+  sections: BookSection[];
+  includePhotos: boolean;
+}
+
+/** `GET /trees/{treeId}/book`: dữ liệu cho màn hình xuất gia phả. */
+export interface BookOverview {
+  treeName: string;
+  canManage: boolean;
+  /** Tổ tiên đời đầu, người bắt đầu cuốn gia phả. */
+  defaultRoot: { personId: string; name: string } | null;
+  /** Các phần có dữ liệu để in. */
+  availableSections: BookSection[];
+  files: BookFile[];
+  limits: {
+    maxPersons: number;
+    maxPhotos: number;
+    minGenerations: number;
+    maxGenerations: number;
+    nameMaxLength: number;
+  };
+}
+
+/** Body của `POST /trees/{treeId}/book/files`: tạo một bản cuốn gia phả. */
+export interface BookFileInput {
+  name: string;
+  paperSize: BookPaperSize;
+  /** Số đời nhiều nhất trong một sơ đồ, tối thiểu 2. */
+  maxGenerations: number;
+  includePhotos: boolean;
+  /** Các phần cần in, theo đúng thứ tự in. */
+  sections: BookSection[];
+}
 // ── Chatbot gia phả (LMS-016) ──────────────────────────────────────────────
 
 export interface ChatHistoryTurn {

@@ -48,7 +48,7 @@ function TreeCard({
     <article className={`${treeCardClass} grid min-h-64 grid-rows-[1fr_auto]`}>
       <Link
         className="grid grid-rows-[5.5rem_1fr] text-inherit no-underline"
-        to={`/trees/${tree.id}/tree`}
+        to={`/trees/${tree.id}/overview`}
       >
         <div className="grid place-items-center overflow-hidden bg-[radial-gradient(circle_at_30%_20%,#476f61,#1b352f)] font-display text-[1.75rem] font-semibold text-accent [&_img]:size-full [&_img]:object-cover">
           {tree.coverUrl ? <img src={tree.coverUrl} alt="" /> : <span>⌘</span>}
@@ -223,7 +223,7 @@ export function TreesPage() {
           {query.data?.sharedWithMe.map((tree) => (
             <Link
               key={tree.id}
-              to={`/trees/${tree.id}/tree`}
+              to={`/trees/${tree.id}/overview`}
               className={`${treeCardClass} grid min-h-48 grid-rows-[1fr] p-4 text-content-primary no-underline`}
             >
               <span className="text-xs font-bold tracking-[0.13em] text-accent uppercase">
