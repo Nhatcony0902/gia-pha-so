@@ -42,7 +42,7 @@ export function FamilyPersonNode({ data: person }: NodeProps<FamilyFlowNode>) {
   return (
     <article
       className={`family-node flex min-h-20 w-[200px] items-center gap-[0.6rem] rounded-[0.7rem] border-2 border-[#869e93] p-2.5 text-ink transition-[transform,background-color,border-color] duration-180 ${genderBorderClass[person.gender]} ${nodeBackgroundClass(person.isDeceased, person.selectedPerson)}`}
-      aria-label={`${person.fullName}, ${genderLabel}${person.isDeceased ? ", đã mất" : ""}`}
+      aria-label={`#${person.code} ${person.fullName}, ${genderLabel}${person.isDeceased ? ", đã mất" : ""}`}
     >
       <Handle id="child-target" type="target" position={Position.Top} />
       <Handle
@@ -62,6 +62,9 @@ export function FamilyPersonNode({ data: person }: NodeProps<FamilyFlowNode>) {
       </div>
       <div className="grid min-w-0 gap-[0.18rem]">
         <strong className="truncate text-[0.88rem]">
+          <small className="mr-1 text-[0.66rem] font-normal text-ink-subtle">
+            #{person.code}
+          </small>
           {person.preferredName ?? person.fullName}
         </strong>
         <span className="text-[0.72rem] text-ink-muted">

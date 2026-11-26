@@ -453,8 +453,11 @@ export function MemberList({
                           )}
                           <strong
                             className="min-w-0 truncate"
-                            title={person.fullName}
+                            title={`#${person.code} ${person.fullName}`}
                           >
+                            <small className="mr-1 font-normal text-ink-subtle">
+                              #{person.code}
+                            </small>
                             {person.fullName}
                           </strong>
                         </span>

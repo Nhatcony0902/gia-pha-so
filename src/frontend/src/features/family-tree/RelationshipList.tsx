@@ -145,7 +145,12 @@ function PersonCell({
         </span>
       )}
       <span className="min-w-0">
-        <strong className="block truncate">{person.fullName}</strong>
+        <strong className="block truncate">
+          <small className="mr-1 font-normal text-ink-subtle">
+            #{person.code}
+          </small>
+          {person.fullName}
+        </strong>
         {role && <small className="block text-ink-subtle">{role}</small>}
       </span>
     </button>
@@ -161,6 +166,7 @@ export function RelationshipList({
   onEdit,
   onDelete,
   readOnly = false,
+  canEdit,
 }: {
   persons: PersonNode[];
   relationships: PrimitiveRelationship[];
@@ -170,6 +176,8 @@ export function RelationshipList({
   onEdit: (relationship: PrimitiveRelationship) => void;
   onDelete: (relationship: PrimitiveRelationship) => void;
   readOnly?: boolean;
+  /** Quan hệ nào người xem sửa được. Không truyền: sửa được tất cả. */
+  canEdit?: (relationship: PrimitiveRelationship) => boolean;
 }) {
   const people = useMemo(
     () => new Map(persons.map((person) => [person.id, person])),
@@ -502,7 +510,12 @@ export function RelationshipList({
                       )}
                     </td>
                   ))}
-                  {!readOnly && (
+                  {!readOnly && !(canEdit?.(row.relationship) ?? true) && (
+                    <td className="border-l border-[#edf1ef] px-4 py-3 text-right text-xs text-ink-subtle">
+                      Ngoài phạm vi
+                    </td>
+                  )}
+                  {!readOnly && (canEdit?.(row.relationship) ?? true) && (
                     <td className="border-l border-[#edf1ef] px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <button

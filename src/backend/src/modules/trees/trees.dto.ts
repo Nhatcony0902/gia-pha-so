@@ -19,7 +19,11 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from "class-validator";
+import { Type } from "class-transformer";
+import type { HideablePersonField } from "@family-tree/shared-types";
+import { HIDEABLE_KEYS } from "../access/person-privacy.js";
 
 export class CreateTreeDto {
   @IsString() @IsNotEmpty() @MaxLength(200) name!: string;
@@ -40,6 +44,8 @@ export class UpdateTreeDto {
   @IsOptional() @IsString() @MaxLength(500) originPlace?: string | null;
   @IsOptional() @IsString() @MaxLength(6000) originStory?: string | null;
   @IsOptional() @IsString() @MaxLength(6000) clanRules?: string | null;
+  /** Chỉ OWNER đổi được. */
+  @IsOptional() @IsIn(["PRIVATE", "PUBLIC"]) visibility?: "PRIVATE" | "PUBLIC";
 }
 
 export class UpdatePersonDto {
@@ -82,10 +88,35 @@ export class UpdatePersonDto {
   @IsOptional() @IsBoolean() deathLunarLeap?: boolean;
   @IsOptional() @IsUrl({ require_protocol: true }) avatarUrl?: string | null;
   @IsOptional() @IsString() avatarPublicId?: string | null;
+  /** Danh sách trường ẩn. Bỏ qua khóa không hợp lệ. */
+  @IsOptional()
+  @IsArray()
+  @IsIn(HIDEABLE_KEYS, { each: true })
+  hiddenFields?: HideablePersonField[];
+}
+
+export class PersonCreateRelationDto {
+  @IsIn(["CHILD", "SPOUSE", "PARENT"]) kind!: "CHILD" | "SPOUSE" | "PARENT";
+  @IsString() @IsNotEmpty() anchorPersonId!: string;
+  @IsOptional() @IsString() otherParentId?: string | null;
+  @IsOptional() @IsEnum(ParentKind) parentKind?: ParentKind | null;
+  @IsOptional() @IsInt() @Min(1) birthOrder?: number | null;
+  @IsOptional()
+  @IsEnum(MarriageStatus)
+  marriageStatus?: MarriageStatus | null;
+  @IsOptional() @IsInt() @Min(1) marriageOrder?: number | null;
 }
 
 export class CreatePersonDto extends UpdatePersonDto {
   @IsString() @IsNotEmpty() @MaxLength(200) declare fullName: string;
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PersonCreateRelationDto)
+  relation?: PersonCreateRelationDto | null;
+}
+
+export class DeletionModeQuery {
+  @IsOptional() @IsIn(["keep", "cascade"]) mode?: "keep" | "cascade";
 }
 
 export class CreateRelationshipDto {

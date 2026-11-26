@@ -8,14 +8,26 @@ import type {
   RelationshipInput,
 } from "@family-tree/shared-types";
 import {
+  Baby,
+  CircleDot,
+  CircleHelp,
+  Droplet,
+  Flower2,
+  HandHeart,
+  Heart,
+  HeartCrack,
+  HeartOff,
   Link2,
+  Mars,
   Pencil,
   Plus,
   Search,
   Trash2,
   UserPlus,
+  Venus,
   X,
 } from "lucide-react";
+import { Select } from "../../components/ui/Select";
 import {
   useEffect,
   useRef,
@@ -314,16 +326,17 @@ export function PersonCreateDialog({
         </label>
         <label className={labelClass}>
           Giới tính
-          <select
-            className={fieldClass}
+          <Select<Gender>
+            label="Giới tính"
             value={form.gender}
-            onChange={(event) => set("gender", event.target.value)}
-          >
-            <option value="UNKNOWN">Chưa rõ</option>
-            <option value="MALE">Nam</option>
-            <option value="FEMALE">Nữ</option>
-            <option value="OTHER">Khác</option>
-          </select>
+            onChange={(gender) => set("gender", gender)}
+            options={[
+              { value: "UNKNOWN", label: "Chưa rõ", icon: CircleHelp },
+              { value: "MALE", label: "Nam", icon: Mars },
+              { value: "FEMALE", label: "Nữ", icon: Venus },
+              { value: "OTHER", label: "Khác", icon: CircleDot },
+            ]}
+          />
         </label>
         <label className={labelClass}>
           Ngày sinh
@@ -481,7 +494,7 @@ export function RelationshipFormDialog({
     .toLocaleLowerCase("vi")
     .trim();
   const visiblePersons = persons.filter((person) =>
-    `${person.fullName} ${person.preferredName ?? ""}`
+    `${person.fullName} ${person.preferredName ?? ""} #${person.code}`
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/đ/g, "d")
@@ -578,6 +591,7 @@ export function RelationshipFormDialog({
                       </span>
                     )}
                     <span className="min-w-0 flex-1 truncate font-semibold">
+                      <small className="mr-1 font-normal text-ink-subtle">#{person.code}</small>
                       {person.fullName}
                     </span>
                     {assignedRole && (
@@ -607,19 +621,15 @@ export function RelationshipFormDialog({
                 {form.type === "PARENT_CHILD" ? "Bố/mẹ – con" : "Vợ chồng"}
               </span>
             ) : (
-              <select
-                className={`${fieldClass} cursor-pointer`}
+              <Select<typeof form.type>
+                label="Loại quan hệ"
                 value={form.type}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    type: event.target.value as typeof form.type,
-                  })
-                }
-              >
-                <option value="PARENT_CHILD">Bố/mẹ – con</option>
-                <option value="SPOUSE">Vợ chồng</option>
-              </select>
+                onChange={(type) => setForm({ ...form, type })}
+                options={[
+                  { value: "PARENT_CHILD", label: "Bố/mẹ – con", icon: Baby },
+                  { value: "SPOUSE", label: "Vợ chồng", icon: Heart },
+                ]}
+              />
             )}
           </label>
           {relationship ? (
@@ -687,19 +697,15 @@ export function RelationshipFormDialog({
             <>
               <label className={labelClass}>
                 Loại bố/mẹ
-                <select
-                  className={`${fieldClass} cursor-pointer`}
+                <Select<typeof form.parentKind>
+                  label="Loại bố/mẹ"
                   value={form.parentKind}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      parentKind: event.target.value as typeof form.parentKind,
-                    })
-                  }
-                >
-                  <option value="BIOLOGICAL">Ruột</option>
-                  <option value="ADOPTIVE">Nuôi</option>
-                </select>
+                  onChange={(parentKind) => setForm({ ...form, parentKind })}
+                  options={[
+                    { value: "BIOLOGICAL", label: "Ruột", icon: Droplet },
+                    { value: "ADOPTIVE", label: "Nuôi", icon: HandHeart },
+                  ]}
+                />
               </label>
               <label className={labelClass}>
                 Thứ tự sinh của người con
@@ -718,22 +724,17 @@ export function RelationshipFormDialog({
             <>
               <label className={labelClass}>
                 Trạng thái
-                <select
-                  className={`${fieldClass} cursor-pointer`}
+                <Select<typeof form.marriageStatus>
+                  label="Trạng thái hôn nhân"
                   value={form.marriageStatus}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      marriageStatus: event.target
-                        .value as typeof form.marriageStatus,
-                    })
-                  }
-                >
-                  <option value="MARRIED">Kết hôn</option>
-                  <option value="DIVORCED">Ly hôn</option>
-                  <option value="SEPARATED">Ly thân</option>
-                  <option value="WIDOWED">Góa</option>
-                </select>
+                  onChange={(marriageStatus) => setForm({ ...form, marriageStatus })}
+                  options={[
+                    { value: "MARRIED", label: "Kết hôn", icon: Heart },
+                    { value: "DIVORCED", label: "Ly hôn", icon: HeartCrack },
+                    { value: "SEPARATED", label: "Ly thân", icon: HeartOff },
+                    { value: "WIDOWED", label: "Góa", icon: Flower2 },
+                  ]}
+                />
               </label>
               <label className={labelClass}>
                 Lần kết hôn thứ

@@ -26,6 +26,8 @@ model User {
   eventGuests     EventGuest[]
   notifications   Notification[]
   bookFiles       FamilyBookFile[]
+  grantsGiven     TreeGrant[]          @relation("GrantGrantedBy")
+  auditLogs       AuditLog[]           @relation("AuditActor")
 }
 
 enum Gender {
@@ -54,28 +56,40 @@ enum MarriageStatus {
 }
 
 model FamilyTree {
-  id            String             @id @default(cuid())
-  name          String
-  description   String?
-  coverUrl      String?
-  coverPublicId String?
-  originPlace   String?
+  id             String             @id @default(cuid())
+  name           String
+  description    String?
+  coverUrl       String?
+  coverPublicId  String?
+  originPlace    String?
   /// Nguồn gốc dòng họ, in ở đầu cuốn gia phả.
-  originStory   String?
+  originStory    String?
   /// Quy ước của dòng họ.
-  clanRules     String?
-  createdById   String
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  createdBy     User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  persons       FamilyTreePerson[]
-  relationships Relationship[]
-  memberships   Membership[]
-  invitations   Invitation[]
-  events        FamilyEvent[]
-  bookFiles     FamilyBookFile[]
+  clanRules      String?
+  /// PRIVATE: chỉ tài khoản có Membership xem được. PUBLIC: ai cũng xem được bản rút gọn.
+  visibility     TreeVisibility     @default(PRIVATE)
+  /// Mã số sẽ cấp cho người tiếp theo thêm vào gia phả. Không bao giờ giảm, mã đã xóa không dùng lại.
+  nextPersonCode Int                @default(1)
+  /// Người tạo luôn là OWNER duy nhất của gia phả.
+  createdById    String
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  createdBy      User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  persons        FamilyTreePerson[]
+  relationships  Relationship[]
+  memberships    Membership[]
+  invitations    Invitation[]
+  events         FamilyEvent[]
+  bookFiles      FamilyBookFile[]
+  grants         TreeGrant[]
+  auditLogs      AuditLog[]
 
   @@index([createdById, updatedAt])
+}
+
+enum TreeVisibility {
+  PRIVATE
+  PUBLIC
 }
 
 /// Một bản cuốn gia phả PDF đã tạo. File lưu ở Cloudinary dạng riêng tư (raw, private),
@@ -98,7 +112,6 @@ model FamilyBookFile {
 
   @@index([treeId, createdAt])
 }
-
 
 enum EventCategory {
   DEATH_ANNIVERSARY
@@ -190,46 +203,110 @@ model Notification {
   @@index([userId, readAt, createdAt])
 }
 
+/// Quan hệ của tài khoản với gia phả. Quyền ghi nằm ở TreeGrant, OWNER có mọi quyền.
 enum TreeRole {
-  ADMIN
-  EDITOR
-  VIEWER
+  /// Người tạo gia phả, duy nhất và không đổi
+  OWNER
+  /// Tài khoản đã map với một người trong cây (personId bắt buộc)
+  MEMBER
+  /// Tài khoản được mời, chưa map với ai
+  GUEST
 }
 
 model Membership {
-  treeId   String
-  userId   String
-  role     TreeRole
-  /// Person của chính user trong gia phả này
-  personId String?
-  joinedAt DateTime   @default(now())
-  tree     FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  person   Person?    @relation(fields: [personId], references: [id], onDelete: SetNull)
+  treeId         String
+  userId         String
+  role           TreeRole
+  /// Person của chính user trong gia phả này. MEMBER luôn có, GUEST thì null.
+  personId       String?
+  /// Quyền tạo sự kiện. Người tạo toàn quyền với sự kiện của mình.
+  canCreateEvent Boolean     @default(false)
+  joinedAt       DateTime    @default(now())
+  tree           FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  person         Person?     @relation(fields: [personId], references: [id], onDelete: SetNull)
+  grants         TreeGrant[]
 
   @@id([treeId, userId])
   @@unique([treeId, personId])
   @@index([userId])
+  @@index([personId])
 }
 
-model Invitation {
-  id          String     @id @default(cuid())
+enum GrantSource {
+  ASSIGNED
+  /// Tự tạo khi tài khoản được map vào người gốc, mất khi gỡ liên kết
+  MAPPED_DEFAULT
+}
+
+/// Quyền quản lý nhánh của `personId`: người đó, con cháu và vợ/chồng của họ (cấu trúc và hồ sơ
+/// chưa map). OWNER cấp được mọi nhánh; người quản lý nhánh cấp tiếp được nhánh con trong phạm vi
+/// của mình (grantedById), và quyền đã cấp mất theo khi người cấp mất phạm vi.
+model TreeGrant {
+  id          String           @id @default(cuid())
   treeId      String
-  tokenHash   String     @unique
-  role        TreeRole   @default(VIEWER)
-  maxUses     Int?
-  useCount    Int        @default(0)
-  expiresAt   DateTime
-  revokedAt   DateTime?
-  /// Có email: lời mời đích danh, chỉ tài khoản đúng email này chấp nhận được
-  email       String?
-  /// Gắn tài khoản người nhận với Person này khi chấp nhận
-  personId    String?
-  createdById String
-  createdAt   DateTime   @default(now())
-  tree        FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  createdBy   User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  person      Person?    @relation(fields: [personId], references: [id], onDelete: SetNull)
+  userId      String
+  personId    String
+  source      GrantSource      @default(ASSIGNED)
+  grantedById String?
+  createdAt   DateTime         @default(now())
+  tree        FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  membership  Membership       @relation(fields: [treeId, userId], references: [treeId, userId], onDelete: Cascade)
+  treePerson  FamilyTreePerson @relation(fields: [treeId, personId], references: [treeId, personId], onDelete: Cascade)
+  grantedBy   User?            @relation("GrantGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([treeId, userId, personId])
+  @@index([treeId, personId])
+  @@index([treeId, grantedById])
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+/// Lời mời đích danh qua email. Link trong email chỉ là địa chỉ trang, không chứa bí mật:
+/// người nhận phải đăng nhập bằng đúng email đã xác thực rồi bấm chấp nhận.
+model Invitation {
+  id             String           @id @default(cuid())
+  treeId         String
+  email          String
+  /// Map tài khoản người nhận vào Person này khi chấp nhận. Null: mời làm người xem/cộng tác viên.
+  personId       String?
+  status         InvitationStatus @default(PENDING)
+  /// Nhánh được giao quản lý khi chấp nhận (trong phạm vi của người mời)
+  branchGrantIds String[]         @default([])
+  /// Quyền tạo sự kiện, chỉ OWNER cấp
+  canCreateEvent Boolean          @default(false)
+  inviteeUserId  String?
+  respondedAt    DateTime?
+  lastSentAt     DateTime         @default(now())
+  expiresAt      DateTime
+  createdById    String
+  createdAt      DateTime         @default(now())
+  tree           FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  createdBy      User             @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  person         Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([treeId, createdAt])
+  @@index([email, status])
+}
+
+/// Nhật ký thay đổi quyền, map, gỡ liên kết, xóa. Không lưu giá trị của trường đang ẩn.
+model AuditLog {
+  id           String     @id @default(cuid())
+  treeId       String
+  actorId      String?
+  targetUserId String?
+  entityType   String
+  entityId     String?
+  action       String
+  details      Json?
+  createdAt    DateTime   @default(now())
+  tree         FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  actor        User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([treeId, createdAt])
 }
@@ -272,6 +349,8 @@ model Person {
   deathLunarLeap     Boolean            @default(false)
   avatarUrl          String?
   avatarPublicId     String?
+  /// Khóa các trường hồ sơ đang ẩn. Chỉ người sửa được hồ sơ mới thấy giá trị của chúng.
+  hiddenFields       String[]           @default([])
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   familyTrees        FamilyTreePerson[]
@@ -289,14 +368,14 @@ model Person {
 /// của chatbot (LMS-016, ADR-0004). Đọc/ghi bằng raw SQL vì Prisma chưa hỗ trợ kiểu vector.
 /// Số chiều cố định 768 (ADR-0005): đổi số chiều phải có migration mới.
 model PersonEmbedding {
-  personId    String                      @id
+  personId    String                     @id
   /// "<model>@<số chiều>", đổi model thì embed lại
   model       String
   /// sha256 của model + văn bản đã embed, văn bản đổi thì embed lại
   contentHash String
   embedding   Unsupported("vector(768)")
-  updatedAt   DateTime                    @default(now())
-  person      Person                      @relation(fields: [personId], references: [id], onDelete: Cascade)
+  updatedAt   DateTime                   @default(now())
+  person      Person                     @relation(fields: [personId], references: [id], onDelete: Cascade)
 }
 
 model PersonImage {
@@ -321,12 +400,17 @@ model FamilyTreePerson {
   treeId                String
   personId              String
   joinedAt              DateTime       @default(now())
+  createdById           String?
+  /// Mã số cố định, duy nhất trong gia phả (#1, #2, ...), để phân biệt người trùng tên.
+  code                  Int
   tree                  FamilyTree     @relation(fields: [treeId], references: [id], onDelete: Cascade)
   person                Person         @relation(fields: [personId], references: [id], onDelete: Restrict)
   outgoingRelationships Relationship[] @relation("RelationshipFromMembership")
   incomingRelationships Relationship[] @relation("RelationshipToMembership")
+  grants                TreeGrant[]
 
   @@id([treeId, personId])
+  @@unique([treeId, code])
   @@index([personId])
 }
 
@@ -351,6 +435,7 @@ model Relationship {
   startedAtPrecision DatePrecision?
   endedAt            DateTime?
   endedAtPrecision   DatePrecision?
+  createdById        String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
   tree               FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)

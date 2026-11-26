@@ -1,23 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  FamilyTreeGraph,
+  HideablePersonField,
   PersonCreateInput,
+  PersonCreateRelation,
   PersonSidebarDetail,
   PersonUpdateInput,
 } from "@family-tree/shared-types";
 import {
   ArrowLeft,
+  Baby,
+  Calendar,
+  CalendarDays,
+  CalendarRange,
   Camera,
-  ChevronDown,
   ChevronRight,
+  CircleDot,
+  CircleHelp,
   Edit3,
+  Eye,
+  EyeOff,
+  Flower2,
+  Heart,
+  HeartPulse,
   Link2,
+  Mars,
   Save,
   Search,
   Trash2,
   Upload,
   UserPlus,
+  UsersRound,
+  Venus,
   X,
 } from "lucide-react";
+import { Select } from "../components/ui/Select";
+import { PersonPicker } from "../components/ui/PersonPicker";
 import { useEffect, useRef, useState } from "react";
 import {
   Link,
@@ -30,7 +48,6 @@ import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import {
   addPersonImage,
   createPerson,
-  deletePerson,
   deletePersonImage,
   getPersonDetail,
   getPersonLinkCandidates,
@@ -40,14 +57,20 @@ import {
   uploadPersonImage,
 } from "../features/family-tree/api";
 import { PersonSidebar } from "../features/family-tree/PersonSidebar";
-import { ShareDialog } from "../features/sharing/ShareDialog";
+import { useDeletion } from "../features/family-tree/useDeletion";
+import { permissionSets } from "../features/family-tree/permissions";
+import { personLabel } from "../lib/person-label";
+import {
+  fieldVisibilityKey,
+  hideableFieldLabel,
+  SENSITIVE_FIELDS,
+} from "../features/sharing/person-fields";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
   formLabelClass,
-  formSelectClass,
   formTextareaClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
@@ -184,6 +207,7 @@ const emptyForm: Record<string, unknown> = {
   deathLunarLeap: false,
   aliases: "",
   socialLinks: "",
+  hiddenFields: [...SENSITIVE_FIELDS],
 };
 
 const toPayload = (form: Record<string, unknown>): PersonUpdateInput => {
@@ -216,8 +240,60 @@ const toPayload = (form: Record<string, unknown>): PersonUpdateInput => {
     }
   payload.avatarUrl = (form.avatarUrl as string) || null;
   payload.avatarPublicId = (form.avatarPublicId as string) || null;
+  if (Array.isArray(form.hiddenFields))
+    payload.hiddenFields = form.hiddenFields as HideablePersonField[];
   return payload;
 };
+
+type RelationKind = "CHILD" | "SPOUSE" | "PARENT";
+const relationKindLabel: Record<RelationKind, string> = {
+  CHILD: "Con của",
+  SPOUSE: "Vợ/chồng của",
+  PARENT: "Bố/mẹ của",
+};
+
+/** Tên trường kèm nút ẩn/hiện cho người sửa được hồ sơ. */
+function FieldLabel({
+  field,
+  hiddenFields,
+  editing,
+  onToggle,
+}: {
+  field: Field;
+  hiddenFields: HideablePersonField[] | null;
+  editing: boolean;
+  onToggle: (key: HideablePersonField) => void;
+}) {
+  const key = fieldVisibilityKey[field.key];
+  const hidden = Boolean(key && hiddenFields?.includes(key));
+  return (
+    <span className="order-first flex items-center justify-between gap-2">
+      <span>
+        {field.label}
+        {field.key === "fullName" && " *"}
+      </span>
+      {key && hiddenFields && (
+        <button
+          type="button"
+          disabled={!editing}
+          onClick={(event) => {
+            event.preventDefault();
+            onToggle(key);
+          }}
+          title={
+            hidden
+              ? "Đang ẩn: chỉ người sửa được hồ sơ thấy. Bấm để hiện."
+              : "Đang hiện cho mọi thành viên. Bấm để ẩn."
+          }
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${hidden ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-[#e6efe9] text-accent-deep"}`}
+        >
+          {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+          {hidden ? "Ẩn" : "Hiện"}
+        </button>
+      )}
+    </span>
+  );
+}
 
 export function PersonDetailPage() {
   const { treeId = "", personId = "" } = useParams();
@@ -258,7 +334,21 @@ export function PersonDetailPage() {
     enabled: Boolean(candidateSidebar),
   });
   const [editing, setEditing] = useState(isCreating);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [relation, setRelation] = useState<{
+    kind: RelationKind;
+    anchorPersonId: string;
+    otherParentId: string;
+  }>(() => {
+    const kind = pageSearchParams.get("relation");
+    return {
+      kind: kind === "SPOUSE" || kind === "PARENT" ? kind : "CHILD",
+      anchorPersonId: pageSearchParams.get("anchor") ?? "",
+      otherParentId: "",
+    };
+  });
+  const deletion = useDeletion(treeId, () =>
+    navigate(`/trees/${treeId}/members`),
+  );
   const [form, setForm] = useState<Record<string, unknown>>(() =>
     isCreating ? { ...emptyForm } : {},
   );
@@ -287,9 +377,23 @@ export function PersonDetailPage() {
         const fullName = String(payload.fullName ?? "").trim();
         if (!fullName)
           throw new Error("Họ và tên thành viên không được để trống");
+        const createRelation: PersonCreateRelation | null =
+          relation.anchorPersonId
+            ? {
+                kind: relation.kind,
+                anchorPersonId: relation.anchorPersonId,
+                otherParentId:
+                  relation.kind === "CHILD"
+                    ? relation.otherParentId || null
+                    : null,
+              }
+            : null;
+        if (!createRelation && !creationPermissions?.isOwner)
+          throw new Error("Hãy chọn người thân để gắn thành viên mới vào cây");
         return createPerson(treeId, {
           ...payload,
           fullName,
+          relation: createRelation,
         } satisfies PersonCreateInput);
       }
       return updatePerson(treeId, personId, payload);
@@ -441,21 +545,34 @@ export function PersonDetailPage() {
         error instanceof Error ? error.message : "Vui lòng thử lại",
       ),
   });
-  const remove = useMutation({
-    mutationFn: () => deletePerson(treeId, personId),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["trees"] });
-      client.invalidateQueries({ queryKey: ["tree-persons", treeId] });
-      client.invalidateQueries({ queryKey: ["tree-graph", treeId] });
-      navigate(`/trees/${treeId}/members`);
-      notice.toast("Đã xóa thành viên", "success");
-    },
-    onError: (error) =>
-      notice.alert(
-        "Không thể xóa thành viên",
-        error instanceof Error ? error.message : "Vui lòng thử lại",
-      ),
-  });
+  const creationPermissions = creationTree.data?.permissions;
+  const treeVisibility =
+    creationTree.data?.tree.visibility ??
+    query.data?.visibleTrees.find((tree) => tree.id === treeId)?.visibility;
+  /** Ẩn/hiện một trường. Hiện trường nhạy cảm thì cảnh báo trước. */
+  const toggleHidden = async (key: HideablePersonField) => {
+    const current = Array.isArray(form.hiddenFields)
+      ? (form.hiddenFields as HideablePersonField[])
+      : [];
+    const hidden = current.includes(key);
+    if (hidden && SENSITIVE_FIELDS.includes(key)) {
+      const accepted = await notice.confirm(
+        `Hiện ${hideableFieldLabel[key].toLowerCase()}?`,
+        `Thông tin này sẽ hiển thị cho mọi thành viên của gia phả${
+          treeVisibility === "PUBLIC"
+            ? ". Gia phả đang công khai nên người chưa đăng nhập cũng sẽ thấy"
+            : ""
+        }.`,
+      );
+      if (!accepted) return;
+    }
+    setForm((value) => ({
+      ...value,
+      hiddenFields: hidden
+        ? current.filter((item) => item !== key)
+        : [...current, key],
+    }));
+  };
   const upload = async (file: File, avatar: boolean) => {
     setUploading(true);
     try {
@@ -905,6 +1022,13 @@ export function PersonDetailPage() {
                 </section>
               </aside>
               <div className="grid gap-5">
+                {creationTree.data && (
+                  <RelationPicker
+                    graph={creationTree.data}
+                    value={relation}
+                    onChange={setRelation}
+                  />
+                )}
                 {sections.map((section) => (
                   <section
                     key={section.title}
@@ -919,8 +1043,7 @@ export function PersonDetailPage() {
                           key={field.key}
                           className={`${formLabelClass} ${field.span ? "md:col-span-2" : ""}`}
                         >
-                          {field.label}
-                          {field.key === "fullName" && " *"}
+                          {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Ẩn/Hiện. */}
                           <FieldInput
                             field={field}
                             value={form[field.key]}
@@ -931,6 +1054,14 @@ export function PersonDetailPage() {
                                 [field.key]: value,
                               }))
                             }
+                          />
+                          <FieldLabel
+                            field={field}
+                            hiddenFields={
+                              form.hiddenFields as HideablePersonField[]
+                            }
+                            editing
+                            onToggle={(key) => void toggleHidden(key)}
                           />
                         </label>
                       ))}
@@ -957,7 +1088,9 @@ export function PersonDetailPage() {
     );
   const person = query.data;
   const currentTree = person.visibleTrees.find((tree) => tree.id === treeId);
-  const canEdit = currentTree?.myRole === "ADMIN";
+  const canEdit = person.canEditProfile;
+  const hasActions =
+    canEdit || person.canDelete || person.canAddRelatives;
   return (
     <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
@@ -974,18 +1107,25 @@ export function PersonDetailPage() {
           ]}
           headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
         >
-          {canEdit && (
+          {hasActions && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              {!editing && (
-                <button
-                  type="button"
-                  className={compactSecondaryButtonClass}
-                  onClick={() => setInviteOpen(true)}
-                >
-                  <UserPlus size={16} /> Mời người này
-                </button>
+              {!editing && person.canAddRelatives && (
+                <>
+                  <Link
+                    to={`/trees/${treeId}/persons/new?mode=new&relation=CHILD&anchor=${person.id}`}
+                    className={compactSecondaryButtonClass}
+                  >
+                    <UserPlus size={16} /> Thêm con
+                  </Link>
+                  <Link
+                    to={`/trees/${treeId}/persons/new?mode=new&relation=SPOUSE&anchor=${person.id}`}
+                    className={compactSecondaryButtonClass}
+                  >
+                    <UserPlus size={16} /> Thêm vợ/chồng
+                  </Link>
+                </>
               )}
-              {editing ? (
+              {!canEdit ? null : editing ? (
                 <>
                   <button
                     type="button"
@@ -1016,27 +1156,47 @@ export function PersonDetailPage() {
                   <Edit3 size={16} /> Chỉnh sửa
                 </button>
               )}
-              <button
-                type="button"
-                className={compactDangerButtonClass}
-                disabled={remove.isPending}
-                onClick={async () => {
-                  if (
-                    await notice.confirm(
-                      "Xóa thành viên",
-                      `Xóa ${person.fullName} khỏi gia phả và các quan hệ liên quan?`,
-                    )
-                  ) {
-                    remove.mutate();
+              {person.canDelete && !editing && (
+                <button
+                  type="button"
+                  className={compactDangerButtonClass}
+                  disabled={deletion.deleting}
+                  onClick={() =>
+                    void deletion.request({
+                      kind: "person",
+                      id: person.id,
+                      label: personLabel(person),
+                    })
                   }
-                }}
-              >
-                <Trash2 size={16} /> {remove.isPending ? "Đang xóa…" : "Xóa"}
-              </button>
+                >
+                  <Trash2 size={16} />{" "}
+                  {deletion.deleting ? "Đang xóa…" : "Xóa"}
+                </button>
+              )}
             </div>
           )}
         </PageBreadcrumbBar>
         <PageHeading title="Hồ sơ thành viên" className="mb-5" />
+        {person.isMapped && !person.mappedToMe && (
+          <p className="mt-0 mb-5 rounded-xl border border-border-default bg-[#f3f6f4] p-3 text-sm">
+            Hồ sơ này đã liên kết với một tài khoản. Chỉ chính người đó sửa được
+            thông tin và chọn trường nào hiển thị.
+          </p>
+        )}
+        {person.mappedToMe && (
+          <p className="mt-0 mb-5 rounded-xl border border-border-default bg-[#eef6f0] p-3 text-sm">
+            Đây là hồ sơ của bạn. Bấm nút Ẩn/Hiện cạnh từng trường khi chỉnh sửa
+            để chọn thông tin nào người khác thấy được. Trưởng họ cũng không
+            thấy các trường bạn ẩn.
+          </p>
+        )}
+        {editing && person.otherTreeCount > 0 && (
+          <p className="mt-0 mb-5 rounded-xl border border-[#e7c98f] bg-[#fff8e9] p-3 text-sm text-[#7a571e]">
+            Hồ sơ này cũng có trong {person.otherTreeCount} gia phả khác. Thay
+            đổi ở đây sẽ cập nhật ở cả các gia phả đó.
+          </p>
+        )}
+        {deletion.dialog}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
           <aside className="grid gap-5">
             <section
@@ -1052,24 +1212,29 @@ export function PersonDetailPage() {
                 ) : (
                   person.fullName[0]
                 )}
-                <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-2 text-white">
-                  <Camera size={17} />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={uploading}
-                    onChange={(event) =>
-                      event.target.files?.[0] &&
-                      upload(event.target.files[0], true)
-                    }
-                  />
-                </label>
+                {canEdit && (
+                  <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-2 text-white">
+                    <Camera size={17} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploading}
+                      onChange={(event) =>
+                        event.target.files?.[0] &&
+                        upload(event.target.files[0], true)
+                      }
+                    />
+                  </label>
+                )}
               </div>
               <div>
                 <h2 className="mt-1 mb-1 font-display text-2xl">
                   {person.fullName}
                 </h2>
+                <p className="m-0 text-sm text-ink-subtle">
+                  Mã số trong gia phả: <strong>#{person.code}</strong>
+                </p>
               </div>
             </section>
             <section className={`${surfaceCardClass} p-5`}>
@@ -1237,7 +1402,6 @@ export function PersonDetailPage() {
                       key={field.key}
                       className={`${formLabelClass} ${field.span ? "md:col-span-2" : ""}`}
                     >
-                      {field.label}
                       <FieldInput
                         field={field}
                         value={form[field.key]}
@@ -1249,6 +1413,16 @@ export function PersonDetailPage() {
                           }))
                         }
                       />
+                      <FieldLabel
+                        field={field}
+                        hiddenFields={
+                          canEdit && Array.isArray(form.hiddenFields)
+                            ? (form.hiddenFields as HideablePersonField[])
+                            : null
+                        }
+                        editing={editing}
+                        onToggle={(key) => void toggleHidden(key)}
+                      />
                     </label>
                   ))}
                 </div>
@@ -1257,15 +1431,6 @@ export function PersonDetailPage() {
           </div>
         </div>
       </div>
-      {inviteOpen && (
-        <ShareDialog
-          treeId={treeId}
-          treeName={currentTree?.name ?? "Gia phả"}
-          initialPersonId={person.id}
-          initialEmail={person.email}
-          onClose={() => setInviteOpen(false)}
-        />
-      )}
     </main>
   );
 }
@@ -1282,13 +1447,6 @@ function FieldInput({
   onChange: (value: unknown) => void;
 }) {
   const common = formInputClass;
-  const selectClass = `${formSelectClass} appearance-none pr-10`;
-  const selectArrow = (
-    <ChevronDown
-      aria-hidden="true"
-      className="pointer-events-none absolute right-4 top-1/2 size-4 -translate-y-1/2 text-[#52645c]"
-    />
-  );
   if (field.type === "textarea" || field.type === "json")
     return (
       <textarea
@@ -1301,56 +1459,53 @@ function FieldInput({
     );
   if (field.type === "gender")
     return (
-      <div className="relative">
-        <select
-          className={selectClass}
-          disabled={disabled}
-          value={String(value ?? "UNKNOWN")}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="MALE">Nam</option>
-          <option value="FEMALE">Nữ</option>
-          <option value="OTHER">Khác</option>
-          <option value="UNKNOWN">Chưa rõ</option>
-        </select>
-        {selectArrow}
-      </div>
+      <Select
+        label={field.label}
+        disabled={disabled}
+        value={String(value ?? "UNKNOWN")}
+        onChange={onChange}
+        options={[
+          { value: "MALE", label: "Nam", icon: Mars },
+          { value: "FEMALE", label: "Nữ", icon: Venus },
+          { value: "OTHER", label: "Khác", icon: CircleDot },
+          { value: "UNKNOWN", label: "Chưa rõ", icon: CircleHelp },
+        ]}
+      />
     );
   if (field.type === "precision")
     return (
-      <div className="relative">
-        <select
-          className={selectClass}
-          disabled={disabled}
-          value={String(value ?? "")}
-          onChange={(event) => onChange(event.target.value || null)}
-        >
-          <option value="">Chưa xác định</option>
-          <option value="DAY">Chính xác đến ngày</option>
-          <option value="MONTH">Chính xác đến tháng</option>
-          <option value="YEAR">Chính xác đến năm</option>
-        </select>
-        {selectArrow}
-      </div>
+      <Select
+        label={field.label}
+        disabled={disabled}
+        value={String(value ?? "")}
+        onChange={(next) => onChange(next || null)}
+        options={[
+          { value: "", label: "Chưa xác định", icon: CircleHelp },
+          { value: "DAY", label: "Chính xác đến ngày", icon: CalendarDays },
+          { value: "MONTH", label: "Chính xác đến tháng", icon: CalendarRange },
+          { value: "YEAR", label: "Chính xác đến năm", icon: Calendar },
+        ]}
+      />
     );
   if (field.type === "boolean" || field.type === "leap")
     return (
-      <div className="relative">
-        <select
-          className={selectClass}
-          disabled={disabled}
-          value={String(Boolean(value))}
-          onChange={(event) => onChange(event.target.value === "true")}
-        >
-          <option value="false">
-            {field.type === "leap" ? "Không" : "Còn sống"}
-          </option>
-          <option value="true">
-            {field.type === "leap" ? "Có, tháng nhuận" : "Đã mất"}
-          </option>
-        </select>
-        {selectArrow}
-      </div>
+      <Select
+        label={field.label}
+        disabled={disabled}
+        value={String(Boolean(value))}
+        onChange={(next) => onChange(next === "true")}
+        options={
+          field.type === "leap"
+            ? [
+                { value: "false", label: "Không" },
+                { value: "true", label: "Có, tháng nhuận" },
+              ]
+            : [
+                { value: "false", label: "Còn sống", icon: HeartPulse },
+                { value: "true", label: "Đã mất", icon: Flower2 },
+              ]
+        }
+      />
     );
   if (field.type === "number")
     return (
@@ -1380,5 +1535,116 @@ function FieldInput({
       value={String(value ?? "")}
       onChange={(event) => onChange(event.target.value)}
     />
+  );
+}
+
+/**
+ * Gắn người mới vào cây ngay khi tạo. Người không phải trưởng họ bắt buộc chọn,
+ * và chỉ chọn được người trong nhánh mình quản lý.
+ */
+function RelationPicker({
+  graph,
+  value,
+  onChange,
+}: {
+  graph: FamilyTreeGraph;
+  value: { kind: RelationKind; anchorPersonId: string; otherParentId: string };
+  onChange: (value: {
+    kind: RelationKind;
+    anchorPersonId: string;
+    otherParentId: string;
+  }) => void;
+}) {
+  const sets = permissionSets(graph.permissions);
+  const isOwner = graph.permissions.isOwner;
+  const allowed = value.kind === "PARENT" ? sets.parentEditable : sets.addRelative;
+  const anchors = graph.nodes.filter((person) => allowed.has(person.id));
+  const spouses = value.anchorPersonId
+    ? graph.edges
+        .filter(
+          (edge) =>
+            edge.type === "SPOUSE" &&
+            [edge.fromPersonId, edge.toPersonId].includes(value.anchorPersonId),
+        )
+        .map((edge) =>
+          edge.fromPersonId === value.anchorPersonId
+            ? edge.toPersonId
+            : edge.fromPersonId,
+        )
+        .map((id) => graph.nodes.find((person) => person.id === id))
+        .filter((person) => person !== undefined)
+    : [];
+  return (
+    <section className={`${surfaceCardClass} p-5`}>
+      <h2 className="mt-0 mb-1 font-display text-xl">Vị trí trong cây</h2>
+      <p className="mt-0 mb-4 text-sm text-ink-subtle">
+        {isOwner
+          ? "Gắn người mới với một người đã có. Để trống thì người mới là một nhánh riêng, chưa nối vào cây."
+          : "Chọn người thân trong nhánh bạn quản lý. Người mới sẽ thuộc nhánh của bạn."}
+      </p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className={formLabelClass}>
+          Quan hệ
+          <Select<RelationKind>
+            label="Quan hệ với người thân"
+            value={value.kind}
+            onChange={(kind) =>
+              onChange({ kind, anchorPersonId: "", otherParentId: "" })
+            }
+            options={[
+              {
+                value: "CHILD",
+                label: relationKindLabel.CHILD,
+                icon: Baby,
+                description: "Người mới là con của người thân",
+              },
+              {
+                value: "SPOUSE",
+                label: relationKindLabel.SPOUSE,
+                icon: Heart,
+                description: "Người mới là vợ hoặc chồng",
+              },
+              {
+                value: "PARENT",
+                label: relationKindLabel.PARENT,
+                icon: UsersRound,
+                description: "Người mới là bố hoặc mẹ",
+              },
+            ]}
+          />
+        </div>
+        <div className={formLabelClass}>
+          Người thân {!isOwner && "*"}
+          <PersonPicker
+            label="Người thân"
+            persons={anchors}
+            value={value.anchorPersonId}
+            onChange={(anchorPersonId) =>
+              onChange({ ...value, anchorPersonId, otherParentId: "" })
+            }
+            allowClear
+            placeholder={isOwner ? "Không gắn (nhánh riêng)" : "Chọn người thân"}
+          />
+        </div>
+        {value.kind === "CHILD" && spouses.length > 0 && (
+          <div className={`${formLabelClass} md:col-span-2`}>
+            Bố/mẹ còn lại
+            <PersonPicker
+              label="Bố/mẹ còn lại"
+              persons={spouses}
+              value={value.otherParentId}
+              onChange={(otherParentId) => onChange({ ...value, otherParentId })}
+              allowClear
+              placeholder="Không chọn"
+            />
+          </div>
+        )}
+      </div>
+      {!isOwner && !anchors.length && (
+        <p className="mt-3 mb-0 text-sm text-[#8d3d32]">
+          Bạn chưa có nhánh nào để thêm người. Hãy nhờ trưởng họ cấp quyền.
+        </p>
+      )}
+    </section>
   );
 }

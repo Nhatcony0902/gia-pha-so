@@ -9,6 +9,7 @@ import {
   List,
   Network,
   Plus,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +35,7 @@ const treeNavItems = [
   { view: "timeline", label: "Dòng thời gian", Icon: Clock3 },
   { view: "chat", label: "Hỏi đáp AI", Icon: Sparkles },
   { view: "book", label: "Xuất gia phả", Icon: BookOpen },
+  { view: "permissions", label: "Phân quyền", Icon: ShieldCheck, delegateOnly: true },
 ] as const;
 
 const menuItemClass = ({ isActive }: { isActive: boolean }) =>
@@ -125,14 +127,21 @@ export function Navbar() {
       </div>
     ) : user ? (
       <div className="flex flex-wrap items-center gap-3 min-[901px]:flex-nowrap">
-        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-xs font-bold text-ink [&_img]:size-full [&_img]:object-cover">
-          {user.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" />
-          ) : (
-            initials
-          )}
-        </span>
-        <span className="max-w-32 flex-1 truncate">{user.name}</span>
+        <Link
+          to="/profile"
+          title="Trang cá nhân"
+          onClick={() => setOpen(false)}
+          className="flex min-w-0 items-center gap-3 text-inherit no-underline hover:text-white"
+        >
+          <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-xs font-bold text-ink [&_img]:size-full [&_img]:object-cover">
+            {user.avatarUrl ? (
+              <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" />
+            ) : (
+              initials
+            )}
+          </span>
+          <span className="max-w-32 flex-1 truncate">{user.name}</span>
+        </Link>
         <button
           className="cursor-pointer border-0 bg-transparent px-2 py-2 text-content-secondary hover:text-white"
           type="button"
@@ -244,7 +253,13 @@ export function Navbar() {
 
   const treeNavigation = treeId ? (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 min-[901px]:flex-nowrap">
-      {treeNavItems.map(({ view, label, Icon }) => (
+      {treeNavItems
+        .filter(
+          (item) =>
+            !("delegateOnly" in item && item.delegateOnly) ||
+            Boolean(selectedTree?.canDelegate),
+        )
+        .map(({ view, label, Icon }) => (
         <NavLink
           key={view}
           className={({ isActive }) =>

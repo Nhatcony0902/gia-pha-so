@@ -35,7 +35,44 @@ export type DatePrecision = "YEAR" | "MONTH" | "DAY";
 export type ParentKind = "BIOLOGICAL" | "ADOPTIVE";
 export type MarriageStatus = "MARRIED" | "DIVORCED" | "SEPARATED" | "WIDOWED";
 export type PrimitiveRelationshipType = "PARENT_CHILD" | "SPOUSE";
-export type TreeRole = "ADMIN" | "EDITOR" | "VIEWER";
+/**
+ * Quan hệ của tài khoản với gia phả. OWNER là người tạo, duy nhất, có mọi quyền.
+ * MEMBER đã map với một người trong cây. GUEST được mời nhưng chưa map.
+ * Quyền ghi của MEMBER và GUEST là các nhánh được giao quản lý: người gốc, con cháu và
+ * vợ/chồng của họ (cấu trúc cây và hồ sơ chưa liên kết tài khoản).
+ */
+export type TreeRole = "OWNER" | "MEMBER" | "GUEST";
+export type TreeVisibility = "PRIVATE" | "PUBLIC";
+export type GrantSource = "ASSIGNED" | "MAPPED_DEFAULT";
+
+/** Các trường hồ sơ có thể ẩn. Họ tên, giới tính, ảnh đại diện và quan hệ không ẩn được. */
+export type HideablePersonField =
+  | "preferredName"
+  | "aliases"
+  | "title"
+  | "maidenName"
+  | "birthDate"
+  | "birthPlace"
+  | "deathDate"
+  | "deathPlace"
+  | "burialPlace"
+  | "deathLunar"
+  | "hometown"
+  | "currentResidence"
+  | "address"
+  | "nationality"
+  | "ethnicity"
+  | "religion"
+  | "occupation"
+  | "employer"
+  | "education"
+  | "phone"
+  | "email"
+  | "socialLinks"
+  | "bloodType"
+  | "identificationCode"
+  | "biography"
+  | "notes";
 
 export interface FamilyTreeSummary {
   id: string;
@@ -46,6 +83,38 @@ export interface FamilyTreeSummary {
   personCount: number;
   updatedAt: string;
   myRole: TreeRole;
+  visibility: TreeVisibility;
+  /** Hồ sơ của chính tài khoản trong gia phả này. */
+  myPersonId: string | null;
+  canCreateEvent: boolean;
+  /** OWNER, hoặc đang quản lý ít nhất một nhánh (giao tiếp được nhánh con). */
+  canDelegate: boolean;
+}
+
+/** Quyền của người đang xem trên từng người trong cây, server tính sẵn. */
+export interface TreePermissions {
+  isOwner: boolean;
+  canCreateEvent: boolean;
+  /** Thêm người không kèm quan hệ, sửa thông tin gia phả, mời người xem, phân quyền mọi nhánh. */
+  canManageTree: boolean;
+  /** Người nằm trong nhánh được giao (gồm vợ/chồng): sửa quan hệ vợ chồng của họ. */
+  structurePersonIds: string[];
+  /** Thêm được người mới làm con hoặc vợ/chồng của những người này. */
+  addRelativePersonIds: string[];
+  /** Người con mà quan hệ cha/mẹ của họ sửa được. */
+  parentEditablePersonIds: string[];
+  /** Người xóa được khỏi gia phả. */
+  deletablePersonIds: string[];
+  /** Người sửa được hồ sơ (và thấy trường ẩn). */
+  profileEditablePersonIds: string[];
+  /** Người chưa map mà người xem map được với một tài khoản. */
+  mappablePersonIds: string[];
+  /** Người đã map với một tài khoản (ở bất kỳ gia phả nào): chỉ chính người đó sửa hồ sơ. */
+  mappedPersonIds: string[];
+  /** Người đã map ngay trong gia phả này. */
+  mappedHerePersonIds: string[];
+  /** Người gốc của các nhánh người xem giao được cho tài khoản khác. */
+  delegablePersonIds: string[];
 }
 
 export interface FamilyTreeListResponse {
@@ -64,6 +133,8 @@ export type FamilyTreeUpdateInput = Partial<FamilyTreeInput>;
 
 export interface PersonNode {
   id: string;
+  /** Mã số cố định trong gia phả đang xem. */
+  code: number;
   fullName: string;
   preferredName: string | null;
   gender: Gender;
@@ -110,6 +181,7 @@ export interface FamilyTreeGraph {
   tree: FamilyTreeSummary;
   nodes: PersonNode[];
   edges: PrimitiveRelationship[];
+  permissions: TreePermissions;
 }
 
 export interface RelatedPerson {
@@ -176,6 +248,19 @@ export interface PersonSidebarDetail extends PersonNode {
   visibleTrees: PersonVisibleTree[];
   parents: PersonParent[];
   partnerFamilies: PartnerFamily[];
+  /** Đã map với một tài khoản. Khi đó chỉ chính tài khoản đó sửa được hồ sơ. */
+  isMapped: boolean;
+  mappedToMe: boolean;
+  canEditProfile: boolean;
+  canDelete: boolean;
+  /** Thêm con, vợ/chồng cho người này. */
+  canAddRelatives: boolean;
+  /** Người này chưa map và người xem có quyền gửi lời mời map. */
+  canInvite: boolean;
+  /** Các trường đang ẩn. Chỉ trả cho người sửa được hồ sơ, người khác nhận null. */
+  hiddenFields: HideablePersonField[] | null;
+  /** Hồ sơ còn ở gia phả khác: sửa ở đây thì gia phả kia cũng đổi theo. */
+  otherTreeCount: number;
 }
 
 export interface PersonImage {
@@ -193,6 +278,8 @@ export interface PersonImage {
 
 export interface PersonListItem {
   id: string;
+  /** Mã số cố định trong gia phả đang xem. */
+  code: number;
   fullName: string;
   preferredName: string | null;
   gender: Gender;
@@ -217,7 +304,7 @@ export interface PersonListResponse {
   persons: PersonListItem[];
 }
 
-export interface PersonLinkCandidate extends PersonListItem {
+export interface PersonLinkCandidate extends Omit<PersonListItem, "code"> {
   sourceTrees: Array<Pick<FamilyTreeSummary, "id" | "name">>;
 }
 
@@ -261,9 +348,49 @@ export type PersonUpdateInput = Partial<{
   deathLunarLeap: boolean;
   avatarUrl: string | null;
   avatarPublicId: string | null;
+  /** Chỉ người sửa được hồ sơ gửi được. */
+  hiddenFields: HideablePersonField[];
 }>;
 
-export type PersonCreateInput = PersonUpdateInput & { fullName: string };
+/**
+ * Quan hệ tạo cùng người mới, trong một giao dịch. Người không phải OWNER bắt buộc phải có,
+ * để người mới nằm trong nhánh họ quản lý.
+ */
+export interface PersonCreateRelation {
+  /** CHILD: người mới là con của anchor. SPOUSE: vợ/chồng. PARENT: bố/mẹ. */
+  kind: "CHILD" | "SPOUSE" | "PARENT";
+  anchorPersonId: string;
+  /** Khi thêm con: bố/mẹ còn lại (thường là vợ/chồng của anchor). */
+  otherParentId?: string | null;
+  parentKind?: ParentKind | null;
+  birthOrder?: number | null;
+  marriageStatus?: MarriageStatus | null;
+  marriageOrder?: number | null;
+}
+
+export type PersonCreateInput = PersonUpdateInput & {
+  fullName: string;
+  relation?: PersonCreateRelation | null;
+};
+
+export interface PersonVisibilityInput {
+  hiddenFields: HideablePersonField[];
+}
+
+/** Ảnh hưởng của việc xóa một người hoặc một quan hệ. */
+export interface DeletionImpact {
+  /**
+   * Người không còn nối với phần còn lại của cây sau khi xóa. Chọn "keep" thì họ ở lại
+   * thành một nhánh riêng, chọn "cascade" thì bị xóa cùng.
+   */
+  disconnected: LinkedPerson[];
+  /** Trong số đó, người đã liên kết tài khoản: không xóa cùng được. */
+  mappedDisconnected: LinkedPerson[];
+  /** Những người bạn sẽ không còn quản lý được nếu giữ lại (không còn thuộc nhánh của bạn). */
+  lostAccess: LinkedPerson[];
+}
+
+export type DeletionMode = "keep" | "cascade";
 
 export interface CloudinarySignature {
   cloudName: string;
@@ -301,7 +428,8 @@ export interface TimelineEntry {
 export interface TimelineResponse {
   tree: FamilyTreeSummary;
   entries: TimelineEntry[];
-  canManage: boolean;
+  /** OWNER hoặc tài khoản được OWNER cấp quyền tạo sự kiện. */
+  canCreateEvent: boolean;
 }
 
 export interface FamilyEventInput {
@@ -357,6 +485,7 @@ export interface FamilyEventDetail {
   createdBy: { id: string; name: string; email: string };
   guests: EventGuest[];
   media: EventMedia[];
+  /** Người tạo sự kiện hoặc OWNER. */
   canManage: boolean;
   canEdit: boolean;
   canUploadMedia: boolean;
@@ -404,6 +533,19 @@ export interface NotificationListResponse {
 export interface LinkedPerson {
   id: string;
   fullName: string;
+  /** Mã số trong gia phả, null nếu người này không còn trong gia phả. */
+  code: number | null;
+}
+
+/** Quyền quản lý nhánh của `person`: người đó, con cháu và vợ/chồng của họ. */
+export interface TreeGrant {
+  id: string;
+  person: LinkedPerson;
+  source: GrantSource;
+  grantedBy: { id: string; name: string } | null;
+  createdAt: string;
+  /** Người xem thu hồi được quyền này (OWNER, hoặc chính người đã cấp). */
+  canRevoke: boolean;
 }
 
 export interface TreeMember {
@@ -414,31 +556,46 @@ export interface TreeMember {
   role: TreeRole;
   joinedAt: string;
   person: LinkedPerson | null;
+  canCreateEvent: boolean;
+  /**
+   * OWNER: mọi quyền. Người quản lý nhánh: chỉ các quyền nằm trong nhánh của mình.
+   * Người khác (chỉ cần danh sách để mời khách sự kiện): rỗng.
+   */
+  grants: TreeGrant[];
 }
 
 export interface TreeMemberListResponse {
   members: TreeMember[];
 }
 
-export type InvitationStatus = "ACTIVE" | "EXPIRED" | "REVOKED" | "EXHAUSTED";
+/** Dữ liệu cho người quản lý nhánh (không phải OWNER) giao tiếp nhánh con. */
+export interface DelegationResponse {
+  /** Các nhánh người xem đang quản lý. */
+  myBranches: LinkedPerson[];
+  /**
+   * Tài khoản giao quyền được: người đã liên kết với ai đó trong nhánh, người đã nhận lời mời
+   * của mình, và người mình đã cấp quyền. Chỉ thấy các quyền nằm trong nhánh của mình.
+   */
+  members: TreeMember[];
+}
+
+export type InvitationStatus =
+  "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED" | "EXPIRED";
 
 export interface TreeInvitation {
   id: string;
-  role: TreeRole;
   status: InvitationStatus;
-  maxUses: number | null;
-  useCount: number;
+  email: string;
+  /** Map tài khoản người nhận vào người này khi chấp nhận. */
+  person: LinkedPerson | null;
+  /** Nhánh giao quản lý khi chấp nhận. */
+  branchGrants: LinkedPerson[];
+  canCreateEvent: boolean;
   expiresAt: string;
   createdAt: string;
+  lastSentAt: string;
+  respondedAt: string | null;
   createdBy: { id: string; name: string };
-  /** Có email: lời mời đích danh, dùng một lần. Không có: link chung. */
-  email: string | null;
-  person: LinkedPerson | null;
-}
-
-export interface CreatedTreeInvitation extends TreeInvitation {
-  /** Link chung: token trả về đúng một lần, lúc tạo. Lời mời email: null, link chỉ nằm trong email. */
-  token: string | null;
 }
 
 export interface TreeInvitationListResponse {
@@ -446,33 +603,119 @@ export interface TreeInvitationListResponse {
 }
 
 export interface TreeInvitationInput {
-  expiresInDays?: number;
-  maxUses?: number | null;
-  /** Có thì gửi lời mời đích danh qua email (bỏ qua maxUses). */
-  email?: string;
+  email: string;
+  /** Có: map tài khoản người nhận vào người này (OWNER hoặc người quản lý nhánh phủ người này). */
   personId?: string | null;
+  expiresInDays?: number;
+  /** Nhánh giao kèm, phải nằm trong phạm vi của người mời. */
+  branchGrantIds?: string[];
+  /** Chỉ OWNER. */
+  canCreateEvent?: boolean;
 }
 
-export interface InvitationPreview {
+/** Lời mời gửi tới tài khoản đang đăng nhập. */
+export interface MyInvitation {
+  id: string;
+  status: InvitationStatus;
   tree: {
+    id: string;
     name: string;
     coverUrl: string | null;
     originPlace: string | null;
     personCount: number;
   };
-  role: TreeRole;
   invitedBy: { name: string };
-  status: InvitationStatus;
+  person: LinkedPerson | null;
+  branchGrants: LinkedPerson[];
+  canCreateEvent: boolean;
   expiresAt: string;
-  /** Email đã che bớt (vd: ng***@gmail.com) nếu là lời mời đích danh. */
-  emailHint: string | null;
-  person: { fullName: string } | null;
+  createdAt: string;
+  /** Tài khoản đã ở trong gia phả. */
+  alreadyMember: boolean;
+}
+
+export interface MyInvitationListResponse {
+  invitations: MyInvitation[];
 }
 
 export interface AcceptInvitationResponse {
   treeId: string;
   role: TreeRole;
   alreadyMember: boolean;
+}
+
+export interface GrantInput {
+  /** Người gốc của nhánh giao quản lý. */
+  personId: string;
+}
+
+export interface MemberPermissionsInput {
+  canCreateEvent: boolean;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  actor: { id: string; name: string } | null;
+  targetUser: { id: string; name: string } | null;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface AuditLogResponse {
+  entries: AuditLogEntry[];
+}
+
+// ── Trang cá nhân ──────────────────────────────────────────────────────────
+
+export interface ProfileTree {
+  tree: FamilyTreeSummary;
+  person: LinkedPerson | null;
+}
+
+export interface ProfileLinkedPerson {
+  person: PersonSidebarDetail;
+  treeIds: string[];
+}
+
+export interface MyProfileResponse {
+  user: AuthUser;
+  trees: ProfileTree[];
+  /** Các hồ sơ đã map với tài khoản, gộp theo người (một người có thể ở nhiều gia phả). */
+  persons: ProfileLinkedPerson[];
+  pendingInvitations: number;
+}
+
+export interface MyAccountUpdateInput {
+  name?: string;
+  avatarUrl?: string | null;
+}
+
+// ── Xem công khai ──────────────────────────────────────────────────────────
+
+export interface PublicTreeGraph {
+  tree: {
+    id: string;
+    name: string;
+    description: string | null;
+    coverUrl: string | null;
+    originPlace: string | null;
+    personCount: number;
+  };
+  nodes: PersonNode[];
+  edges: PrimitiveRelationship[];
+}
+
+export interface PublicPersonDetail {
+  id: string;
+  code: number;
+  fullName: string;
+  gender: Gender;
+  avatarUrl: string | null;
+  isDeceased: boolean;
+  fields: Partial<Record<HideablePersonField, unknown>>;
 }
 
 // ── Trang tổng quan gia phả ────────────────────────────────────────────────

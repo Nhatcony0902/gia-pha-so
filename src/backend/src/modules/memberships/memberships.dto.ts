@@ -1,16 +1,68 @@
 import {
+  IsArray,
+  IsBoolean,
   IsEmail,
+  IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
+  IsNotEmpty,
   Max,
   MaxLength,
   Min,
+  ArrayMaxSize,
 } from "class-validator";
+import type { HideablePersonField } from "@family-tree/shared-types";
+import { HIDEABLE_KEYS } from "../access/person-privacy.js";
 
 export class CreateInvitationDto {
-  @IsOptional() @IsInt() @Min(1) @Max(30) expiresInDays?: number;
-  @IsOptional() @IsInt() @Min(1) @Max(1000) maxUses?: number | null;
-  @IsOptional() @IsEmail() @MaxLength(320) email?: string;
+  @IsEmail() @MaxLength(320) email!: string;
   @IsOptional() @IsString() personId?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(30) expiresInDays?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  branchGrantIds?: string[];
+  @IsOptional() @IsBoolean() canCreateEvent?: boolean;
+}
+
+/** Giao quản lý nhánh có gốc là `personId`. */
+export class GrantDto {
+  @IsString() @IsNotEmpty() personId!: string;
+}
+
+export class MemberPermissionsDto {
+  @IsBoolean() canCreateEvent!: boolean;
+}
+
+export class MemberAccessDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  addBranchIds?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  removeGrantIds?: string[];
+  @IsOptional() @IsBoolean() canCreateEvent?: boolean;
+}
+
+export class AuditRangeQuery {
+  @IsOptional() @IsISO8601() from?: string;
+  @IsOptional() @IsISO8601() to?: string;
+}
+
+export class AccountUpdateDto {
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) name?: string;
+  @IsOptional() @IsString() @MaxLength(1000) avatarUrl?: string | null;
+}
+
+export class VisibilityDto {
+  @IsArray()
+  @IsIn(HIDEABLE_KEYS, { each: true })
+  hiddenFields!: HideablePersonField[];
 }

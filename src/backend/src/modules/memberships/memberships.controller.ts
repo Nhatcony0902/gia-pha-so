@@ -5,7 +5,10 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
+  Put,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
@@ -13,7 +16,16 @@ import { Throttle } from "@nestjs/throttler";
 import type { Request } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
 import { MembershipsService } from "./memberships.service.js";
-import { CreateInvitationDto } from "./memberships.dto.js";
+import { ProfileService } from "./profile.service.js";
+import {
+  AccountUpdateDto,
+  AuditRangeQuery,
+  CreateInvitationDto,
+  GrantDto,
+  MemberAccessDto,
+  MemberPermissionsDto,
+  VisibilityDto,
+} from "./memberships.dto.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
@@ -46,6 +58,93 @@ export class TreeMembershipsController {
     );
   }
 
+  @Patch("members/:userId/permissions")
+  updatePermissions(
+    @Param("treeId") treeId: string,
+    @Param("userId") targetUserId: string,
+    @Body() body: MemberPermissionsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.updatePermissions(
+      treeId,
+      targetUserId,
+      request.user.userId,
+      body,
+    );
+  }
+
+  /** Sửa quyền trong một lần lưu: một giao dịch, một thông báo cho người được sửa. */
+  @Put("members/:userId/access")
+  updateAccess(
+    @Param("treeId") treeId: string,
+    @Param("userId") targetUserId: string,
+    @Body() body: MemberAccessDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.updateAccess(
+      treeId,
+      targetUserId,
+      request.user.userId,
+      body,
+    );
+  }
+
+  @Post("members/:userId/grants")
+  addGrant(
+    @Param("treeId") treeId: string,
+    @Param("userId") targetUserId: string,
+    @Body() body: GrantDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.addGrant(
+      treeId,
+      targetUserId,
+      request.user.userId,
+      body,
+    );
+  }
+
+  @Delete("members/:userId/grants/:grantId")
+  removeGrant(
+    @Param("treeId") treeId: string,
+    @Param("userId") targetUserId: string,
+    @Param("grantId") grantId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.removeGrant(
+      treeId,
+      targetUserId,
+      grantId,
+      request.user.userId,
+    );
+  }
+
+  @Post("members/:userId/unlink")
+  unlink(
+    @Param("treeId") treeId: string,
+    @Param("userId") targetUserId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.unlink(treeId, targetUserId, request.user.userId);
+  }
+
+  @Get("delegation")
+  delegation(
+    @Param("treeId") treeId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.delegation(treeId, request.user.userId);
+  }
+
+  @Get("audit")
+  audit(
+    @Param("treeId") treeId: string,
+    @Query() query: AuditRangeQuery,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.auditLog(treeId, request.user.userId, query);
+  }
+
   @Get("invitations")
   invitations(
     @Param("treeId") treeId: string,
@@ -55,6 +154,7 @@ export class TreeMembershipsController {
   }
 
   @Post("invitations")
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   createInvitation(
     @Param("treeId") treeId: string,
     @Body() body: CreateInvitationDto,
@@ -63,13 +163,27 @@ export class TreeMembershipsController {
     return this.memberships.createInvitation(treeId, request.user.userId, body);
   }
 
-  @Delete("invitations/:invitationId")
-  revokeInvitation(
+  @Post("invitations/:invitationId/resend")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  resendInvitation(
     @Param("treeId") treeId: string,
     @Param("invitationId") invitationId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.memberships.revokeInvitation(
+    return this.memberships.resendInvitation(
+      treeId,
+      invitationId,
+      request.user.userId,
+    );
+  }
+
+  @Delete("invitations/:invitationId")
+  cancelInvitation(
+    @Param("treeId") treeId: string,
+    @Param("invitationId") invitationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.cancelInvitation(
       treeId,
       invitationId,
       request.user.userId,
@@ -77,7 +191,9 @@ export class TreeMembershipsController {
   }
 }
 
-@Controller("invitations/:token")
+/** Lời mời gửi tới tài khoản đang đăng nhập. Link trong email trỏ tới /invitations/:id. */
+@Controller("invitations")
+@UseGuards(JwtAuthGuard)
 export class InvitationsController {
   constructor(
     @Inject(MembershipsService)
@@ -85,15 +201,63 @@ export class InvitationsController {
   ) {}
 
   @Get()
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  preview(@Param("token") token: string) {
-    return this.memberships.preview(token);
+  mine(@Req() request: AuthenticatedRequest) {
+    return this.memberships.myInvitations(request.user.userId);
   }
 
-  @Post("accept")
-  @UseGuards(JwtAuthGuard)
+  @Get(":invitationId")
+  one(
+    @Param("invitationId") invitationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.myInvitation(invitationId, request.user.userId);
+  }
+
+  @Post(":invitationId/accept")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  accept(@Param("token") token: string, @Req() request: AuthenticatedRequest) {
-    return this.memberships.accept(token, request.user.userId);
+  accept(
+    @Param("invitationId") invitationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.accept(invitationId, request.user.userId);
+  }
+
+  @Post(":invitationId/decline")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  decline(
+    @Param("invitationId") invitationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.memberships.decline(invitationId, request.user.userId);
+  }
+}
+
+@Controller("me")
+@UseGuards(JwtAuthGuard)
+export class MeController {
+  constructor(
+    @Inject(ProfileService) private readonly profile: ProfileService,
+  ) {}
+
+  @Get("profile")
+  get(@Req() request: AuthenticatedRequest) {
+    return this.profile.profile(request.user.userId);
+  }
+
+  @Patch("account")
+  updateAccount(
+    @Body() body: AccountUpdateDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profile.updateAccount(request.user.userId, body);
+  }
+
+  @Put("persons/:personId/visibility")
+  updateVisibility(
+    @Param("personId") personId: string,
+    @Body() body: VisibilityDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profile.updateVisibility(request.user.userId, personId, body);
   }
 }

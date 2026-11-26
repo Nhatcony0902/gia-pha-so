@@ -240,7 +240,7 @@ export function PersonSidebar({
   loading: boolean;
   onClose: () => void;
   onSelectPerson: (personId: string) => void;
-  /** Không truyền thì ẩn nút xóa (Viewer, hoặc nơi không cho xóa). */
+  /** Không truyền thì ẩn nút xóa (người xem không có quyền xóa người này). */
   onDelete?: () => void;
   deleting?: boolean;
   placement?: "absolute" | "fixed";
@@ -294,7 +294,12 @@ export function PersonSidebar({
                 )}
               </div>
               <p>THÀNH VIÊN GIA PHẢ</p>
-              <h2>{person.fullName}</h2>
+              <h2>
+                <small className="font-sans text-sm font-normal text-ink-subtle">
+                  #{person.code}
+                </small>{" "}
+                {person.fullName}
+              </h2>
               {person.preferredName && <span>{person.preferredName}</span>}
             </div>
             <dl className="m-0 border-t border-[#dae3de]">

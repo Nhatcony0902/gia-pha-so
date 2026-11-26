@@ -5,6 +5,7 @@ import type {
   TreeRole,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
+import { redactPerson } from "../access/person-privacy.js";
 import {
   founder,
   treeStats,
@@ -31,6 +32,7 @@ const personSelect = {
   deathLunarDay: true,
   deathLunarMonth: true,
   deathLunarLeap: true,
+  hiddenFields: true,
 } as const;
 
 @Injectable()
@@ -88,10 +90,17 @@ export class OverviewService {
         select: { id: true, name: true, createdAt: true },
       }),
     ]);
+    // Trang tổng quan hiện cho mọi thành viên: trường đang ẩn không được dùng.
     const snapshot: OverviewSnapshot = {
       treeId,
       treeName: tree.name,
-      persons,
+      persons: persons.map((person) => {
+        const { hiddenFields: _hidden, ...visible } = redactPerson(
+          person,
+          false,
+        );
+        return visible;
+      }),
       relationships,
     };
     return {
@@ -107,7 +116,7 @@ export class OverviewService {
         updatedAt: tree.updatedAt.toISOString(),
         createdBy: { name: tree.createdBy.name },
       },
-      myRole: (tree.memberships[0]?.role ?? "VIEWER") as TreeRole,
+      myRole: (tree.memberships[0]?.role ?? "GUEST") as TreeRole,
       stats: treeStats(snapshot, tree._count.memberships),
       founder: founder(snapshot),
       upcomingAnniversaries: upcomingAnniversaries(snapshot, now),

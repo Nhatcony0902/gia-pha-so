@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -11,21 +10,37 @@ import {
 import { Prisma, type Relationship } from "@prisma/client";
 import type {
   CloudinarySignature,
+  DeletionImpact,
+  DeletionMode,
   FamilyTreeGraph,
   FamilyTreeListResponse,
-  FamilyTreeSummary,
+  HideablePersonField,
   PersonSidebarDetail,
   PersonLinkCandidatesResponse,
   PersonListResponse,
   PrimitiveRelationshipType,
   RelatedPerson,
-  TreeRole,
 } from "@family-tree/shared-types";
 import {
   destroyPrivateFile,
   requireCloudinary,
 } from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
+import {
+  forbidden,
+  OWNER_ONLY,
+  TreeAccessService,
+  type TreeAccess,
+} from "../access/tree-access.service.js";
+import {
+  normalizeHiddenFields,
+  redactPerson,
+  SENSITIVE_FIELDS,
+} from "../access/person-privacy.js";
+import { audit } from "../access/audit.js";
+import { summaryInclude, treeSummary } from "../access/tree-summary.js";
+import { coverage, type Removal } from "../access/tree-graph.js";
+import { allocatePersonCode, linkedPersons } from "../access/person-code.js";
 import type {
   AddPersonImageDto,
   CreatePersonDto,
@@ -39,6 +54,8 @@ import {
   canonicalSpousePair,
   validateParentRelationships,
 } from "./relationship-validation.js";
+
+type Db = PrismaService | Prisma.TransactionClient;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
@@ -67,37 +84,44 @@ function assertLunarDeathDate(
     });
 }
 
-/** Kèm số người và vai trò của chính user trong gia phả, dùng cho `summary`. */
-const summaryInclude = (userId: string) => ({
-  _count: { select: { persons: true } },
-  memberships: { where: { userId }, select: { role: true } },
-});
+const structureForbidden = () =>
+  forbidden(
+    "TREE_STRUCTURE_FORBIDDEN",
+    "Bạn không có quyền thay đổi phần này của cây gia phả",
+  );
+const profileForbidden = (mapped: boolean) =>
+  forbidden(
+    mapped ? "PROFILE_OWNED_BY_MEMBER" : "PROFILE_EDIT_FORBIDDEN",
+    mapped
+      ? "Hồ sơ này đã liên kết với một tài khoản, chỉ chính người đó sửa được"
+      : "Bạn không có quyền sửa hồ sơ này",
+  );
+const notInTree = () =>
+  new NotFoundException({
+    code: "PERSON_NOT_FOUND",
+    message: "Không tìm thấy thành viên trong gia phả",
+  });
+
+type RelationshipData = {
+  typeCode: string;
+  fromPersonId: string;
+  toPersonId: string;
+  parentKind: "BIOLOGICAL" | "ADOPTIVE" | null;
+  birthOrder: number | null;
+  marriageStatus: "MARRIED" | "DIVORCED" | "SEPARATED" | "WIDOWED" | null;
+  marriageOrder: number | null;
+  startedAt: Date | null;
+  startedAtPrecision: "YEAR" | "MONTH" | "DAY" | null;
+  endedAt: Date | null;
+  endedAtPrecision: "YEAR" | "MONTH" | "DAY" | null;
+};
 
 @Injectable()
 export class TreesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
-
-  private summary(tree: {
-    id: string;
-    name: string;
-    description: string | null;
-    coverUrl: string | null;
-    originPlace: string | null;
-    updatedAt: Date;
-    _count: { persons: number };
-    memberships: { role: TreeRole }[];
-  }): FamilyTreeSummary {
-    return {
-      id: tree.id,
-      name: tree.name,
-      description: tree.description,
-      coverUrl: tree.coverUrl,
-      originPlace: tree.originPlace,
-      personCount: tree._count.persons,
-      updatedAt: tree.updatedAt.toISOString(),
-      myRole: tree.memberships[0]?.role ?? "VIEWER",
-    };
-  }
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(TreeAccessService) private readonly access: TreeAccessService,
+  ) {}
 
   private relationshipSummary(relationship: Relationship) {
     return {
@@ -130,14 +154,11 @@ export class TreesService {
     return tree;
   }
 
-  /** Chỉ Admin được ghi trực tiếp. Editor sẽ đi qua luồng duyệt (LMS-011). */
-  private async writableTree(treeId: string, userId: string) {
+  /** Thông tin chung của gia phả chỉ OWNER sửa được. */
+  private async ownedTree(treeId: string, userId: string) {
     const tree = await this.readableTree(treeId, userId);
-    if (tree.memberships[0]?.role !== "ADMIN")
-      throw new ForbiddenException({
-        code: "TREE_WRITE_FORBIDDEN",
-        message: "Bạn chỉ có quyền xem gia phả này",
-      });
+    if (tree.memberships[0]?.role !== "OWNER")
+      throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
     return tree;
   }
 
@@ -150,10 +171,10 @@ export class TreesService {
     return {
       createdByMe: trees
         .filter((tree) => tree.createdById === userId)
-        .map((tree) => this.summary(tree)),
+        .map((tree) => treeSummary(tree)),
       sharedWithMe: trees
         .filter((tree) => tree.createdById !== userId)
-        .map((tree) => this.summary(tree)),
+        .map((tree) => treeSummary(tree)),
     };
   }
 
@@ -169,15 +190,15 @@ export class TreesService {
         ...body,
         name,
         createdById: userId,
-        memberships: { create: { userId, role: "ADMIN" } },
+        memberships: { create: { userId, role: "OWNER" } },
       },
       include: summaryInclude(userId),
     });
-    return this.summary(tree);
+    return treeSummary(tree);
   }
 
   async updateTree(treeId: string, userId: string, body: UpdateTreeDto) {
-    const current = await this.writableTree(treeId, userId);
+    const current = await this.ownedTree(treeId, userId);
     const name = body.name?.trim();
     if (body.name !== undefined && !name)
       throw new BadRequestException({
@@ -195,6 +216,7 @@ export class TreesService {
         originStory: text(body.originStory),
         clanRules: text(body.clanRules),
         coverUrl: body.coverUrl,
+        visibility: body.visibility,
         // Bỏ ảnh đại diện thì bỏ luôn public id của ảnh đó.
         coverPublicId:
           body.coverPublicId !== undefined
@@ -205,10 +227,19 @@ export class TreesService {
       },
       include: summaryInclude(userId),
     });
+    if (body.visibility && body.visibility !== current.visibility)
+      await audit(this.prisma, {
+        treeId,
+        actorId: userId,
+        action: "TREE_VISIBILITY_CHANGED",
+        entityType: "TREE",
+        entityId: treeId,
+        details: { from: current.visibility, to: body.visibility },
+      });
     if (current.coverPublicId && current.coverPublicId !== tree.coverPublicId)
       // Ảnh cũ không xoá được thì chỉ còn sót trên Cloudinary, gia phả vẫn đã cập nhật.
       await this.destroyCloudinaryAsset(current.coverPublicId).catch(() => {});
-    return this.summary(tree);
+    return treeSummary(tree);
   }
 
   /** Chữ ký để trình duyệt tải ảnh đại diện của gia phả thẳng lên Cloudinary. */
@@ -216,7 +247,7 @@ export class TreesService {
     treeId: string,
     userId: string,
   ): Promise<CloudinarySignature> {
-    await this.writableTree(treeId, userId);
+    await this.ownedTree(treeId, userId);
     const { cloudName, apiKey, secret } = requireCloudinary();
     const timestamp = Math.floor(Date.now() / 1000);
     const folder = `gia-pha-so/trees/${treeId}/cover`;
@@ -227,7 +258,7 @@ export class TreesService {
   }
 
   async deleteTree(treeId: string, userId: string) {
-    const tree = await this.writableTree(treeId, userId);
+    const tree = await this.ownedTree(treeId, userId);
     const [memberships, bookFiles] = await Promise.all([
       this.prisma.familyTreePerson.findMany({
         where: { treeId },
@@ -240,6 +271,7 @@ export class TreesService {
     ]);
     await this.prisma.$transaction(async (tx) => {
       await tx.relationship.deleteMany({ where: { treeId } });
+      await tx.treeGrant.deleteMany({ where: { treeId } });
       await tx.familyTreePerson.deleteMany({ where: { treeId } });
       await tx.familyTree.delete({ where: { id: treeId } });
       for (const { personId } of memberships) {
@@ -265,7 +297,10 @@ export class TreesService {
   }
 
   async graph(treeId: string, userId: string): Promise<FamilyTreeGraph> {
-    const tree = await this.readableTree(treeId, userId);
+    const [tree, access] = await Promise.all([
+      this.readableTree(treeId, userId),
+      this.access.load(treeId, userId),
+    ]);
     const [memberships, relationships] = await Promise.all([
       this.prisma.familyTreePerson.findMany({
         where: { treeId },
@@ -278,59 +313,75 @@ export class TreesService {
       }),
     ]);
     return {
-      tree: this.summary(tree),
-      nodes: memberships.map(({ person }) => ({
-        id: person.id,
-        fullName: person.fullName,
-        preferredName: person.preferredName,
-        gender: person.gender,
-        avatarUrl: person.avatarUrl,
-        birthDate: iso(person.birthDate),
-        birthDatePrecision: person.birthDatePrecision,
-        deathDate: iso(person.deathDate),
-        deathDatePrecision: person.deathDatePrecision,
-        isDeceased: person.isDeceased,
-      })),
+      tree: treeSummary(tree),
+      nodes: memberships.map(({ person: raw, code }) => {
+        const person = redactPerson(raw, access.canEditProfile(raw.id));
+        return {
+          id: person.id,
+          code,
+          fullName: person.fullName,
+          preferredName: person.preferredName,
+          gender: person.gender,
+          avatarUrl: person.avatarUrl,
+          birthDate: iso(person.birthDate),
+          birthDatePrecision: person.birthDatePrecision,
+          deathDate: iso(person.deathDate),
+          deathDatePrecision: person.deathDatePrecision,
+          isDeceased: person.isDeceased,
+        };
+      }),
       edges: relationships.map((relationship) =>
         this.relationshipSummary(relationship),
       ),
+      permissions: access.permissions(),
     };
   }
 
   async persons(treeId: string, userId: string): Promise<PersonListResponse> {
-    const tree = await this.readableTree(treeId, userId);
+    const [tree, access] = await Promise.all([
+      this.readableTree(treeId, userId),
+      this.access.load(treeId, userId),
+    ]);
     const memberships = await this.prisma.familyTreePerson.findMany({
       where: { treeId },
       include: { person: true },
       orderBy: { person: { fullName: "asc" } },
     });
     return {
-      tree: this.summary(tree),
-      persons: memberships.map(({ person }) => ({
-        id: person.id,
-        fullName: person.fullName,
-        preferredName: person.preferredName,
-        gender: person.gender,
-        avatarUrl: person.avatarUrl,
-        birthDate: iso(person.birthDate),
-        birthPlace: person.birthPlace,
-        deathDate: iso(person.deathDate),
-        deathPlace: person.deathPlace,
-        isDeceased: person.isDeceased,
-        hometown: person.hometown,
-        currentResidence: person.currentResidence,
-        nationality: person.nationality,
-        ethnicity: person.ethnicity,
-        religion: person.religion,
-        occupation: person.occupation,
-        phone: person.phone,
-        email: person.email,
-      })),
+      tree: treeSummary(tree),
+      persons: memberships.map(({ person: raw, code }) => {
+        const person = redactPerson(raw, access.canEditProfile(raw.id));
+        return {
+          id: person.id,
+          code,
+          fullName: person.fullName,
+          preferredName: person.preferredName,
+          gender: person.gender,
+          avatarUrl: person.avatarUrl,
+          birthDate: iso(person.birthDate),
+          birthPlace: person.birthPlace,
+          deathDate: iso(person.deathDate),
+          deathPlace: person.deathPlace,
+          isDeceased: person.isDeceased,
+          hometown: person.hometown,
+          currentResidence: person.currentResidence,
+          nationality: person.nationality,
+          ethnicity: person.ethnicity,
+          religion: person.religion,
+          occupation: person.occupation,
+          phone: person.phone,
+          email: person.email,
+        };
+      }),
     };
   }
 
+  /**
+   * Tạo người mới, kèm quan hệ với một người đã có trong một giao dịch.
+   * Người không phải OWNER bắt buộc kèm quan hệ để người mới nằm trong nhánh của họ.
+   */
   async createPerson(treeId: string, userId: string, body: CreatePersonDto) {
-    await this.writableTree(treeId, userId);
+    const access = await this.access.load(treeId, userId);
     const fullName = body.fullName?.trim();
     if (!fullName)
       throw new BadRequestException({
@@ -338,33 +389,107 @@ export class TreesService {
         message: "Họ và tên thành viên không được để trống",
       });
     assertLunarDeathDate(body.deathLunarDay, body.deathLunarMonth);
-    const { birthDate, deathDate, socialLinks, ...fields } = body;
-    const person = await this.prisma.person.create({
-      data: {
-        ...fields,
-        fullName,
-        birthDate: birthDate ? new Date(birthDate) : null,
-        deathDate: deathDate ? new Date(deathDate) : null,
-        ...(socialLinks !== undefined
-          ? {
-              socialLinks: socialLinks === null ? Prisma.JsonNull : socialLinks,
-            }
-          : {}),
-        familyTrees: { create: { treeId } },
-      },
+    const {
+      birthDate,
+      deathDate,
+      socialLinks,
+      relation,
+      hiddenFields,
+      ...fields
+    } = body;
+    if (!relation && !access.isOwner)
+      throw forbidden(
+        "PERSON_RELATION_REQUIRED",
+        "Hãy chọn người thân để gắn thành viên mới vào cây",
+      );
+    if (relation) {
+      const anchor = relation.anchorPersonId;
+      if (!access.inTree(anchor)) throw notInTree();
+      if (relation.otherParentId && !access.inTree(relation.otherParentId))
+        throw notInTree();
+      if (!access.isOwner) {
+        const allowed =
+          relation.kind === "PARENT"
+            ? access.canEditParentsOf(anchor)
+            : access.canAddRelativesTo(anchor);
+        if (!allowed) throw structureForbidden();
+        if (
+          relation.otherParentId &&
+          !access.canEditAround(relation.otherParentId)
+        )
+          throw structureForbidden();
+      }
+    }
+    const personId = await this.prisma.$transaction(async (tx) => {
+      const code = await allocatePersonCode(tx, treeId);
+      const person = await tx.person.create({
+        data: {
+          ...fields,
+          fullName,
+          hiddenFields: normalizeHiddenFields(hiddenFields ?? SENSITIVE_FIELDS),
+          birthDate: birthDate ? new Date(birthDate) : null,
+          deathDate: deathDate ? new Date(deathDate) : null,
+          ...(socialLinks !== undefined
+            ? {
+                socialLinks:
+                  socialLinks === null ? Prisma.JsonNull : socialLinks,
+              }
+            : {}),
+          familyTrees: { create: { treeId, createdById: userId, code } },
+        },
+      });
+      if (relation) {
+        const edges: CreateRelationshipDto[] =
+          relation.kind === "CHILD"
+            ? [relation.anchorPersonId, relation.otherParentId]
+                .filter((id): id is string => Boolean(id))
+                .map((parentId) => ({
+                  type: "PARENT_CHILD",
+                  fromPersonId: parentId,
+                  toPersonId: person.id,
+                  parentKind: relation.parentKind ?? "BIOLOGICAL",
+                  birthOrder: relation.birthOrder ?? null,
+                }))
+            : relation.kind === "PARENT"
+              ? [
+                  {
+                    type: "PARENT_CHILD",
+                    fromPersonId: person.id,
+                    toPersonId: relation.anchorPersonId,
+                    parentKind: relation.parentKind ?? "BIOLOGICAL",
+                  },
+                ]
+              : [
+                  {
+                    type: "SPOUSE",
+                    fromPersonId: relation.anchorPersonId,
+                    toPersonId: person.id,
+                    marriageStatus: relation.marriageStatus ?? "MARRIED",
+                    marriageOrder: relation.marriageOrder ?? null,
+                  },
+                ];
+        for (const edge of edges) {
+          const data = await this.normalizedRelationship(tx, treeId, edge);
+          await tx.relationship.create({
+            data: { treeId, ...data, createdById: userId },
+          });
+        }
+      }
+      return person.id;
     });
-    return this.person(treeId, person.id, userId);
+    return this.person(treeId, personId, userId);
   }
 
+  /** Người trong gia phả khác mà tài khoản là OWNER, để thêm vào gia phả này không tạo bản sao. */
   async personLinkCandidates(
     treeId: string,
     userId: string,
   ): Promise<PersonLinkCandidatesResponse> {
-    await this.writableTree(treeId, userId);
+    await this.access.owner(treeId, userId);
     const memberships = await this.prisma.familyTreePerson.findMany({
       where: {
         treeId: { not: treeId },
-        tree: { memberships: { some: { userId, role: "ADMIN" } } },
+        tree: { memberships: { some: { userId, role: "OWNER" } } },
         person: { familyTrees: { none: { treeId } } },
       },
       include: {
@@ -373,16 +498,25 @@ export class TreesService {
       },
       orderBy: [{ person: { fullName: "asc" } }, { tree: { name: "asc" } }],
     });
+    const mappedRows = await this.prisma.membership.findMany({
+      where: {
+        personId: { in: memberships.map(({ personId }) => personId) },
+      },
+      select: { personId: true, userId: true },
+    });
+    const mapped = new Map(mappedRows.map((row) => [row.personId, row.userId]));
     const candidates = new Map<
       string,
       PersonLinkCandidatesResponse["persons"][number]
     >();
-    for (const { person, tree } of memberships) {
-      const current = candidates.get(person.id);
+    for (const { person: raw, tree } of memberships) {
+      const current = candidates.get(raw.id);
       if (current) {
         current.sourceTrees.push(tree);
         continue;
       }
+      const mappedUser = mapped.get(raw.id);
+      const person = redactPerson(raw, !mappedUser || mappedUser === userId);
       candidates.set(person.id, {
         id: person.id,
         fullName: person.fullName,
@@ -408,8 +542,9 @@ export class TreesService {
     return { persons: [...candidates.values()] };
   }
 
+  /** Gắn người có sẵn (không kèm quan hệ) chỉ OWNER làm được, vì người đó vào cây như node rời. */
   async linkPerson(treeId: string, personId: string, userId: string) {
-    await this.writableTree(treeId, userId);
+    await this.access.owner(treeId, userId);
     const existing = await this.prisma.familyTreePerson.findUnique({
       where: { treeId_personId: { treeId, personId } },
     });
@@ -422,7 +557,7 @@ export class TreesService {
       where: {
         personId,
         treeId: { not: treeId },
-        tree: { memberships: { some: { userId, role: "ADMIN" } } },
+        tree: { memberships: { some: { userId, role: "OWNER" } } },
       },
     });
     if (!sourceMembership)
@@ -431,7 +566,12 @@ export class TreesService {
         message: "Không tìm thấy thành viên trong gia phả khác của bạn",
       });
     try {
-      await this.prisma.familyTreePerson.create({ data: { treeId, personId } });
+      await this.prisma.$transaction(async (tx) => {
+        const code = await allocatePersonCode(tx, treeId);
+        await tx.familyTreePerson.create({
+          data: { treeId, personId, createdById: userId, code },
+        });
+      });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -447,16 +587,17 @@ export class TreesService {
   }
 
   private async normalizedRelationship(
+    db: Db,
     treeId: string,
     body: CreateRelationshipDto,
     excludeId?: string,
-  ) {
+  ): Promise<RelationshipData> {
     if (body.fromPersonId === body.toPersonId)
       throw new BadRequestException({
         code: "RELATIONSHIP_SELF_REFERENCE",
         message: "Không thể tạo quan hệ của một thành viên với chính họ",
       });
-    const membershipCount = await this.prisma.familyTreePerson.count({
+    const membershipCount = await db.familyTreePerson.count({
       where: {
         treeId,
         personId: { in: [body.fromPersonId, body.toPersonId] },
@@ -476,7 +617,7 @@ export class TreesService {
         toPersonId,
       );
 
-    const duplicate = await this.prisma.relationship.findFirst({
+    const duplicate = await db.relationship.findFirst({
       where: {
         treeId,
         typeCode: body.type,
@@ -492,7 +633,7 @@ export class TreesService {
       });
 
     if (body.type === "PARENT_CHILD") {
-      const existing = await this.prisma.relationship.findMany({
+      const existing = await db.relationship.findMany({
         where: {
           treeId,
           typeCode: "PARENT_CHILD",
@@ -558,16 +699,49 @@ export class TreesService {
     };
   }
 
+  /**
+   * Quyền với một quan hệ. Bố/mẹ - con: xét người con (không đổi tổ tiên của người ngoài nhánh,
+   * không cắt gốc nhánh hay người gả vào khỏi bố mẹ họ). Vợ chồng: một trong hai người thuộc nhánh.
+   */
+  private assertRelationshipAccess(
+    access: TreeAccess,
+    edge: { typeCode: string; fromPersonId: string; toPersonId: string },
+  ) {
+    if (access.isOwner) return;
+    const allowed =
+      edge.typeCode === "PARENT_CHILD"
+        ? access.canEditParentsOf(edge.toPersonId)
+        : access.canEditAround(edge.fromPersonId) ||
+          access.canEditAround(edge.toPersonId);
+    if (!allowed) throw structureForbidden();
+  }
+
   async createRelationship(
     treeId: string,
     userId: string,
     body: CreateRelationshipDto,
   ) {
-    await this.writableTree(treeId, userId);
-    const data = await this.normalizedRelationship(treeId, body);
-    const relationship = await this.prisma.relationship.create({
-      data: { treeId, ...data },
+    const access = await this.access.load(treeId, userId);
+    if (!access.inTree(body.fromPersonId) || !access.inTree(body.toPersonId))
+      throw new BadRequestException({
+        code: "RELATIONSHIP_PERSON_NOT_IN_TREE",
+        message: "Hai thành viên phải cùng thuộc gia phả này",
+      });
+    this.assertRelationshipAccess(access, {
+      typeCode: body.type,
+      fromPersonId: body.fromPersonId,
+      toPersonId: body.toPersonId,
     });
+    const relationship = await this.prisma.$transaction(async (tx) => {
+      const data = await this.normalizedRelationship(tx, treeId, body);
+      return tx.relationship.create({
+        data: { treeId, ...data, createdById: userId },
+      });
+    });
+    await this.notifyMappedPersons(treeId, userId, [
+      relationship.fromPersonId,
+      relationship.toPersonId,
+    ]);
     return this.relationshipSummary(relationship);
   }
 
@@ -577,7 +751,7 @@ export class TreesService {
     userId: string,
     body: UpdateRelationshipDto,
   ) {
-    await this.writableTree(treeId, userId);
+    const access = await this.access.load(treeId, userId);
     const current = await this.prisma.relationship.findFirst({
       where: { id: relationshipId, treeId },
     });
@@ -586,6 +760,7 @@ export class TreesService {
         code: "RELATIONSHIP_NOT_FOUND",
         message: "Không tìm thấy quan hệ trong gia phả",
       });
+    this.assertRelationshipAccess(access, current);
     const value = <T>(next: T | undefined, fallback: T) =>
       next === undefined ? fallback : next;
     const merged: CreateRelationshipDto = {
@@ -604,33 +779,210 @@ export class TreesService {
       endedAt: value(body.endedAt, iso(current.endedAt)),
       endedAtPrecision: value(body.endedAtPrecision, current.endedAtPrecision),
     };
-    const data = await this.normalizedRelationship(
-      treeId,
-      merged,
-      relationshipId,
-    );
-    const relationship = await this.prisma.relationship.update({
-      where: { id: relationshipId },
-      data,
+    this.assertRelationshipAccess(access, {
+      typeCode: merged.type,
+      fromPersonId: merged.fromPersonId,
+      toPersonId: merged.toPersonId,
     });
+    const relationship = await this.prisma.$transaction(async (tx) => {
+      const data = await this.normalizedRelationship(
+        tx,
+        treeId,
+        merged,
+        relationshipId,
+      );
+      const updated = await tx.relationship.update({
+        where: { id: relationshipId },
+        data,
+      });
+      // Đổi bố/mẹ làm đổi nhánh: dọn quyền đã giao nằm ngoài phạm vi mới của người giao.
+      await this.access.pruneGrants(treeId, tx);
+      return updated;
+    });
+    await this.notifyMappedPersons(treeId, userId, [
+      current.fromPersonId,
+      current.toPersonId,
+      relationship.fromPersonId,
+      relationship.toPersonId,
+    ]);
     return this.relationshipSummary(relationship);
+  }
+
+  private async findRelationship(treeId: string, relationshipId: string) {
+    const relationship = await this.prisma.relationship.findFirst({
+      where: { id: relationshipId, treeId },
+    });
+    if (!relationship)
+      throw new NotFoundException({
+        code: "RELATIONSHIP_NOT_FOUND",
+        message: "Không tìm thấy quan hệ trong gia phả",
+      });
+    return relationship;
+  }
+
+  /**
+   * Ai không còn nối với cây sau khi xóa, và trong đó ai người xem sẽ không còn quản lý được
+   * nếu chọn giữ lại (tính lại phạm vi nhánh trên cây sau khi xóa).
+   */
+  private async impact(
+    access: TreeAccess,
+    pieces: Set<string>[],
+    removal: Removal,
+  ): Promise<DeletionImpact> {
+    const ids = pieces.flatMap((piece) => [...piece]);
+    const names = await linkedPersons(this.prisma, access.treeId, ids);
+    const persons = [...names.values()].sort(
+      (a, b) => (a.code ?? 0) - (b.code ?? 0),
+    );
+    const after = access.isOwner
+      ? null
+      : coverage(access.graph.without(removal), access.grants).covered;
+    return {
+      disconnected: persons,
+      mappedDisconnected: persons.filter((person) =>
+        access.isMappedHere(person.id),
+      ),
+      lostAccess: after ? persons.filter((person) => !after.has(person.id)) : [],
+    };
+  }
+
+  async relationshipDeletionImpact(
+    treeId: string,
+    relationshipId: string,
+    userId: string,
+  ) {
+    const access = await this.access.load(treeId, userId);
+    const relationship = await this.findRelationship(treeId, relationshipId);
+    this.assertRelationshipAccess(access, relationship);
+    return this.impact(
+      access,
+      access.graph.disconnectedAfterEdgeRemoval(relationship),
+      { removedEdge: relationship },
+    );
   }
 
   async deleteRelationship(
     treeId: string,
     relationshipId: string,
     userId: string,
+    mode?: DeletionMode,
   ) {
-    await this.writableTree(treeId, userId);
-    const deleted = await this.prisma.relationship.deleteMany({
-      where: { id: relationshipId, treeId },
+    const access = await this.access.load(treeId, userId);
+    const relationship = await this.findRelationship(treeId, relationshipId);
+    this.assertRelationshipAccess(access, relationship);
+    const pieces = access.graph.disconnectedAfterEdgeRemoval(relationship);
+    await this.applyDeletion(access, pieces, mode, async (tx) => {
+      await tx.relationship.delete({ where: { id: relationshipId } });
     });
-    if (!deleted.count)
-      throw new NotFoundException({
-        code: "RELATIONSHIP_NOT_FOUND",
-        message: "Không tìm thấy quan hệ trong gia phả",
-      });
+    await audit(this.prisma, {
+      treeId,
+      actorId: userId,
+      action: "RELATIONSHIP_DELETED",
+      entityType: "RELATIONSHIP",
+      entityId: relationshipId,
+      details: {
+        type: relationship.typeCode,
+        fromPersonId: relationship.fromPersonId,
+        toPersonId: relationship.toPersonId,
+        mode: pieces.length ? (mode ?? null) : null,
+      },
+    });
+    await this.notifyMappedPersons(treeId, userId, [
+      relationship.fromPersonId,
+      relationship.toPersonId,
+    ]);
     return { success: true };
+  }
+
+  /**
+   * Xóa (người hoặc quan hệ) có thể làm một số người không còn nối với phần còn lại của cây.
+   * Khi đó phải chọn: giữ họ lại (thành một nhánh riêng trong gia phả) hoặc xóa cùng
+   * (không được nếu có người đã liên kết tài khoản). Sau khi xóa, quyền nhánh đã mất gốc bị dọn.
+   */
+  private async applyDeletion(
+    access: TreeAccess,
+    pieces: Set<string>[],
+    mode: DeletionMode | undefined,
+    remove: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
+    const disconnectedIds = pieces.flatMap((piece) => [...piece]);
+    if (disconnectedIds.length && !mode)
+      throw new ConflictException({
+        code: "DELETION_MODE_REQUIRED",
+        message:
+          "Thao tác này làm một số người không còn nối với cây. Hãy chọn giữ lại họ hoặc xóa cùng",
+      });
+    if (mode === "cascade" && disconnectedIds.length) {
+      if (disconnectedIds.some((id) => access.isMappedHere(id)))
+        throw new ConflictException({
+          code: "DELETION_HAS_MAPPED_PERSON",
+          message:
+            "Có người đã liên kết tài khoản trong số sẽ bị xóa. Hãy chọn giữ lại hoặc gỡ liên kết trước",
+        });
+      if (
+        !access.isOwner &&
+        disconnectedIds.some((id) => !access.canEditAround(id))
+      )
+        throw structureForbidden();
+    }
+    const treeId = access.treeId;
+    await this.prisma.$transaction(async (tx) => {
+      await remove(tx);
+      if (mode === "cascade")
+        for (const id of disconnectedIds)
+          await this.removePersonTx(tx, treeId, id);
+      await this.access.pruneGrants(treeId, tx);
+    });
+    if (mode !== "cascade" && disconnectedIds.length) {
+      const mapped = disconnectedIds
+        .map((id) => access.mapped.get(id))
+        .filter((id): id is string => Boolean(id) && id !== access.userId);
+      if (mapped.length)
+        await this.prisma.notification.createMany({
+          data: [...new Set(mapped)].map((userId) => ({
+            userId,
+            type: "FAMILY_TREE_DISCONNECTED",
+            sourceType: "FAMILY_TREE",
+            sourceName: "Gia phả",
+            title: "Hồ sơ của bạn không còn nối với nhánh cũ",
+            message:
+              "Một người hoặc một quan hệ trong gia phả vừa bị xóa. Hồ sơ của bạn vẫn còn trong gia phả, ở một nhánh riêng.",
+            actionUrl: `/trees/${treeId}/tree`,
+          })),
+        });
+    }
+  }
+
+  /** Gỡ một người khỏi gia phả: quan hệ, grant, liên kết tài khoản. Person còn ở gia phả khác thì giữ. */
+  private async removePersonTx(
+    tx: Prisma.TransactionClient,
+    treeId: string,
+    personId: string,
+  ) {
+    await tx.relationship.deleteMany({
+      where: {
+        treeId,
+        OR: [{ fromPersonId: personId }, { toPersonId: personId }],
+      },
+    });
+    await tx.familyTreePerson.delete({
+      where: { treeId_personId: { treeId, personId } },
+    });
+    // Người đã map trong gia phả này không xóa được (đã chặn trước), đây chỉ để chắc chắn.
+    await tx.membership.updateMany({
+      where: { treeId, personId, role: { not: "OWNER" } },
+      data: { personId: null, role: "GUEST" },
+    });
+    await tx.membership.updateMany({
+      where: { treeId, personId },
+      data: { personId: null },
+    });
+    await tx.invitation.updateMany({
+      where: { treeId, personId, status: "PENDING" },
+      data: { status: "CANCELLED", respondedAt: new Date() },
+    });
+    if ((await tx.familyTreePerson.count({ where: { personId } })) === 0)
+      await tx.person.delete({ where: { id: personId } });
   }
 
   async person(
@@ -638,22 +990,20 @@ export class TreesService {
     personId: string,
     userId: string,
   ): Promise<PersonSidebarDetail> {
-    await this.readableTree(treeId, userId);
+    const access = await this.access.load(treeId, userId);
     const membership = await this.prisma.familyTreePerson.findUnique({
       where: { treeId_personId: { treeId, personId } },
       include: {
         person: {
           include: {
             images: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+            _count: { select: { familyTrees: true } },
           },
         },
       },
     });
-    if (!membership)
-      throw new NotFoundException({
-        code: "PERSON_NOT_FOUND",
-        message: "Không tìm thấy thành viên trong gia phả",
-      });
+    if (!membership) throw notInTree();
+    const canSee = (id: string) => access.canEditProfile(id);
     const [
       visibleMemberships,
       parentRelations,
@@ -696,8 +1046,9 @@ export class TreesService {
           include: { fromPerson: true },
         })
       : [];
-    const person = membership.person;
-    const relatedPerson = (value: {
+    const canSeeSelf = canSee(personId);
+    const person = redactPerson(membership.person, canSeeSelf);
+    const relatedPerson = (raw: {
       id: string;
       fullName: string;
       preferredName: string | null;
@@ -706,16 +1057,20 @@ export class TreesService {
       isDeceased: boolean;
       birthDate: Date | null;
       birthDatePrecision: (typeof person)["birthDatePrecision"];
-    }): RelatedPerson => ({
-      id: value.id,
-      fullName: value.fullName,
-      preferredName: value.preferredName,
-      gender: value.gender,
-      avatarUrl: value.avatarUrl,
-      isDeceased: value.isDeceased,
-      birthDate: iso(value.birthDate),
-      birthDatePrecision: value.birthDatePrecision,
-    });
+      hiddenFields: string[];
+    }): RelatedPerson => {
+      const value = redactPerson(raw, canSee(raw.id));
+      return {
+        id: value.id,
+        fullName: value.fullName,
+        preferredName: value.preferredName,
+        gender: value.gender,
+        avatarUrl: value.avatarUrl,
+        isDeceased: value.isDeceased,
+        birthDate: iso(value.birthDate),
+        birthDatePrecision: value.birthDatePrecision,
+      };
+    };
     const visibleTreeIds = visibleMemberships.map(({ treeId: id }) => id);
     const visibleRelations = visibleTreeIds.length
       ? await this.prisma.relationship.findMany({
@@ -848,8 +1203,10 @@ export class TreesService {
         families.set(coParent.fromPersonId, family);
       }
     }
+    const mappedUser = access.mapped.get(personId);
     return {
       id: person.id,
+      code: membership.code,
       fullName: person.fullName,
       preferredName: person.preferredName,
       aliases: person.aliases,
@@ -897,7 +1254,7 @@ export class TreesService {
         sortOrder: image.sortOrder,
       })),
       visibleTrees: visibleMemberships.map(({ tree: visibleTree }) => ({
-        ...this.summary(visibleTree),
+        ...treeSummary(visibleTree),
         relatives: relativesByTree.get(visibleTree.id) ?? [],
       })),
       parents: parentRelations.map((relation) => ({
@@ -905,21 +1262,35 @@ export class TreesService {
         parentKind: relation.parentKind!,
       })),
       partnerFamilies: [...families.values()],
+      isMapped: Boolean(mappedUser),
+      mappedToMe: mappedUser === userId,
+      canEditProfile: canSeeSelf,
+      canDelete: access.canDeletePerson(personId),
+      canAddRelatives: access.canAddRelativesTo(personId),
+      canInvite: access.canMap(personId),
+      hiddenFields: canSeeSelf
+        ? (normalizeHiddenFields(
+            membership.person.hiddenFields,
+          ) as HideablePersonField[])
+        : null,
+      otherTreeCount: Math.max(0, membership.person._count.familyTrees - 1),
     };
   }
 
-  private async ownedPerson(treeId: string, personId: string, userId: string) {
-    await this.writableTree(treeId, userId);
-    const membership = await this.prisma.familyTreePerson.findUnique({
-      where: { treeId_personId: { treeId, personId } },
-      include: { person: true },
+  /** Người sửa được hồ sơ: chính tài khoản đã map, hoặc (nếu chưa map) OWNER, BRANCH, PERSON. */
+  private async editablePerson(
+    treeId: string,
+    personId: string,
+    userId: string,
+  ) {
+    const access = await this.access.load(treeId, userId);
+    if (!access.inTree(personId)) throw notInTree();
+    if (!access.canEditProfile(personId))
+      throw profileForbidden(access.isMapped(personId));
+    const person = await this.prisma.person.findUniqueOrThrow({
+      where: { id: personId },
     });
-    if (!membership)
-      throw new NotFoundException({
-        code: "PERSON_NOT_FOUND",
-        message: "Không tìm thấy thành viên trong gia phả",
-      });
-    return membership.person;
+    return { access, person };
   }
 
   async updatePerson(
@@ -928,7 +1299,24 @@ export class TreesService {
     userId: string,
     body: UpdatePersonDto,
   ) {
-    const current = await this.ownedPerson(treeId, personId, userId);
+    const { person: current } = await this.editablePerson(
+      treeId,
+      personId,
+      userId,
+    );
+    await this.writePerson(personId, current, body);
+    return this.person(treeId, personId, userId);
+  }
+
+  /** Ghi hồ sơ, dùng chung cho trang gia phả và trang cá nhân. Quyền đã kiểm tra trước. */
+  async writePerson(
+    personId: string,
+    current: {
+      deathLunarDay: number | null;
+      deathLunarMonth: number | null;
+    },
+    body: UpdatePersonDto,
+  ) {
     assertLunarDeathDate(
       body.deathLunarDay === undefined
         ? current.deathLunarDay
@@ -942,7 +1330,7 @@ export class TreesService {
         code: "PERSON_NAME_REQUIRED",
         message: "Họ và tên thành viên không được để trống",
       });
-    const { birthDate, deathDate, socialLinks, ...fields } = body;
+    const { birthDate, deathDate, socialLinks, hiddenFields, ...fields } = body;
     await this.prisma.person.update({
       where: { id: personId },
       data: {
@@ -961,36 +1349,106 @@ export class TreesService {
               socialLinks: socialLinks === null ? Prisma.JsonNull : socialLinks,
             }
           : {}),
+        ...(hiddenFields !== undefined
+          ? { hiddenFields: normalizeHiddenFields(hiddenFields) }
+          : {}),
       },
     });
-    return this.person(treeId, personId, userId);
   }
 
-  async deletePerson(treeId: string, personId: string, userId: string) {
-    await this.ownedPerson(treeId, personId, userId);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.relationship.deleteMany({
-        where: {
-          treeId,
-          OR: [{ fromPersonId: personId }, { toPersonId: personId }],
-        },
+  async personDeletionImpact(treeId: string, personId: string, userId: string) {
+    const access = await this.access.load(treeId, userId);
+    if (!access.inTree(personId)) throw notInTree();
+    this.assertCanDeletePerson(access, personId);
+    return this.impact(
+      access,
+      access.graph.disconnectedAfterPersonRemoval(personId),
+      { removedPersonId: personId },
+    );
+  }
+
+  private assertCanDeletePerson(access: TreeAccess, personId: string) {
+    if (access.isMappedHere(personId))
+      throw new ConflictException({
+        code: "PERSON_MAPPED",
+        message:
+          "Người này đã liên kết với một tài khoản. Hãy gỡ liên kết trước khi xóa",
       });
-      await tx.familyTreePerson.delete({
-        where: { treeId_personId: { treeId, personId } },
-      });
-      // Person vẫn có thể còn ở gia phả khác, nên phải tự gỡ liên kết trong gia phả này.
-      await tx.membership.updateMany({
-        where: { treeId, personId },
-        data: { personId: null },
-      });
-      await tx.invitation.updateMany({
-        where: { treeId, personId },
-        data: { personId: null },
-      });
-      if ((await tx.familyTreePerson.count({ where: { personId } })) === 0)
-        await tx.person.delete({ where: { id: personId } });
+    if (!access.canDeletePerson(personId)) throw structureForbidden();
+  }
+
+  async deletePerson(
+    treeId: string,
+    personId: string,
+    userId: string,
+    mode?: DeletionMode,
+  ) {
+    const access = await this.access.load(treeId, userId);
+    if (!access.inTree(personId)) throw notInTree();
+    this.assertCanDeletePerson(access, personId);
+    const neighbours = [
+      ...access.graph.parentsOf(personId),
+      ...access.graph.childrenOf(personId),
+      ...access.graph.spousesOf(personId),
+    ];
+    const person = await this.prisma.person.findUniqueOrThrow({
+      where: { id: personId },
+      select: { fullName: true },
     });
+    const pieces = access.graph.disconnectedAfterPersonRemoval(personId);
+    await this.applyDeletion(access, pieces, mode, (tx) =>
+      this.removePersonTx(tx, treeId, personId),
+    );
+    await audit(this.prisma, {
+      treeId,
+      actorId: userId,
+      action: "PERSON_DELETED",
+      entityType: "PERSON",
+      entityId: personId,
+      details: {
+        fullName: person.fullName,
+        mode: pieces.length ? (mode ?? null) : null,
+        removedWith: mode === "cascade" ? pieces.flatMap((p) => [...p]) : [],
+      },
+    });
+    await this.notifyMappedPersons(treeId, userId, neighbours);
     return { success: true };
+  }
+
+  /** Báo cho người đã map khi quan hệ của họ bị người khác thay đổi. */
+  private async notifyMappedPersons(
+    treeId: string,
+    actorId: string,
+    personIds: string[],
+  ) {
+    const unique = [...new Set(personIds)];
+    if (!unique.length) return;
+    const [rows, tree, actor] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { treeId, personId: { in: unique }, userId: { not: actorId } },
+        select: { userId: true, personId: true },
+      }),
+      this.prisma.familyTree.findUnique({
+        where: { id: treeId },
+        select: { name: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: actorId },
+        select: { name: true },
+      }),
+    ]);
+    if (!rows.length) return;
+    await this.prisma.notification.createMany({
+      data: rows.map((row) => ({
+        userId: row.userId,
+        type: "FAMILY_TREE_RELATIONSHIP_CHANGED",
+        sourceType: "FAMILY_TREE",
+        sourceName: tree?.name ?? "Gia phả",
+        title: "Quan hệ của bạn trong gia phả vừa thay đổi",
+        message: `${actor?.name ?? "Một thành viên"} đã cập nhật quan hệ gia đình liên quan đến hồ sơ của bạn.`,
+        actionUrl: `/trees/${treeId}/tree?person=${row.personId}`,
+      })),
+    });
   }
 
   async addPersonImage(
@@ -999,7 +1457,7 @@ export class TreesService {
     userId: string,
     body: AddPersonImageDto,
   ) {
-    await this.ownedPerson(treeId, personId, userId);
+    await this.editablePerson(treeId, personId, userId);
     return this.prisma.personImage.create({
       data: {
         ...body,
@@ -1015,7 +1473,7 @@ export class TreesService {
     imageId: string,
     userId: string,
   ) {
-    await this.ownedPerson(treeId, personId, userId);
+    await this.editablePerson(treeId, personId, userId);
     const image = await this.prisma.personImage.findFirst({
       where: { id: imageId, personId },
     });
@@ -1034,7 +1492,11 @@ export class TreesService {
     personId: string,
     userId: string,
   ): Promise<CloudinarySignature> {
-    await this.ownedPerson(treeId, personId, userId);
+    await this.editablePerson(treeId, personId, userId);
+    return this.personUploadSignature(personId);
+  }
+
+  personUploadSignature(personId: string): CloudinarySignature {
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const secret = process.env.CLOUDINARY_API_SECRET;

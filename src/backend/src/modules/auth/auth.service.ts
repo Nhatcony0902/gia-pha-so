@@ -13,6 +13,7 @@ import { OAuth2Client } from "google-auth-library";
 import { randomInt, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "../mail/mail.service.js";
+import { notifyPendingInvitations } from "../memberships/invitation-notify.js";
 import type {
   GoogleDto,
   LoginDto,
@@ -245,6 +246,7 @@ export class AuthService {
           actionUrl: "/trees",
         },
       });
+      await notifyPendingInvitations(tx, created);
       return created;
     });
     await this.sendRegistrationSuccessEmail(user);
@@ -335,6 +337,7 @@ export class AuthService {
             actionUrl: "/trees",
           },
         });
+        await notifyPendingInvitations(tx, created);
         return created;
       });
       await this.sendRegistrationSuccessEmail(user);

@@ -14,6 +14,8 @@ import {
   canonicalSpousePair,
   validateParentRelationships,
 } from "../../src/modules/trees/relationship-validation.js";
+import { ensureTreePerson } from "../../src/modules/access/person-code.js";
+import { seedLinkedAccount } from "./accounts.js";
 
 export const LE_DINH_TREE_ID = "seed-tree-le-dinh-an-phu";
 
@@ -580,11 +582,23 @@ export const leDinhSpouseLinks: FamilySpouseLink[] = [
   { first: "nam", second: "anh", startYear: 2023 },
 ];
 
-/** Tài khoản demo gắn với Person, dùng để hỏi chatbot "tôi là ai". Mật khẩu chung với seed. */
-export const leDinhAccounts = [
-  { email: "minh@example.com", person: "minh" },
-  { email: "nam@example.com", person: "nam" },
-];
+/** Hai tài khoản bộ câu hỏi chatbot dùng để hỏi "tôi là ai", giữ nguyên email cũ. */
+const evalAccountEmails: Record<string, string> = {
+  minh: "minh@example.com",
+  nam: "nam@example.com",
+};
+
+/**
+ * Mỗi người còn sống có một tài khoản đã liên kết hồ sơ và quản lý nhánh của mình.
+ * Người đã mất không có tài khoản, nên trưởng họ và người quản lý nhánh vẫn sửa được hồ sơ họ.
+ * Email: `<key>.ledinh@example.com` (trừ minh, nam). Mật khẩu chung với seed.
+ */
+export const leDinhAccounts = leDinhPeople
+  .filter((person) => !person.death)
+  .map((person) => ({
+    email: evalAccountEmails[person.key] ?? `${person.key}.ledinh@example.com`,
+    person: person.key,
+  }));
 
 export const leDinhPersonId = (key: string) => `seed-le-${key}`;
 const yearDate = (year: number) => new Date(Date.UTC(year, 0, 1));
@@ -658,8 +672,8 @@ export async function seedLeDinhFamily(
   });
   await prisma.membership.upsert({
     where: { treeId_userId: { treeId, userId: adminId } },
-    update: { role: "ADMIN" },
-    create: { treeId, userId: adminId, role: "ADMIN" },
+    update: { role: "OWNER" },
+    create: { treeId, userId: adminId, role: "OWNER" },
   });
   for (const person of leDinhPeople) {
     const id = leDinhPersonId(person.key);
@@ -669,11 +683,7 @@ export async function seedLeDinhFamily(
       update: data,
       create: { id, ...data },
     });
-    await prisma.familyTreePerson.upsert({
-      where: { treeId_personId: { treeId, personId: id } },
-      update: {},
-      create: { treeId, personId: id },
-    });
+    await ensureTreePerson(prisma, treeId, id);
   }
   for (const link of leDinhParentLinks) {
     const id = `seed-le-rel-parent-${link.parent}-${link.child}`;
@@ -713,22 +723,13 @@ export async function seedLeDinhFamily(
   }
   for (const account of leDinhAccounts) {
     const person = leDinhPeople.find((p) => p.key === account.person)!;
-    const user = await prisma.user.upsert({
-      where: { email: account.email },
-      update: { name: person.name, passwordHash, emailVerifiedAt: new Date() },
-      create: {
-        id: `seed-user-le-${person.key}`,
-        email: account.email,
-        name: person.name,
-        passwordHash,
-        emailVerifiedAt: new Date(),
-      },
-    });
-    const personId = leDinhPersonId(person.key);
-    await prisma.membership.upsert({
-      where: { treeId_userId: { treeId, userId: user.id } },
-      update: { role: "VIEWER", personId },
-      create: { treeId, userId: user.id, role: "VIEWER", personId },
+    await seedLinkedAccount(prisma, {
+      treeId,
+      personId: leDinhPersonId(person.key),
+      userId: `seed-user-le-${person.key}`,
+      email: account.email,
+      name: person.name,
+      passwordHash,
     });
   }
 }

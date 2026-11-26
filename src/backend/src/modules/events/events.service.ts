@@ -19,6 +19,7 @@ import type {
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "../mail/mail.service.js";
+import { summaryInclude, treeSummary } from "../access/tree-summary.js";
 import type {
   AddEventMediaDto,
   CreateEventDto,
@@ -52,10 +53,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   private async treeAccess(treeId: string, userId: string) {
     const tree = await this.prisma.familyTree.findFirst({
       where: { id: treeId, memberships: { some: { userId } } },
-      include: {
-        _count: { select: { persons: true } },
-        memberships: { where: { userId }, select: { role: true } },
-      },
+      include: summaryInclude(userId),
     });
     if (!tree)
       throw new NotFoundException({
@@ -65,27 +63,38 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return tree;
   }
 
-  private async assertManager(treeId: string, userId: string) {
+  /** Tạo sự kiện: OWNER, hoặc tài khoản được OWNER cấp quyền tạo sự kiện. */
+  private async assertCanCreate(treeId: string, userId: string) {
     const tree = await this.treeAccess(treeId, userId);
-    if (tree.memberships[0]?.role !== "ADMIN")
+    if (!treeSummary(tree).canCreateEvent)
       throw new ForbiddenException({
-        code: "EVENT_WRITE_FORBIDDEN",
-        message: "Chỉ quản trị viên gia phả mới được quản lý sự kiện",
+        code: "EVENT_CREATE_FORBIDDEN",
+        message: "Bạn chưa được trưởng họ cấp quyền tạo sự kiện",
       });
     return tree;
   }
 
-  private treeSummary(tree: Awaited<ReturnType<EventsService["treeAccess"]>>) {
-    return {
-      id: tree.id,
-      name: tree.name,
-      description: tree.description,
-      coverUrl: tree.coverUrl,
-      originPlace: tree.originPlace,
-      personCount: tree._count.persons,
-      updatedAt: tree.updatedAt.toISOString(),
-      myRole: tree.memberships[0]?.role ?? "VIEWER",
-    };
+  /** Người tạo toàn quyền với sự kiện của mình. OWNER quản lý được mọi sự kiện. */
+  private async assertManager(treeId: string, eventId: string, userId: string) {
+    const tree = await this.treeAccess(treeId, userId);
+    const event = await this.prisma.familyEvent.findFirst({
+      where: { id: eventId, treeId },
+      select: { createdById: true },
+    });
+    if (!event)
+      throw new NotFoundException({
+        code: "EVENT_NOT_FOUND",
+        message: "Không tìm thấy sự kiện",
+      });
+    if (
+      tree.memberships[0]?.role !== "OWNER" &&
+      event.createdById !== userId
+    )
+      throw new ForbiddenException({
+        code: "EVENT_WRITE_FORBIDDEN",
+        message: "Chỉ người tạo sự kiện hoặc trưởng họ mới quản lý được sự kiện này",
+      });
+    return tree;
   }
 
   private validateDates(startAt: Date, endAt: Date | null) {
@@ -184,15 +193,16 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         });
     }
     entries.sort((left, right) => left.startAt.localeCompare(right.startAt));
+    const summary = treeSummary(tree);
     return {
-      tree: this.treeSummary(tree),
+      tree: summary,
       entries,
-      canManage: tree.memberships[0]?.role === "ADMIN",
+      canCreateEvent: summary.canCreateEvent,
     };
   }
 
   async create(treeId: string, userId: string, body: CreateEventDto) {
-    await this.assertManager(treeId, userId);
+    await this.assertCanCreate(treeId, userId);
     const startAt = new Date(body.startAt);
     const endAt = body.endAt ? new Date(body.endAt) : null;
     this.validateDates(startAt, endAt);
@@ -256,7 +266,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       eventId,
       userId,
     );
-    const canManage = membership.role === "ADMIN";
+    const canManage =
+      membership.role === "OWNER" || event.createdBy.id === userId;
     return {
       id: event.id,
       treeId: event.treeId,
@@ -308,7 +319,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     userId: string,
     body: UpdateEventDto,
   ) {
-    await this.assertManager(treeId, userId);
+    await this.assertManager(treeId, eventId, userId);
     const current = await this.prisma.familyEvent.findFirst({
       where: { id: eventId, treeId },
     });
@@ -357,7 +368,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async remove(treeId: string, eventId: string, userId: string) {
-    await this.assertManager(treeId, userId);
+    await this.assertManager(treeId, eventId, userId);
     const result = await this.prisma.familyEvent.deleteMany({
       where: { id: eventId, treeId },
     });
@@ -375,7 +386,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     userId: string,
     values: string[],
   ) {
-    await this.assertManager(treeId, userId);
+    await this.assertManager(treeId, eventId, userId);
     const event = await this.prisma.familyEvent.findFirst({
       where: { id: eventId, treeId },
       select: {
@@ -565,7 +576,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     guestId: string,
     userId: string,
   ) {
-    await this.assertManager(treeId, userId);
+    await this.assertManager(treeId, eventId, userId);
     const guest = await this.prisma.eventGuest.findFirst({
       where: { id: guestId, eventId, event: { treeId } },
       select: {
@@ -628,7 +639,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     eventId: string,
     userId: string,
   ) {
-    await this.assertManager(treeId, userId);
+    await this.assertManager(treeId, eventId, userId);
     const event = await this.prisma.familyEvent.findFirst({
       where: { id: eventId, treeId },
     });

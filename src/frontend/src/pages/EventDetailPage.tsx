@@ -43,7 +43,8 @@ import {
   updateEvent,
   uploadEventFile,
 } from "../features/events/api";
-import { eventCategories } from "../features/events/constants";
+import { categoryIcon, eventCategories } from "../features/events/constants";
+import { Select } from "../components/ui/Select";
 import { getTreeMembers } from "../features/sharing/api";
 import { getTreePersons } from "../features/family-tree/api";
 import { StyledCheckbox } from "../features/family-tree/ListFilterControls";
@@ -54,7 +55,6 @@ import {
   formFieldClass,
   formInputClass,
   formLabelClass,
-  formSelectClass,
   formTextareaClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
@@ -438,7 +438,7 @@ export function EventDetailPage() {
   const pageLoading = isCreating ? creationContext.isLoading : event.isLoading;
   const pageError = isCreating
     ? creationContext.isError ||
-      (creationContext.data != null && !creationContext.data.canManage)
+      (creationContext.data != null && !creationContext.data.canCreateEvent)
     : event.isError || !event.data;
 
   if (pageLoading)
@@ -784,26 +784,22 @@ export function EventDetailPage() {
                     </div>
                   </aside>
                   <div className="grid content-start gap-4">
-                    <label className={formLabelClass}>
+                    <div className={formLabelClass}>
                       Phân loại
-                      <select
-                        className={formSelectClass}
+                      <Select<EventCategory>
+                        label="Phân loại sự kiện"
                         disabled={!editing}
                         value={form.category}
-                        onChange={(input) =>
-                          setForm((current) => ({
-                            ...current,
-                            category: input.target.value as EventCategory,
-                          }))
+                        onChange={(category) =>
+                          setForm((current) => ({ ...current, category }))
                         }
-                      >
-                        {eventCategories.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        options={eventCategories.map(([value, label]) => ({
+                          value,
+                          label,
+                          icon: categoryIcon[value],
+                        }))}
+                      />
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <label className={`${formLabelClass} content-start`}>
                         Bắt đầu

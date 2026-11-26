@@ -1,5 +1,15 @@
-import { ArrowDownAZ, ArrowUpAZ, Check, Minus, RotateCcw } from "lucide-react";
+import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  Check,
+  CircleCheck,
+  CircleSlash,
+  Minus,
+  RotateCcw,
+  TextSearch,
+} from "lucide-react";
 import { useState, type ReactNode, type RefObject } from "react";
+import { Select } from "../../components/ui/Select";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -128,20 +138,18 @@ export function ColumnFilterPopup({
         </div>
       ) : (
         <>
-          <select
+          <Select<NonNullable<ColumnFilter["mode"]>>
+            label="Điều kiện lọc"
+            inline
+            size="sm"
             value={draft.mode ?? "contains"}
-            onChange={(event) =>
-              setDraft({
-                ...draft,
-                mode: event.target.value as ColumnFilter["mode"],
-              })
-            }
-            className="w-full cursor-pointer rounded-lg border border-border-control bg-white p-2"
-          >
-            <option value="contains">Có chứa</option>
-            <option value="empty">Để trống</option>
-            <option value="not-empty">Không để trống</option>
-          </select>
+            onChange={(mode) => setDraft({ ...draft, mode })}
+            options={[
+              { value: "contains", label: "Có chứa", icon: TextSearch },
+              { value: "empty", label: "Để trống", icon: CircleSlash },
+              { value: "not-empty", label: "Không để trống", icon: CircleCheck },
+            ]}
+          />
           {(draft.mode ?? "contains") === "contains" && (
             <input
               autoFocus

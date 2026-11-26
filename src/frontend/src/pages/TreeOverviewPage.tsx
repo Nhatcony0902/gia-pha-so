@@ -218,7 +218,7 @@ export function TreeOverviewPage() {
 
   const data = overview.data;
   const { profile, stats } = data;
-  const canEdit = data.myRole === "ADMIN";
+  const canEdit = data.myRole === "OWNER";
   const editing = form !== null;
   const maxGeneration = Math.max(1, ...stats.generations.map((g) => g.count));
   const submit = () => {

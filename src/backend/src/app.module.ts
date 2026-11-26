@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { DatabaseModule } from "./modules/database/database.module.js";
+import { AccessModule } from "./modules/access/access.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { MailModule } from "./modules/mail/mail.module.js";
@@ -11,11 +12,13 @@ import { EventsModule } from "./modules/events/events.module.js";
 import { AiModule } from "./modules/ai/ai.module.js";
 import { BookModule } from "./modules/book/book.module.js";
 import { OverviewModule } from "./modules/overview/overview.module.js";
+import { PublicModule } from "./modules/public/public.module.js";
 
 @Module({
   imports: [
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     DatabaseModule,
+    AccessModule,
     MailModule,
     AuthModule,
     TreesModule,
@@ -24,6 +27,7 @@ import { OverviewModule } from "./modules/overview/overview.module.js";
     AiModule,
     BookModule,
     OverviewModule,
+    PublicModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

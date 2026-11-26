@@ -3,135 +3,294 @@ import {
   ConflictException,
   ForbiddenException,
   GoneException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import type { Invitation, Person, Prisma, User } from "@prisma/client";
+import { Prisma, type Invitation, type TreeRole } from "@prisma/client";
 import type {
   AcceptInvitationResponse,
-  CreatedTreeInvitation,
-  InvitationPreview,
+  AuditLogResponse,
+  DelegationResponse,
+  InvitationStatus,
+  LinkedPerson,
+  MyInvitation,
+  MyInvitationListResponse,
   TreeInvitation,
   TreeInvitationListResponse,
+  TreeMember,
   TreeMemberListResponse,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "../mail/mail.service.js";
-import type { CreateInvitationDto } from "./memberships.dto.js";
 import {
-  generateInvitationToken,
-  hashInvitationToken,
-  invitationStatus,
-  maskEmail,
-} from "./invitation-token.js";
+  forbidden,
+  OWNER_ONLY,
+  TreeAccessService,
+  type TreeAccess,
+} from "../access/tree-access.service.js";
+import { audit } from "../access/audit.js";
+import { hiddenColumns } from "../access/person-privacy.js";
+import { linkedPersons, personLabel } from "../access/person-code.js";
+import type {
+  CreateInvitationDto,
+  GrantDto,
+  MemberPermissionsDto,
+} from "./memberships.dto.js";
 
-const DEFAULT_EXPIRES_IN_DAYS = 7;
+const DEFAULT_EXPIRES_IN_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RESEND_INTERVAL_MS = 60_000;
+
+const webOrigin = () => process.env.WEB_ORIGIN ?? "http://localhost:5173";
 
 const invitationInclude = {
   createdBy: { select: { id: true, name: true } },
   person: { select: { id: true, fullName: true } },
 } as const;
 
-const webOrigin = () => process.env.WEB_ORIGIN ?? "http://localhost:5173";
+type InvitationRow = Invitation & {
+  createdBy: { id: string; name: string };
+  person: { id: string; fullName: string } | null;
+};
 
-const unusableInvitation = {
-  EXPIRED: "Lời mời đã hết hạn. Hãy nhờ trưởng họ gửi link mới",
-  REVOKED: "Lời mời đã bị thu hồi",
-  EXHAUSTED: "Lời mời đã hết lượt sử dụng",
+const grantInclude = {
+  grantedBy: { select: { id: true, name: true } },
+  treePerson: {
+    select: { code: true, person: { select: { id: true, fullName: true } } },
+  },
 } as const;
+
+type GrantRow = Prisma.TreeGrantGetPayload<{ include: typeof grantInclude }>;
+
+export function invitationStatus(
+  invitation: Pick<Invitation, "status" | "expiresAt">,
+  now = new Date(),
+): InvitationStatus {
+  if (invitation.status === "PENDING" && invitation.expiresAt <= now)
+    return "EXPIRED";
+  return invitation.status;
+}
+
+const invitationNotFound = () =>
+  new NotFoundException({
+    code: "INVITATION_NOT_FOUND",
+    message: "Không tìm thấy lời mời",
+  });
+
+const personNotFound = () =>
+  new NotFoundException({
+    code: "PERSON_NOT_FOUND",
+    message: "Không tìm thấy thành viên trong gia phả",
+  });
+
+const outsideBranch = () =>
+  forbidden(
+    "BRANCH_DELEGATION_FORBIDDEN",
+    "Bạn chỉ giao được nhánh nằm trong nhánh mình đang quản lý",
+  );
+
+/** Giá trị rỗng của một cột Person khi xóa dữ liệu trường đã ẩn. */
+const emptyColumn = (column: string): unknown =>
+  column === "aliases"
+    ? []
+    : column === "deathLunarLeap"
+      ? false
+      : column === "socialLinks"
+        ? Prisma.JsonNull
+        : null;
 
 @Injectable()
 export class MembershipsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MailService) private readonly mail: MailService,
+    @Inject(TreeAccessService) private readonly access: TreeAccessService,
   ) {}
 
-  private async assertAdmin(treeId: string, userId: string) {
-    const membership = await this.prisma.membership.findUnique({
-      where: { treeId_userId: { treeId, userId } },
+  /** Tên kèm mã số của người trong lời mời, theo từng gia phả của lời mời. */
+  private async invitationViews(rows: InvitationRow[]) {
+    const idsByTree = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const ids = idsByTree.get(row.treeId) ?? new Set<string>();
+      if (row.personId) ids.add(row.personId);
+      row.branchGrantIds.forEach((id) => ids.add(id));
+      idsByTree.set(row.treeId, ids);
+    }
+    const names = new Map<string, Map<string, LinkedPerson>>();
+    for (const [treeId, ids] of idsByTree)
+      names.set(treeId, await linkedPersons(this.prisma, treeId, ids));
+    return rows.map((row): TreeInvitation => {
+      const inTree = names.get(row.treeId)!;
+      return {
+        id: row.id,
+        status: invitationStatus(row),
+        email: row.email,
+        person: row.personId
+          ? (inTree.get(row.personId) ??
+            (row.person ? { ...row.person, code: null } : null))
+          : null,
+        branchGrants: row.branchGrantIds
+          .map((id) => inTree.get(id))
+          .filter((person): person is LinkedPerson => Boolean(person)),
+        canCreateEvent: row.canCreateEvent,
+        expiresAt: row.expiresAt.toISOString(),
+        createdAt: row.createdAt.toISOString(),
+        lastSentAt: row.lastSentAt.toISOString(),
+        respondedAt: row.respondedAt?.toISOString() ?? null,
+        createdBy: row.createdBy,
+      };
     });
-    if (!membership)
-      throw new NotFoundException({
-        code: "TREE_NOT_FOUND",
-        message: "Không tìm thấy gia phả",
-      });
-    if (membership.role !== "ADMIN")
-      throw new ForbiddenException({
-        code: "TREE_ADMIN_REQUIRED",
-        message: "Chỉ trưởng họ mới quản lý được người truy cập",
-      });
   }
 
-  private invitationView(
-    invitation: Invitation & {
-      createdBy: Pick<User, "id" | "name">;
-      person: Pick<Person, "id" | "fullName"> | null;
-    },
-  ): TreeInvitation {
-    return {
-      id: invitation.id,
-      role: invitation.role,
-      status: invitationStatus(invitation),
-      maxUses: invitation.maxUses,
-      useCount: invitation.useCount,
-      expiresAt: invitation.expiresAt.toISOString(),
-      createdAt: invitation.createdAt.toISOString(),
-      createdBy: invitation.createdBy,
-      email: invitation.email,
-      person: invitation.person,
-    };
-  }
+  // ── Thành viên và quyền ────────────────────────────────────────────────
 
-  /** Person phải thuộc gia phả và chưa gắn với tài khoản nào khác trong gia phả. */
-  private async linkablePerson(
-    db: Prisma.TransactionClient,
-    treeId: string,
-    personId: string,
-  ) {
-    const [inTree, linked] = await Promise.all([
-      db.familyTreePerson.findUnique({
-        where: { treeId_personId: { treeId, personId } },
+  private memberViews(
+    rows: Array<{
+      user: { id: string; name: string; email: string; avatarUrl: string | null };
+      role: TreeRole;
+      joinedAt: Date;
+      personId: string | null;
+      canCreateEvent: boolean;
+      grants: GrantRow[];
+    }>,
+    names: Map<string, LinkedPerson>,
+    grantFilter: (grant: GrantRow) => { visible: boolean; canRevoke: boolean },
+  ): TreeMember[] {
+    return rows.map((row) => ({
+      userId: row.user.id,
+      name: row.user.name,
+      email: row.user.email,
+      avatarUrl: row.user.avatarUrl,
+      role: row.role,
+      joinedAt: row.joinedAt.toISOString(),
+      person: row.personId ? (names.get(row.personId) ?? null) : null,
+      canCreateEvent: row.role === "OWNER" || row.canCreateEvent,
+      grants: row.grants.flatMap((grant) => {
+        const { visible, canRevoke } = grantFilter(grant);
+        if (!visible) return [];
+        return [
+          {
+            id: grant.id,
+            source: grant.source,
+            grantedBy: grant.grantedBy,
+            createdAt: grant.createdAt.toISOString(),
+            canRevoke,
+            person: {
+              id: grant.treePerson.person.id,
+              fullName: grant.treePerson.person.fullName,
+              code: grant.treePerson.code,
+            },
+          },
+        ];
       }),
-      db.membership.findUnique({
-        where: { treeId_personId: { treeId, personId } },
-      }),
-    ]);
-    return { inTree: Boolean(inTree), linked: Boolean(linked) };
+    }));
   }
 
-  async members(
-    treeId: string,
-    userId: string,
-  ): Promise<TreeMemberListResponse> {
-    await this.assertAdmin(treeId, userId);
+  /**
+   * OWNER thấy đầy đủ, kèm mọi quyền. Người có quyền tạo sự kiện cần danh sách để mời khách,
+   * nên thấy tên và email nhưng không thấy quyền. Người khác không xem được.
+   */
+  async members(treeId: string, userId: string): Promise<TreeMemberListResponse> {
+    const me = await this.access.membership(treeId, userId);
+    const isOwner = me.role === "OWNER";
+    if (!isOwner && !me.canCreateEvent)
+      throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
     const memberships = await this.prisma.membership.findMany({
       where: { treeId },
       include: {
         user: true,
-        person: { select: { id: true, fullName: true } },
+        grants: { include: grantInclude, orderBy: { createdAt: "asc" } },
       },
       orderBy: [{ role: "asc" }, { joinedAt: "asc" }],
     });
+    const names = await linkedPersons(
+      this.prisma,
+      treeId,
+      memberships.map((row) => row.personId),
+    );
     return {
-      members: memberships.map(({ user, role, joinedAt, person }) => ({
-        userId: user.id,
-        name: user.name,
-        email: user.email,
-        avatarUrl: user.avatarUrl,
-        role,
-        joinedAt: joinedAt.toISOString(),
-        person,
+      members: this.memberViews(memberships, names, () => ({
+        visible: isOwner,
+        canRevoke: isOwner,
       })),
     };
   }
 
-  /** Admin xóa người khác, hoặc thành viên tự rời gia phả. Không xóa được Admin. */
-  async removeMember(treeId: string, targetUserId: string, userId: string) {
-    if (targetUserId !== userId) await this.assertAdmin(treeId, userId);
+  /**
+   * Tài khoản người quản lý nhánh giao quyền được: người đã liên kết với ai đó trong nhánh,
+   * người đã nhận lời mời của mình, và người mình đã từng giao quyền.
+   */
+  private async delegationCandidates(access: TreeAccess) {
+    const { treeId, userId } = access;
+    const [mapped, invited, granted] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: {
+          treeId,
+          personId: { in: [...access.coverage.covered] },
+        },
+        select: { userId: true },
+      }),
+      this.prisma.invitation.findMany({
+        where: {
+          treeId,
+          createdById: userId,
+          status: "ACCEPTED",
+          inviteeUserId: { not: null },
+        },
+        select: { inviteeUserId: true },
+      }),
+      this.prisma.treeGrant.findMany({
+        where: { treeId, grantedById: userId },
+        select: { userId: true },
+      }),
+    ]);
+    const ids = new Set([
+      ...mapped.map((row) => row.userId),
+      ...invited.map((row) => row.inviteeUserId!),
+      ...granted.map((row) => row.userId),
+    ]);
+    ids.delete(userId);
+    return ids;
+  }
+
+  /** Màn hình giao quyền cho người quản lý nhánh (không phải OWNER). */
+  async delegation(treeId: string, userId: string): Promise<DelegationResponse> {
+    const access = await this.access.load(treeId, userId);
+    if (access.isOwner || !access.managesAnyBranch)
+      throw forbidden(
+        "BRANCH_MANAGER_REQUIRED",
+        "Bạn chưa được giao quản lý nhánh nào trong gia phả này",
+      );
+    const candidates = await this.delegationCandidates(access);
+    const memberships = await this.prisma.membership.findMany({
+      where: { treeId, userId: { in: [...candidates] }, role: { not: "OWNER" } },
+      include: {
+        user: true,
+        grants: { include: grantInclude, orderBy: { createdAt: "asc" } },
+      },
+      orderBy: { joinedAt: "asc" },
+    });
+    const names = await linkedPersons(this.prisma, treeId, [
+      ...memberships.map((row) => row.personId),
+      ...access.grants.map((grant) => grant.personId),
+    ]);
+    const covered = access.coverage.covered;
+    return {
+      myBranches: access.grants
+        .map((grant) => names.get(grant.personId))
+        .filter((person): person is LinkedPerson => Boolean(person)),
+      members: this.memberViews(memberships, names, (grant) => ({
+        visible: covered.has(grant.personId),
+        canRevoke: grant.source === "ASSIGNED" && grant.grantedById === userId,
+      })),
+    };
+  }
+
+  private async targetMembership(treeId: string, targetUserId: string) {
     const target = await this.prisma.membership.findUnique({
       where: { treeId_userId: { treeId, userId: targetUserId } },
     });
@@ -140,270 +299,976 @@ export class MembershipsService {
         code: "MEMBER_NOT_FOUND",
         message: "Người này không có quyền truy cập gia phả",
       });
-    if (target.role === "ADMIN")
+    return target;
+  }
+
+  /** OWNER gỡ người khác, hoặc thành viên tự rời gia phả. OWNER không rời được. */
+  async removeMember(treeId: string, targetUserId: string, userId: string) {
+    if (targetUserId !== userId) await this.access.owner(treeId, userId);
+    const target = await this.targetMembership(treeId, targetUserId);
+    if (target.role === "OWNER")
       throw new BadRequestException({
-        code: "CANNOT_REMOVE_ADMIN",
+        code: "CANNOT_REMOVE_OWNER",
         message: "Không thể xóa trưởng họ khỏi gia phả",
       });
-    await this.prisma.membership.delete({
-      where: { treeId_userId: { treeId, userId: targetUserId } },
+    await this.prisma.$transaction(async (tx) => {
+      if (target.personId)
+        await this.wipeHiddenIfLastLink(tx, target.personId, treeId);
+      await tx.membership.delete({
+        where: { treeId_userId: { treeId, userId: targetUserId } },
+      });
+      await audit(tx, {
+        treeId,
+        actorId: userId,
+        targetUserId,
+        action: targetUserId === userId ? "MEMBER_LEFT" : "MEMBER_REMOVED",
+        entityType: "MEMBERSHIP",
+        entityId: targetUserId,
+      });
+      // Quyền người này đã giao cho người khác mất theo.
+      await this.access.pruneGrants(treeId, tx);
     });
+    await this.notifyAccessChanged(
+      treeId,
+      userId,
+      targetUserId,
+      "Bạn không còn xem được gia phả này.",
+      "Bạn đã được gỡ khỏi gia phả",
+    );
     return { success: true };
   }
 
   /**
-   * Không có email: link chung, trả token để trưởng họ tự gửi.
-   * Có email: lời mời đích danh, dùng một lần, gửi link qua email và không trả token.
+   * Sửa quyền của một tài khoản trong một lần lưu: giao thêm nhánh, thu hồi nhánh, bật/tắt quyền
+   * tạo sự kiện. Chạy trong một giao dịch và gửi đúng một thông báo cho người được sửa quyền.
+   *
+   * - OWNER giao được mọi nhánh, thu hồi mọi quyền, bật/tắt quyền tạo sự kiện.
+   * - Người quản lý nhánh giao được nhánh con trong nhánh của mình cho người trong danh sách
+   *   giao quyền, và chỉ thu hồi được quyền do chính mình giao.
+   * - Không giao nhánh đã nằm trong một nhánh khác của người đó (nhánh cha đã bao trùm).
+   * - Quyền người bị thu hồi đã giao tiếp cho người khác mất theo.
+   */
+  async updateAccess(
+    treeId: string,
+    targetUserId: string,
+    userId: string,
+    body: {
+      addBranchIds?: string[];
+      removeGrantIds?: string[];
+      canCreateEvent?: boolean;
+    },
+  ) {
+    const access = await this.access.load(treeId, userId);
+    const target = await this.targetMembership(treeId, targetUserId);
+    if (target.role === "OWNER")
+      throw new BadRequestException({
+        code: "CANNOT_CHANGE_OWNER",
+        message: "Trưởng họ luôn có mọi quyền",
+      });
+    const addIds = [...new Set(body.addBranchIds ?? [])];
+    const removeIds = [...new Set(body.removeGrantIds ?? [])];
+    const changeEvent =
+      body.canCreateEvent !== undefined &&
+      body.canCreateEvent !== target.canCreateEvent;
+    if (changeEvent && !access.isOwner)
+      throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
+
+    const current = await this.prisma.treeGrant.findMany({
+      where: { treeId, userId: targetUserId },
+    });
+    const removing = current.filter((grant) => removeIds.includes(grant.id));
+    if (removing.length !== removeIds.length)
+      throw new NotFoundException({
+        code: "GRANT_NOT_FOUND",
+        message: "Không tìm thấy quyền",
+      });
+    if (
+      !access.isOwner &&
+      removing.some(
+        (grant) => grant.grantedById !== userId || grant.source !== "ASSIGNED",
+      )
+    )
+      throw forbidden(
+        "GRANT_REVOKE_FORBIDDEN",
+        "Bạn chỉ thu hồi được quyền do chính mình giao",
+      );
+
+    if (addIds.length) {
+      for (const id of addIds) {
+        if (!access.inTree(id)) throw personNotFound();
+        if (!access.isOwner && !access.canDelegate(id)) throw outsideBranch();
+      }
+      if (!access.isOwner) {
+        if (targetUserId === userId)
+          throw forbidden(
+            "BRANCH_DELEGATION_FORBIDDEN",
+            "Không tự giao quyền cho chính mình",
+          );
+        if (!(await this.delegationCandidates(access)).has(targetUserId))
+          throw forbidden(
+            "BRANCH_DELEGATION_FORBIDDEN",
+            "Chỉ giao được cho người đã liên kết trong nhánh của bạn hoặc người bạn đã mời",
+          );
+      }
+      // Nhánh mới không được nằm trong nhánh khác người đó vẫn giữ (sau khi thu hồi).
+      const keptRoots = current
+        .filter((grant) => !removeIds.includes(grant.id))
+        .map((grant) => grant.personId);
+      const roots = [...keptRoots, ...addIds];
+      for (const id of addIds) {
+        if (keptRoots.includes(id))
+          throw new ConflictException({
+            code: "GRANT_EXISTS",
+            message: "Tài khoản đã quản lý nhánh này",
+          });
+        const parent = roots.find(
+          (root) => root !== id && access.graph.descendants(root).blood.has(id),
+        );
+        if (parent) {
+          const [names] = [await linkedPersons(this.prisma, treeId, [id, parent])];
+          throw new ConflictException({
+            code: "GRANT_COVERED_BY_PARENT",
+            message: `Nhánh ${personLabel(names.get(id)!)} đã nằm trong nhánh ${personLabel(names.get(parent)!)} người này quản lý`,
+          });
+        }
+      }
+    }
+    if (!addIds.length && !removeIds.length && !changeEvent)
+      return { success: true, cascadedCount: 0 };
+
+    const cascaded = await this.prisma.$transaction(async (tx) => {
+      if (removing.length) {
+        await tx.treeGrant.deleteMany({
+          where: { id: { in: removing.map((grant) => grant.id) } },
+        });
+        for (const grant of removing)
+          await audit(tx, {
+            treeId,
+            actorId: userId,
+            targetUserId,
+            action: "GRANT_REMOVED",
+            entityType: "GRANT",
+            entityId: grant.id,
+            details: { personId: grant.personId, source: grant.source },
+          });
+      }
+      for (const personId of addIds) {
+        const created = await tx.treeGrant.create({
+          data: { treeId, userId: targetUserId, personId, grantedById: userId },
+        });
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          targetUserId,
+          action: "GRANT_ADDED",
+          entityType: "GRANT",
+          entityId: created.id,
+          details: { personId },
+        });
+      }
+      if (changeEvent) {
+        await tx.membership.update({
+          where: { treeId_userId: { treeId, userId: targetUserId } },
+          data: { canCreateEvent: body.canCreateEvent },
+        });
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          targetUserId,
+          action: body.canCreateEvent
+            ? "EVENT_CREATE_GRANTED"
+            : "EVENT_CREATE_REVOKED",
+          entityType: "MEMBERSHIP",
+          entityId: targetUserId,
+        });
+      }
+      return removing.length ? this.access.pruneGrants(treeId, tx) : [];
+    });
+
+    const names = await linkedPersons(this.prisma, treeId, [
+      ...addIds,
+      ...removing.map((grant) => grant.personId),
+    ]);
+    const label = (id: string) => {
+      const person = names.get(id);
+      return person ? personLabel(person) : "một nhánh";
+    };
+    const lines = [
+      addIds.length && `Được giao quản lý nhánh: ${addIds.map(label).join(", ")}.`,
+      removing.length &&
+        `Thu hồi quản lý nhánh: ${removing.map((grant) => label(grant.personId)).join(", ")}.`,
+      changeEvent &&
+        (body.canCreateEvent
+          ? "Bạn được tạo sự kiện của dòng họ."
+          : "Bạn không còn được tạo sự kiện mới."),
+    ].filter(Boolean);
+    await this.notifyAccessChanged(treeId, userId, targetUserId, lines.join(" "));
+    return { success: true, cascadedCount: cascaded.length };
+  }
+
+  /** Báo cho tài khoản khi quyền của họ trong gia phả thay đổi (chỉ trong app, không gửi email). */
+  private async notifyAccessChanged(
+    treeId: string,
+    actorId: string,
+    targetUserId: string,
+    message: string,
+    title = "Quyền của bạn trong gia phả đã thay đổi",
+  ) {
+    if (targetUserId === actorId) return;
+    const [tree, actor] = await Promise.all([
+      this.prisma.familyTree.findUnique({
+        where: { id: treeId },
+        select: { name: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: actorId },
+        select: { name: true },
+      }),
+    ]);
+    await this.prisma.notification.create({
+      data: {
+        userId: targetUserId,
+        type: "FAMILY_TREE_ACCESS_CHANGED",
+        sourceType: "FAMILY_TREE",
+        sourceName: tree?.name ?? "Gia phả",
+        title,
+        message: `${actor?.name ?? "Trưởng họ"} đã cập nhật quyền của bạn. ${message}`.trim(),
+        actionUrl: `/trees/${treeId}/overview`,
+      },
+    });
+  }
+
+  async updatePermissions(
+    treeId: string,
+    targetUserId: string,
+    userId: string,
+    body: MemberPermissionsDto,
+  ) {
+    return this.updateAccess(treeId, targetUserId, userId, {
+      canCreateEvent: body.canCreateEvent,
+    });
+  }
+
+  async addGrant(
+    treeId: string,
+    targetUserId: string,
+    userId: string,
+    body: GrantDto,
+  ) {
+    await this.updateAccess(treeId, targetUserId, userId, {
+      addBranchIds: [body.personId],
+    });
+    const grant = await this.prisma.treeGrant.findUniqueOrThrow({
+      where: {
+        treeId_userId_personId: {
+          treeId,
+          userId: targetUserId,
+          personId: body.personId,
+        },
+      },
+    });
+    return { id: grant.id };
+  }
+
+  async removeGrant(
+    treeId: string,
+    targetUserId: string,
+    grantId: string,
+    userId: string,
+  ) {
+    return this.updateAccess(treeId, targetUserId, userId, {
+      removeGrantIds: [grantId],
+    });
+  }
+
+  /**
+   * Gỡ liên kết tài khoản với hồ sơ: OWNER hoặc chính tài khoản đó. Nếu đây là liên kết cuối cùng
+   * của người này trên mọi gia phả, dữ liệu các trường đang ẩn bị xóa vĩnh viễn.
+   */
+  async unlink(treeId: string, targetUserId: string, userId: string) {
+    if (targetUserId !== userId) await this.access.owner(treeId, userId);
+    const target = await this.targetMembership(treeId, targetUserId);
+    if (!target.personId)
+      throw new BadRequestException({
+        code: "MEMBER_NOT_LINKED",
+        message: "Tài khoản này chưa liên kết với hồ sơ nào",
+      });
+    const personId = target.personId;
+    const wiped = await this.prisma.$transaction(async (tx) => {
+      const wipedFields = await this.wipeHiddenIfLastLink(tx, personId, treeId);
+      await tx.membership.update({
+        where: { treeId_userId: { treeId, userId: targetUserId } },
+        data: {
+          personId: null,
+          ...(target.role === "OWNER" ? {} : { role: "GUEST" }),
+        },
+      });
+      await tx.treeGrant.deleteMany({
+        where: { treeId, userId: targetUserId, source: "MAPPED_DEFAULT" },
+      });
+      await audit(tx, {
+        treeId,
+        actorId: userId,
+        targetUserId,
+        action: "MEMBER_UNLINKED",
+        entityType: "PERSON",
+        entityId: personId,
+        details: { wipedFieldCount: wipedFields },
+      });
+      await this.access.pruneGrants(treeId, tx);
+      return wipedFields;
+    });
+    if (targetUserId !== userId) {
+      const tree = await this.prisma.familyTree.findUnique({
+        where: { id: treeId },
+        select: { name: true },
+      });
+      await this.prisma.notification.create({
+        data: {
+          userId: targetUserId,
+          type: "FAMILY_TREE_UNLINKED",
+          sourceType: "FAMILY_TREE",
+          sourceName: tree?.name ?? "Gia phả",
+          title: "Tài khoản của bạn đã được gỡ khỏi hồ sơ trong gia phả",
+          message: "Trưởng họ đã gỡ liên kết. Bạn vẫn xem được gia phả.",
+          actionUrl: `/trees/${treeId}/overview`,
+        },
+      });
+    }
+    return { success: true, wipedFieldCount: wiped };
+  }
+
+  /** Xóa giá trị các trường đang ẩn nếu người này không còn map với tài khoản nào khác. */
+  private async wipeHiddenIfLastLink(
+    tx: Prisma.TransactionClient,
+    personId: string,
+    exceptTreeId: string,
+  ) {
+    const otherLinks = await tx.membership.count({
+      where: { personId, treeId: { not: exceptTreeId } },
+    });
+    if (otherLinks) return 0;
+    const person = await tx.person.findUnique({
+      where: { id: personId },
+      select: { hiddenFields: true },
+    });
+    const columns = hiddenColumns(person?.hiddenFields);
+    const data: Record<string, unknown> = { hiddenFields: [] };
+    for (const column of columns) data[column] = emptyColumn(column);
+    await tx.person.update({
+      where: { id: personId },
+      data: data as Prisma.PersonUpdateInput,
+    });
+    return columns.length;
+  }
+
+  /** Lịch sử thay đổi, lọc theo khoảng thời gian (mốc ISO do trình duyệt tính theo giờ địa phương). */
+  async auditLog(
+    treeId: string,
+    userId: string,
+    range: { from?: string; to?: string } = {},
+  ): Promise<AuditLogResponse> {
+    await this.access.owner(treeId, userId);
+    const from = range.from ? new Date(range.from) : null;
+    const to = range.to ? new Date(range.to) : null;
+    if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime())))
+      throw new BadRequestException({
+        code: "INVALID_DATE_RANGE",
+        message: "Khoảng thời gian không hợp lệ",
+      });
+    const rows = (
+      await this.prisma.auditLog.findMany({
+        where: {
+          treeId,
+          ...(from || to
+            ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }
+            : {}),
+        },
+        include: { actor: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 500,
+      })
+    ).filter(
+      // Dọn quyền "sửa hồ sơ riêng" cũ khi chuyển sang chỉ còn quản lý nhánh: không phải thao tác của ai.
+      (row) =>
+        (row.details as { reason?: string } | null)?.reason !==
+        "PERSON_SCOPE_REMOVED",
+    );
+    const targetIds = [
+      ...new Set(rows.map((row) => row.targetUserId).filter(Boolean)),
+    ] as string[];
+    const targets = targetIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: targetIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const targetById = new Map(targets.map((user) => [user.id, user]));
+    return {
+      entries: rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        entityType: row.entityType,
+        entityId: row.entityId,
+        actor: row.actor,
+        targetUser: row.targetUserId
+          ? (targetById.get(row.targetUserId) ?? null)
+          : null,
+        details: (row.details as Record<string, unknown> | null) ?? null,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  // ── Lời mời ─────────────────────────────────────────────────────────────
+
+  /**
+   * Lời mời đích danh qua email.
+   * Kèm `personId`: map tài khoản vào người đó (OWNER, hoặc người quản lý nhánh phủ người đó).
+   * Kèm `branchGrantIds`: giao quản lý các nhánh đó khi chấp nhận, trong phạm vi người mời.
+   * Không kèm gì: mời làm người xem, chỉ OWNER. Quyền tạo sự kiện chỉ OWNER cấp.
    */
   async createInvitation(
     treeId: string,
     userId: string,
     body: CreateInvitationDto,
-  ): Promise<CreatedTreeInvitation> {
-    await this.assertAdmin(treeId, userId);
-    const email = body.email?.trim().toLowerCase() || null;
+  ): Promise<TreeInvitation> {
+    const access = await this.access.load(treeId, userId);
+    const email = body.email.trim().toLowerCase();
     const personId = body.personId || null;
-    if (personId && !email)
-      throw new BadRequestException({
-        code: "PERSON_REQUIRES_EMAIL",
-        message: "Muốn gắn với hồ sơ thì phải mời qua email",
-      });
+    const branchGrantIds = [...new Set(body.branchGrantIds ?? [])];
+    if (body.canCreateEvent && !access.isOwner)
+      throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
+    if (!personId && !branchGrantIds.length && !access.isOwner)
+      throw forbidden(
+        "TREE_OWNER_REQUIRED",
+        "Chỉ trưởng họ mời được người chỉ xem. Hãy chọn hồ sơ để liên kết hoặc nhánh để giao",
+      );
     if (personId) {
-      const person = await this.linkablePerson(this.prisma, treeId, personId);
-      if (!person.inTree)
-        throw new NotFoundException({
-          code: "PERSON_NOT_FOUND",
-          message: "Không tìm thấy thành viên trong gia phả",
-        });
-      if (person.linked)
+      if (!access.inTree(personId)) throw personNotFound();
+      if (access.isMapped(personId))
         throw new ConflictException({
           code: "PERSON_ALREADY_LINKED",
-          message: "Hồ sơ này đã gắn với một tài khoản khác",
+          message: "Hồ sơ này đã liên kết với một tài khoản",
         });
+      if (!access.canMap(personId))
+        throw forbidden(
+          "MAP_FORBIDDEN",
+          "Bạn chỉ mời được người chưa liên kết trong nhánh của mình",
+        );
     }
-    // Người đã vào gia phả (vd. qua link chung) vẫn mời lại được để gắn hồ sơ,
-    // khi chấp nhận thì giữ nguyên vai trò, chỉ gắn Person.
-    const member = email
-      ? await this.prisma.membership.findFirst({
-          where: { treeId, user: { email } },
-        })
-      : null;
+    for (const id of branchGrantIds) {
+      if (!access.inTree(id)) throw personNotFound();
+      if (!access.canDelegate(id)) throw outsideBranch();
+    }
+
+    const member = await this.prisma.membership.findFirst({
+      where: { treeId, user: { email } },
+    });
     if (member && !personId)
       throw new ConflictException({
         code: "ALREADY_MEMBER",
-        message: "Người này đã có quyền truy cập gia phả",
+        message:
+          "Người này đã ở trong gia phả. Hãy giao quyền trong màn hình Phân quyền",
       });
     if (member?.personId)
       throw new ConflictException({
         code: "MEMBER_ALREADY_LINKED",
-        message: "Tài khoản này đã gắn với một hồ sơ khác trong gia phả",
+        message: "Tài khoản này đã liên kết với một hồ sơ khác trong gia phả",
       });
 
-    const token = generateInvitationToken();
-    const invitation = await this.prisma.invitation.create({
-      data: {
-        treeId,
-        tokenHash: hashInvitationToken(token),
-        // Chưa có luồng duyệt (LMS-011) nên mọi lời mời đều chỉ cấp quyền xem.
-        // Riêng link chung thì luôn chỉ xem: lộ link cũng không ai sửa được gia phả.
-        role: "VIEWER",
-        maxUses: email ? 1 : (body.maxUses ?? null),
-        email,
-        personId,
-        expiresAt: new Date(
-          Date.now() + (body.expiresInDays ?? DEFAULT_EXPIRES_IN_DAYS) * DAY_MS,
-        ),
-        createdById: userId,
-      },
-      include: { ...invitationInclude, tree: { select: { name: true } } },
+    const invitation = await this.prisma.$transaction(async (tx) => {
+      // Mời lại cùng một email thì chỉ lời mời mới nhất còn dùng được.
+      await tx.invitation.updateMany({
+        where: { treeId, email, status: "PENDING" },
+        data: { status: "CANCELLED", respondedAt: new Date() },
+      });
+      if (personId)
+        await tx.invitation.updateMany({
+          where: { treeId, personId, status: "PENDING" },
+          data: { status: "CANCELLED", respondedAt: new Date() },
+        });
+      return tx.invitation.create({
+        data: {
+          treeId,
+          email,
+          personId,
+          branchGrantIds,
+          canCreateEvent: Boolean(body.canCreateEvent),
+          expiresAt: new Date(
+            Date.now() +
+              (body.expiresInDays ?? DEFAULT_EXPIRES_IN_DAYS) * DAY_MS,
+          ),
+          createdById: userId,
+        },
+        include: { ...invitationInclude, tree: { select: { name: true } } },
+      });
     });
-    if (!email) return { ...this.invitationView(invitation), token };
+    try {
+      await this.deliver(invitation);
+    } catch (error) {
+      await this.prisma.invitation.delete({ where: { id: invitation.id } });
+      throw error;
+    }
+    await audit(this.prisma, {
+      treeId,
+      actorId: userId,
+      action: "INVITATION_SENT",
+      entityType: "INVITATION",
+      entityId: invitation.id,
+      details: { email, personId },
+    });
+    const [view] = await this.invitationViews([invitation]);
+    if (!access.isOwner) await this.notifyOwnerOfInvitation(treeId, userId, view!);
+    return view!;
+  }
 
+  /** Gửi email (link chỉ là địa chỉ trang) và thông báo trong app nếu email đã có tài khoản. */
+  private async deliver(
+    invitation: InvitationRow & { tree: { name: string } },
+  ) {
+    const url = `${webOrigin()}/invitations/${invitation.id}`;
     try {
       await this.mail.sendTreeInvitation({
-        email,
+        email: invitation.email,
         inviterName: invitation.createdBy.name,
         treeName: invitation.tree.name,
         personName: invitation.person?.fullName ?? null,
-        url: `${webOrigin()}/invite/${token}`,
+        url,
         expiresAt: invitation.expiresAt,
       });
     } catch {
-      await this.prisma.invitation.delete({ where: { id: invitation.id } });
       throw new ServiceUnavailableException({
         code: "INVITATION_EMAIL_FAILED",
         message: "Không gửi được email mời. Vui lòng thử lại sau",
       });
     }
-    // Mời lại cùng một email thì chỉ link mới nhất còn dùng được.
-    await this.prisma.invitation.updateMany({
-      where: { treeId, email, id: { not: invitation.id }, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const user = await this.prisma.user.findUnique({
+      where: { email: invitation.email },
+      select: { id: true },
     });
-    return { ...this.invitationView(invitation), token: null };
+    if (user)
+      await this.prisma.notification.create({
+        data: {
+          userId: user.id,
+          type: "FAMILY_TREE_INVITATION",
+          sourceType: "FAMILY_TREE",
+          sourceName: invitation.tree.name,
+          title: `Lời mời tham gia gia phả ${invitation.tree.name}`,
+          message: invitation.person
+            ? `${invitation.createdBy.name} mời bạn liên kết với hồ sơ ${invitation.person.fullName}.`
+            : `${invitation.createdBy.name} mời bạn tham gia gia phả.`,
+          actionUrl: `/invitations/${invitation.id}`,
+        },
+      });
   }
 
+  private async notifyOwnerOfInvitation(
+    treeId: string,
+    actorId: string,
+    invitation: TreeInvitation,
+  ) {
+    const owner = await this.prisma.membership.findFirst({
+      where: { treeId, role: "OWNER" },
+      select: { userId: true, tree: { select: { name: true } } },
+    });
+    if (!owner || owner.userId === actorId) return;
+    const label = personLabel;
+    const parts = [
+      invitation.person && `Liên kết hồ sơ: ${label(invitation.person)}.`,
+      invitation.branchGrants.length &&
+        `Giao nhánh: ${invitation.branchGrants.map(label).join(", ")}.`,
+    ].filter(Boolean);
+    await this.prisma.notification.create({
+      data: {
+        userId: owner.userId,
+        type: "FAMILY_TREE_MAPPING_REQUESTED",
+        sourceType: "FAMILY_TREE",
+        sourceName: owner.tree.name,
+        title: `${invitation.createdBy.name} đã mời ${invitation.email}`,
+        message: `${parts.join(" ")} Bạn có thể hủy lời mời trong màn hình Phân quyền.`,
+        actionUrl: `/trees/${treeId}/permissions`,
+      },
+    });
+  }
+
+  /** OWNER thấy mọi lời mời, người khác thấy lời mời do mình gửi. */
   async invitations(
     treeId: string,
     userId: string,
   ): Promise<TreeInvitationListResponse> {
-    await this.assertAdmin(treeId, userId);
-    const invitations = await this.prisma.invitation.findMany({
-      where: { treeId },
+    const me = await this.access.membership(treeId, userId);
+    const rows = await this.prisma.invitation.findMany({
+      where: {
+        treeId,
+        ...(me.role === "OWNER" ? {} : { createdById: userId }),
+      },
       include: invitationInclude,
       orderBy: { createdAt: "desc" },
+      take: 200,
     });
-    return {
-      invitations: invitations.map((invitation) =>
-        this.invitationView(invitation),
-      ),
-    };
+    return { invitations: await this.invitationViews(rows) };
   }
 
-  async revokeInvitation(treeId: string, invitationId: string, userId: string) {
-    await this.assertAdmin(treeId, userId);
+  private async managedInvitation(
+    treeId: string,
+    invitationId: string,
+    userId: string,
+  ) {
+    const me = await this.access.membership(treeId, userId);
     const invitation = await this.prisma.invitation.findFirst({
       where: { id: invitationId, treeId },
+      include: { ...invitationInclude, tree: { select: { name: true } } },
     });
-    if (!invitation)
-      throw new NotFoundException({
-        code: "INVITATION_NOT_FOUND",
-        message: "Không tìm thấy lời mời",
-      });
-    if (!invitation.revokedAt)
+    if (!invitation) throw invitationNotFound();
+    if (me.role !== "OWNER" && invitation.createdById !== userId)
+      throw forbidden(
+        "INVITATION_FORBIDDEN",
+        "Chỉ trưởng họ hoặc người gửi mới quản lý được lời mời này",
+      );
+    return invitation;
+  }
+
+  async cancelInvitation(treeId: string, invitationId: string, userId: string) {
+    const invitation = await this.managedInvitation(
+      treeId,
+      invitationId,
+      userId,
+    );
+    if (invitation.status === "PENDING")
       await this.prisma.invitation.update({
         where: { id: invitationId },
-        data: { revokedAt: new Date() },
+        data: { status: "CANCELLED", respondedAt: new Date() },
       });
     return { success: true };
   }
 
-  private async invitationByToken(token: string) {
-    const invitation = await this.prisma.invitation.findUnique({
-      where: { tokenHash: hashInvitationToken(token) },
-      include: {
-        tree: { include: { _count: { select: { persons: true } } } },
-        createdBy: { select: { name: true } },
-        person: { select: { fullName: true } },
+  async resendInvitation(treeId: string, invitationId: string, userId: string) {
+    const invitation = await this.managedInvitation(
+      treeId,
+      invitationId,
+      userId,
+    );
+    if (invitation.status !== "PENDING")
+      throw new GoneException({
+        code: "INVITATION_NOT_PENDING",
+        message: "Lời mời đã được trả lời hoặc đã hủy",
+      });
+    if (Date.now() - invitation.lastSentAt.getTime() < RESEND_INTERVAL_MS)
+      throw new HttpException(
+        {
+          code: "INVITATION_RESEND_TOO_SOON",
+          message: "Vừa gửi lời mời này. Hãy chờ một phút rồi gửi lại",
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    const updated = await this.prisma.invitation.update({
+      where: { id: invitationId },
+      data: {
+        lastSentAt: new Date(),
+        // Gửi lại thì gia hạn nếu lời mời đã hết hạn.
+        ...(invitation.expiresAt <= new Date()
+          ? { expiresAt: new Date(Date.now() + DEFAULT_EXPIRES_IN_DAYS * DAY_MS) }
+          : {}),
       },
+      include: { ...invitationInclude, tree: { select: { name: true } } },
     });
-    if (!invitation)
+    await this.deliver(updated);
+    const [view] = await this.invitationViews([updated]);
+    return view!;
+  }
+
+  // ── Lời mời gửi tới tài khoản đang đăng nhập ───────────────────────────
+
+  private async verifiedUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, emailVerifiedAt: true },
+    });
+    if (!user) throw invitationNotFound();
+    return user;
+  }
+
+  private async myInvitationViews(
+    userId: string,
+    rows: Array<
+      InvitationRow & {
+        tree: {
+          id: string;
+          name: string;
+          coverUrl: string | null;
+          originPlace: string | null;
+          _count: { persons: number };
+        };
+      }
+    >,
+  ): Promise<MyInvitation[]> {
+    const views = await this.invitationViews(rows);
+    const memberships = await this.prisma.membership.findMany({
+      where: { userId, treeId: { in: rows.map((row) => row.treeId) } },
+      select: { treeId: true },
+    });
+    const memberOf = new Set(memberships.map((row) => row.treeId));
+    return rows.map((row, index) => ({
+      id: row.id,
+      status: views[index]!.status,
+      tree: {
+        id: row.tree.id,
+        name: row.tree.name,
+        coverUrl: row.tree.coverUrl,
+        originPlace: row.tree.originPlace,
+        personCount: row.tree._count.persons,
+      },
+      invitedBy: { name: row.createdBy.name },
+      person: views[index]!.person,
+      branchGrants: views[index]!.branchGrants,
+      canCreateEvent: row.canCreateEvent,
+      expiresAt: row.expiresAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      alreadyMember: memberOf.has(row.treeId),
+    }));
+  }
+
+  private readonly myInclude = {
+    ...invitationInclude,
+    tree: {
+      select: {
+        id: true,
+        name: true,
+        coverUrl: true,
+        originPlace: true,
+        _count: { select: { persons: true } },
+      },
+    },
+  } as const;
+
+  /** Lời mời đang chờ gửi tới email đã xác thực của tài khoản. */
+  async myInvitations(userId: string): Promise<MyInvitationListResponse> {
+    const user = await this.verifiedUser(userId);
+    if (!user.emailVerifiedAt) return { invitations: [] };
+    const rows = await this.prisma.invitation.findMany({
+      where: {
+        email: user.email.toLowerCase(),
+        status: "PENDING",
+        expiresAt: { gt: new Date() },
+      },
+      include: this.myInclude,
+      orderBy: { createdAt: "desc" },
+    });
+    return { invitations: await this.myInvitationViews(userId, rows) };
+  }
+
+  /** Chỉ người nhận (đúng email) xem được lời mời. Người khác nhận 404. */
+  async myInvitation(invitationId: string, userId: string) {
+    const user = await this.verifiedUser(userId);
+    const row = await this.prisma.invitation.findUnique({
+      where: { id: invitationId },
+      include: this.myInclude,
+    });
+    if (!row || row.email !== user.email.toLowerCase())
       throw new NotFoundException({
         code: "INVITATION_NOT_FOUND",
-        message: "Link mời không hợp lệ",
+        message:
+          "Không tìm thấy lời mời cho tài khoản này. Hãy đăng nhập bằng đúng email được mời",
+      });
+    const [view] = await this.myInvitationViews(userId, [row]);
+    return view!;
+  }
+
+  private async pendingForMe(invitationId: string, userId: string) {
+    const user = await this.verifiedUser(userId);
+    const invitation = await this.prisma.invitation.findUnique({
+      where: { id: invitationId },
+      include: {
+        tree: { select: { name: true } },
+        createdBy: { select: { id: true, name: true } },
+        person: { select: { id: true, fullName: true } },
+      },
+    });
+    if (!invitation || invitation.email !== user.email.toLowerCase())
+      throw invitationNotFound();
+    if (!user.emailVerifiedAt)
+      throw new ForbiddenException({
+        code: "EMAIL_NOT_VERIFIED",
+        message: "Hãy xác thực email trước khi chấp nhận lời mời",
+      });
+    const status = invitationStatus(invitation);
+    if (status !== "PENDING")
+      throw new GoneException({
+        code: `INVITATION_${status}`,
+        message:
+          status === "EXPIRED"
+            ? "Lời mời đã hết hạn. Hãy nhờ người mời gửi lại"
+            : status === "CANCELLED"
+              ? "Lời mời đã bị hủy"
+              : "Lời mời đã được trả lời",
       });
     return invitation;
   }
 
-  /** Công khai: chỉ trả thông tin đủ để người nhận quyết định có tham gia không. */
-  async preview(token: string): Promise<InvitationPreview> {
-    const invitation = await this.invitationByToken(token);
-    return {
-      tree: {
-        name: invitation.tree.name,
-        coverUrl: invitation.tree.coverUrl,
-        originPlace: invitation.tree.originPlace,
-        personCount: invitation.tree._count.persons,
-      },
-      role: invitation.role,
-      invitedBy: invitation.createdBy,
-      status: invitationStatus(invitation),
-      expiresAt: invitation.expiresAt.toISOString(),
-      emailHint: invitation.email ? maskEmail(invitation.email) : null,
-      person: invitation.person,
-    };
-  }
-
   async accept(
-    token: string,
+    invitationId: string,
     userId: string,
   ): Promise<AcceptInvitationResponse> {
-    const invitation = await this.invitationByToken(token);
+    const invitation = await this.pendingForMe(invitationId, userId);
     const { treeId, personId } = invitation;
-    const [existing, user] = await Promise.all([
-      this.prisma.membership.findUnique({
-        where: { treeId_userId: { treeId, userId } },
-      }),
-      this.prisma.user.findUnique({ where: { id: userId } }),
-    ]);
-    const emailMatches =
-      !invitation.email ||
-      (user?.email === invitation.email && Boolean(user.emailVerifiedAt));
-    const status = invitationStatus(invitation);
-
-    if (existing) {
-      // Đã ở trong gia phả thì giữ nguyên vai trò cũ, không để link Viewer hạ quyền Editor.
-      // Lời mời đích danh còn hạn thì vẫn gắn Person nếu tài khoản chưa gắn.
-      if (
-        invitation.email &&
-        emailMatches &&
-        status === "ACTIVE" &&
-        personId &&
-        !existing.personId
-      )
-        await this.prisma.$transaction(async (tx) => {
-          await this.claim(tx, invitation.id);
-          await this.linkPersonIfFree(tx, treeId, userId, personId);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.invitation.updateMany({
+        where: { id: invitationId, status: "PENDING" },
+        data: {
+          status: "ACCEPTED",
+          respondedAt: new Date(),
+          inviteeUserId: userId,
+        },
+      });
+      if (!claimed.count)
+        throw new GoneException({
+          code: "INVITATION_NOT_PENDING",
+          message: "Lời mời đã được trả lời",
         });
-      return { treeId, role: existing.role, alreadyMember: true };
-    }
-
-    if (!emailMatches)
-      throw new ForbiddenException({
-        code: "INVITATION_EMAIL_MISMATCH",
-        message: `Lời mời này dành cho ${maskEmail(invitation.email!)}. Hãy đăng nhập bằng đúng email đó`,
-      });
-    if (status !== "ACTIVE")
-      throw new GoneException({
-        code: `INVITATION_${status}`,
-        message: unusableInvitation[status],
-      });
-
-    return this.prisma.$transaction(async (tx) => {
-      await this.claim(tx, invitation.id);
-      const membership = await tx.membership.upsert({
+      const existing = await tx.membership.findUnique({
         where: { treeId_userId: { treeId, userId } },
-        update: {},
-        create: { treeId, userId, role: invitation.role },
       });
-      if (personId) await this.linkPersonIfFree(tx, treeId, userId, personId);
-      return { treeId, role: membership.role, alreadyMember: false };
+      if (personId) {
+        const inTree = await tx.familyTreePerson.findUnique({
+          where: { treeId_personId: { treeId, personId } },
+        });
+        if (!inTree)
+          throw new GoneException({
+            code: "INVITATION_PERSON_REMOVED",
+            message: "Hồ sơ trong lời mời không còn trong gia phả",
+          });
+        const linkedElsewhere = await tx.membership.findFirst({
+          where: { personId, userId: { not: userId } },
+        });
+        if (linkedElsewhere)
+          throw new ConflictException({
+            code: "PERSON_ALREADY_LINKED",
+            message: "Hồ sơ này đã liên kết với một tài khoản khác",
+          });
+        if (existing?.personId && existing.personId !== personId)
+          throw new ConflictException({
+            code: "MEMBER_ALREADY_LINKED",
+            message:
+              "Tài khoản của bạn đã liên kết với một hồ sơ khác trong gia phả này",
+          });
+      }
+      const role: TreeRole =
+        existing?.role === "OWNER"
+          ? "OWNER"
+          : personId
+            ? "MEMBER"
+            : (existing?.role ?? "GUEST");
+      await tx.membership.upsert({
+        where: { treeId_userId: { treeId, userId } },
+        update: {
+          role,
+          ...(personId ? { personId } : {}),
+          ...(invitation.canCreateEvent ? { canCreateEvent: true } : {}),
+        },
+        create: {
+          treeId,
+          userId,
+          role,
+          personId,
+          canCreateEvent: invitation.canCreateEvent,
+        },
+      });
+      if (personId) {
+        // Đã liên kết: tài khoản quản lý nhánh của chính mình (con cháu, vợ/chồng).
+        if (role !== "OWNER")
+          await tx.treeGrant.upsert({
+            where: {
+              treeId_userId_personId: { treeId, userId, personId },
+            },
+            update: {},
+            create: { treeId, userId, personId, source: "MAPPED_DEFAULT" },
+          });
+        await tx.invitation.updateMany({
+          where: { treeId, personId, status: "PENDING" },
+          data: { status: "CANCELLED", respondedAt: new Date() },
+        });
+      }
+      if (role !== "OWNER" && invitation.branchGrantIds.length) {
+        // Người mời không phải OWNER: chỉ giao những nhánh họ vẫn còn quản lý lúc này.
+        let inviter: TreeAccess | null = null;
+        try {
+          inviter = await this.access.load(treeId, invitation.createdById, tx);
+        } catch {
+          inviter = null;
+        }
+        const allowed = invitation.branchGrantIds.filter(
+          (id) => inviter?.canDelegate(id) ?? false,
+        );
+        if (allowed.length)
+          await tx.treeGrant.createMany({
+            data: allowed.map((id) => ({
+              treeId,
+              userId,
+              personId: id,
+              grantedById: invitation.createdById,
+            })),
+            skipDuplicates: true,
+          });
+      }
+      await audit(tx, {
+        treeId,
+        actorId: userId,
+        targetUserId: userId,
+        action: personId ? "MEMBER_LINKED" : "MEMBER_JOINED",
+        entityType: "INVITATION",
+        entityId: invitationId,
+        details: { personId },
+      });
+      await tx.notification.updateMany({
+        where: { userId, actionUrl: `/invitations/${invitationId}` },
+        data: { readAt: new Date() },
+      });
+      await tx.notification.create({
+        data: {
+          userId: invitation.createdById,
+          type: "FAMILY_TREE_INVITATION_ACCEPTED",
+          sourceType: "FAMILY_TREE",
+          sourceName: invitation.tree.name,
+          title: `${invitation.email} đã chấp nhận lời mời`,
+          message: invitation.person
+            ? `Tài khoản đã liên kết với hồ sơ ${invitation.person.fullName}.`
+            : "Tài khoản đã tham gia gia phả.",
+          actionUrl: `/trees/${treeId}/permissions`,
+        },
+      });
+      return { treeId, role, alreadyMember: Boolean(existing) };
     });
+    return result;
   }
 
-  /** Tăng lượt dùng. Điều kiện nằm trong câu UPDATE để hai người bấm cùng lúc không vượt maxUses. */
-  private async claim(tx: Prisma.TransactionClient, invitationId: string) {
-    const claimed = await tx.invitation.updateMany({
-      where: {
-        id: invitationId,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-        OR: [
-          { maxUses: null },
-          { useCount: { lt: tx.invitation.fields.maxUses } },
-        ],
-      },
-      data: { useCount: { increment: 1 } },
-    });
-    if (!claimed.count)
-      throw new GoneException({
-        code: "INVITATION_EXHAUSTED",
-        message: unusableInvitation.EXHAUSTED,
-      });
-  }
-
-  /** Person đã rời gia phả hoặc đã gắn tài khoản khác thì bỏ qua, người nhận vẫn vào được gia phả. */
-  private async linkPersonIfFree(
-    tx: Prisma.TransactionClient,
-    treeId: string,
-    userId: string,
-    personId: string,
-  ) {
-    const person = await this.linkablePerson(tx, treeId, personId);
-    if (!person.inTree || person.linked) return;
-    await tx.membership.update({
-      where: { treeId_userId: { treeId, userId } },
-      data: { personId },
-    });
+  async decline(invitationId: string, userId: string) {
+    const invitation = await this.pendingForMe(invitationId, userId);
+    await this.prisma.$transaction([
+      this.prisma.invitation.update({
+        where: { id: invitationId },
+        data: {
+          status: "DECLINED",
+          respondedAt: new Date(),
+          inviteeUserId: userId,
+        },
+      }),
+      this.prisma.notification.updateMany({
+        where: { userId, actionUrl: `/invitations/${invitationId}` },
+        data: { readAt: new Date() },
+      }),
+      this.prisma.notification.create({
+        data: {
+          userId: invitation.createdById,
+          type: "FAMILY_TREE_INVITATION_DECLINED",
+          sourceType: "FAMILY_TREE",
+          sourceName: invitation.tree.name,
+          title: `${invitation.email} đã từ chối lời mời`,
+          message: "",
+          actionUrl: `/trees/${invitation.treeId}/permissions`,
+        },
+      }),
+    ]);
+    return { success: true };
   }
 }

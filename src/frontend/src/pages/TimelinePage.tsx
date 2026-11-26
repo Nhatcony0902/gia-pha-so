@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { EventCategory, TimelineEntry } from "@family-tree/shared-types";
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -15,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { Select } from "../components/ui/Select";
 import { getTimeline } from "../features/events/api";
 import {
   categoryLabel,
@@ -26,7 +29,6 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
-  formSelectClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
 
@@ -521,7 +523,7 @@ export function TimelinePage() {
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-[#5d7167] min-[801px]:w-auto">
           <span>{query.data?.entries.length ?? 0} dấu mốc</span>
-          {query.data?.canManage && (
+          {query.data?.canCreateEvent && (
             <div className="flex items-center gap-2">
               <button
                 className={compactPrimaryButtonClass}
@@ -575,18 +577,16 @@ export function TimelinePage() {
                   }}
                 />
               </div>
-              <div className="w-fit">
-                <select
-                  className={`${formSelectClass} min-h-11 w-fit py-2 text-sm`}
-                  aria-label="Sắp xếp theo thời gian"
+              <div className="w-40">
+                <Select<typeof sort>
+                  label="Sắp xếp theo thời gian"
                   value={sort}
-                  onChange={(input) =>
-                    setSort(input.target.value as typeof sort)
-                  }
-                >
-                  <option value="desc">Mới nhất</option>
-                  <option value="asc">Cũ nhất</option>
-                </select>
+                  onChange={setSort}
+                  options={[
+                    { value: "desc", label: "Mới nhất", icon: ArrowDownWideNarrow },
+                    { value: "asc", label: "Cũ nhất", icon: ArrowUpNarrowWide },
+                  ]}
+                />
               </div>
               <div className="w-fit">
                 <CategoryPicker value={categories} onChange={setCategories} />

@@ -53,8 +53,8 @@ export function HomePage() {
               Cộng tác có kiểm soát
             </h2>
             <p className="text-content-muted mt-2 max-w-xs font-sans leading-relaxed">
-              Vai trò Viewer, Editor, Admin và approval workflow bảo vệ dữ liệu
-              gia phả lâu dài.
+              Trưởng họ giao quyền quản lý từng nhánh, mỗi người tự giữ hồ sơ
+              của mình và chọn thông tin nào được hiển thị.
             </p>
           </article>
         </section>

@@ -8,7 +8,7 @@ import type { CreateBookFileDto } from "./book.dto.js";
 import { BookService, bookFileName } from "./book.service.js";
 
 const TREE = "tree-1";
-const roles: Record<string, TreeRole> = { admin: "ADMIN", viewer: "VIEWER" };
+const roles: Record<string, TreeRole> = { admin: "OWNER", viewer: "MEMBER" };
 const body: CreateBookFileDto = {
   name: "Gia phả họ Phạm 2026",
   paperSize: "A4",
@@ -41,6 +41,7 @@ const person = (id: string, fullName: string) => ({
   deathLunarDay: null,
   deathLunarMonth: null,
   deathLunarLeap: false,
+  hiddenFields: [],
 });
 
 /** Prisma giả: gia phả chỉ "tìm thấy" khi user có Membership. Cây gồm một cha và một con. */
@@ -107,7 +108,7 @@ describe("BookService", () => {
     );
   });
 
-  it("chỉ Admin được tạo và xóa bản gia phả", async () => {
+  it("chỉ trưởng họ được tạo và xóa bản gia phả", async () => {
     await assert.rejects(
       service().createFile(TREE, "viewer", body),
       ForbiddenException,

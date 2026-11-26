@@ -13,7 +13,7 @@ import {
   useNodesState,
   type Edge,
 } from "@xyflow/react";
-import { Plus, Share2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Link,
@@ -25,12 +25,15 @@ import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar } from "../components/PageHeader";
 import {
   createRelationship,
-  deletePerson,
-  deleteRelationship,
   getPersonDetail,
   getTreeGraph,
   updateRelationship,
 } from "../features/family-tree/api";
+import { useDeletion } from "../features/family-tree/useDeletion";
+import {
+  canEditRelationship,
+  permissionSets,
+} from "../features/family-tree/permissions";
 import {
   FamilyPersonNode,
   type FamilyFlowNode,
@@ -52,7 +55,6 @@ import {
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
 import { RelationshipList } from "../features/family-tree/RelationshipList";
-import { ShareDialog } from "../features/sharing/ShareDialog";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -83,7 +85,6 @@ export function FamilyTreePage({
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [layoutReady, setLayoutReady] = useState(false);
   const [personChoiceOpen, setPersonChoiceOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [relationshipEditor, setRelationshipEditor] = useState<
     PrimitiveRelationship | "new" | null
   >(null);
@@ -114,37 +115,11 @@ export function FamilyTreePage({
         error instanceof Error ? error.message : "Vui lòng thử lại",
       ),
   });
-  const removeRelationship = useMutation({
-    mutationFn: (relationshipId: string) =>
-      deleteRelationship(treeId, relationshipId),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["tree-graph", treeId] });
-      client.invalidateQueries({ queryKey: ["person", treeId] });
-      closeSidebar();
-      notice.toast("Đã xóa quan hệ", "success");
-    },
-    onError: (error) =>
-      notice.alert(
-        "Không thể xóa quan hệ",
-        error instanceof Error ? error.message : "Vui lòng thử lại",
-      ),
-  });
-  const removePerson = useMutation({
-    mutationFn: (personId: string) => deletePerson(treeId, personId),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["tree-graph", treeId] });
-      client.invalidateQueries({ queryKey: ["person", treeId] });
-      client.invalidateQueries({ queryKey: ["tree-persons", treeId] });
-      client.invalidateQueries({ queryKey: ["trees"] });
-      closeSidebar();
-      notice.toast("Đã xóa thành viên", "success");
-    },
-    onError: (error) =>
-      notice.alert(
-        "Không thể xóa thành viên",
-        error instanceof Error ? error.message : "Vui lòng thử lại",
-      ),
-  });
+  const deletion = useDeletion(treeId, () => closeSidebar());
+  const deletingRelationshipId =
+    deletion.deleting && deletion.deletingTarget?.kind === "relationship"
+      ? deletion.deletingTarget.id
+      : undefined;
 
   useEffect(() => {
     if (!graph.data) return;
@@ -286,22 +261,20 @@ export function FamilyTreePage({
         MarriageStatus | "CO_PARENT",
     };
   }, [graph.data, relationshipKey]);
-  const confirmDeleteRelationship = async (
-    relationship: PrimitiveRelationship,
-  ) => {
-    const accepted = await notice.confirm(
-      "Xóa quan hệ",
-      "Quan hệ sẽ bị xóa khỏi gia phả và sơ đồ sẽ được cập nhật.",
-    );
-    if (accepted) removeRelationship.mutate(relationship.id);
-  };
-  const confirmDeletePerson = async (personId: string) => {
-    const accepted = await notice.confirm(
-      "Xóa thành viên",
-      "Thành viên và các quan hệ liên quan sẽ bị xóa khỏi gia phả này.",
-    );
-    if (accepted) removePerson.mutate(personId);
-  };
+  const confirmDeleteRelationship = (relationship: PrimitiveRelationship) =>
+    deletion.request({
+      kind: "relationship",
+      id: relationship.id,
+      label: "quan hệ này",
+    });
+  const confirmDeletePerson = (personId: string) =>
+    deletion.request({
+      kind: "person",
+      id: personId,
+      label:
+        graph.data?.nodes.find((node) => node.id === personId)?.fullName ??
+        "thành viên này",
+    });
   const selectedOpen = Boolean(selectedId || selectedRelationship);
   const minimapColor = useMemo(
     () => (node: FamilyTreeFlowNode) =>
@@ -337,7 +310,19 @@ export function FamilyTreePage({
       </main>
     );
 
-  const canEdit = graph.data.tree.myRole === "ADMIN";
+  const permissions = graph.data.permissions;
+  const sets = permissionSets(permissions);
+  const isOwner = permissions.isOwner;
+  const canAddPerson = isOwner || sets.addRelative.size > 0;
+  const canAddRelationship = isOwner || sets.structure.size > 0;
+  const relationshipEditable = (relationship: PrimitiveRelationship) =>
+    canEditRelationship(sets, relationship);
+  const selectedRelationshipEditable = selectedRelationship
+    ? selectedRelationship.type === "PARENT_CHILD"
+      ? sets.parentEditable.has(selectedRelationship.child.id)
+      : sets.structure.has(selectedRelationship.first.id) ||
+        sets.structure.has(selectedRelationship.second.id)
+    : false;
   return (
     <main className="relative grid h-[calc(100vh-4.5rem)] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
       <PageBreadcrumbBar
@@ -367,25 +352,20 @@ export function FamilyTreePage({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canEdit && (
-              <button
-                type="button"
-                className={compactSecondaryButtonClass}
-                onClick={() => setShareOpen(true)}
-              >
-                <Share2 size={16} /> Chia sẻ
-              </button>
-            )}
-            {canEdit && activeTab !== "relationships" && (
+            {canAddPerson && activeTab !== "relationships" && (
               <button
                 type="button"
                 className={compactPrimaryButtonClass}
-                onClick={() => setPersonChoiceOpen(true)}
+                onClick={() =>
+                  isOwner
+                    ? setPersonChoiceOpen(true)
+                    : navigate(`/trees/${treeId}/persons/new?mode=new`)
+                }
               >
                 <Plus size={16} /> Thêm thành viên
               </button>
             )}
-            {canEdit && activeTab !== "members" && (
+            {canAddRelationship && activeTab !== "members" && (
               <button
                 type="button"
                 className={compactPrimaryButtonClass}
@@ -486,16 +466,13 @@ export function FamilyTreePage({
             relationships={graph.data.edges}
             sidebarOpen={selectedOpen}
             onSelectPerson={selectPerson}
-            deletingId={
-              removeRelationship.isPending
-                ? removeRelationship.variables
-                : undefined
-            }
+            deletingId={deletingRelationshipId}
             onEdit={setRelationshipEditor}
             onDelete={async (relationship) => {
               await confirmDeleteRelationship(relationship);
             }}
-            readOnly={!canEdit}
+            readOnly={!canAddRelationship}
+            canEdit={relationshipEditable}
           />
         )}
         {selectedId && (
@@ -505,10 +482,10 @@ export function FamilyTreePage({
             loading={detail.isLoading}
             onClose={closeSidebar}
             onSelectPerson={selectPerson}
-            {...(canEdit
+            {...(sets.deletable.has(selectedId)
               ? {
                   onDelete: () => void confirmDeletePerson(selectedId),
-                  deleting: removePerson.isPending,
+                  deleting: deletion.deleting,
                 }
               : {})}
           />
@@ -516,28 +493,18 @@ export function FamilyTreePage({
         {selectedRelationship && (
           <RelationshipSidebar
             {...selectedRelationship}
-            readOnly={!canEdit}
+            readOnly={!selectedRelationshipEditable}
             onClose={closeSidebar}
             onSelectPerson={selectPerson}
             onEdit={setRelationshipEditor}
             onDelete={(relationship) =>
               void confirmDeleteRelationship(relationship)
             }
-            deletingId={
-              removeRelationship.isPending
-                ? removeRelationship.variables
-                : undefined
-            }
+            deletingId={deletingRelationshipId}
           />
         )}
+        {deletion.dialog}
       </div>
-      {shareOpen && (
-        <ShareDialog
-          treeId={treeId}
-          treeName={graph.data.tree.name}
-          onClose={() => setShareOpen(false)}
-        />
-      )}
       {personChoiceOpen && (
         <PersonAddChoiceDialog
           onClose={() => setPersonChoiceOpen(false)}

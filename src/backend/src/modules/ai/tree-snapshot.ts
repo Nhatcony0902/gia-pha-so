@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { redactPerson } from "../access/person-privacy.js";
 
 /**
  * Ảnh chụp một dòng họ trong bộ nhớ. Tool của chatbot chỉ đọc từ đây, nên không thể chạm tới dòng họ khác.
@@ -63,8 +64,13 @@ const personSelect = {
   currentResidence: true,
   burialPlace: true,
   biography: true,
+  hiddenFields: true,
 } as const;
 
+/**
+ * Chatbot và embedding không bao giờ thấy trường đang ẩn, kể cả khi người hỏi là chủ hồ sơ:
+ * embedding dùng chung cho mọi người hỏi, lọt một lần là lộ cho tất cả.
+ */
 export async function loadTreeSnapshot(
   prisma: PrismaClient,
   treeId: string,
@@ -91,7 +97,15 @@ export async function loadTreeSnapshot(
       },
     }),
   ]);
-  return { treeId, treeName: tree.name, persons, relationships };
+  return {
+    treeId,
+    treeName: tree.name,
+    persons: persons.map((person) => {
+      const { hiddenFields: _hidden, ...visible } = redactPerson(person, false);
+      return visible;
+    }),
+    relationships,
+  };
 }
 
 /** Quyền đọc lấy từ Membership (LMS-010). Không phải thành viên thì không hỏi được. */

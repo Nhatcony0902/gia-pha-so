@@ -19,7 +19,10 @@ import { FamilyTreePage } from "../pages/FamilyTreePage";
 import { PersonDetailPage } from "../pages/PersonDetailPage";
 import { TimelinePage } from "../pages/TimelinePage";
 import { HomePage } from "../pages/HomePage";
-import { InvitePage } from "../pages/InvitePage";
+import { InvitationPage } from "../pages/InvitationPage";
+import { ProfilePage } from "../pages/ProfilePage";
+import { PermissionsPage } from "../pages/PermissionsPage";
+import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
 import { BookPage } from "../pages/BookPage";
@@ -61,7 +64,34 @@ export function App() {
                 <Route element={<AppLayout />}>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/invite/:token" element={<InvitePage />} />
+                  <Route
+                    path="/public/trees/:treeId"
+                    element={<PublicTreePage />}
+                  />
+                  <Route
+                    path="/invitations/:invitationId"
+                    element={
+                      <ProtectedRoute>
+                        <InvitationPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/profile"
+                    element={
+                      <ProtectedRoute>
+                        <ProfilePage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/permissions"
+                    element={
+                      <ProtectedRoute>
+                        <PermissionsPage />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/trees"
                     element={

@@ -80,14 +80,14 @@ export class MailService {
       timeZone: "Asia/Ho_Chi_Minh",
     });
     const personLine = input.personName
-      ? ` Tài khoản của bạn sẽ được gắn với hồ sơ <strong>${escapeHtml(input.personName)}</strong>.`
+      ? ` Sau khi chấp nhận, tài khoản của bạn sẽ được liên kết với hồ sơ <strong>${escapeHtml(input.personName)}</strong> và bạn tự quản lý thông tin của mình.`
       : "";
-    const html = `<!doctype html><html><body style="margin:0;background:#f2f5f3;font-family:Arial,sans-serif;color:#18332e"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="100%" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden"><tr><td style="background:#203a34;padding:26px;color:#fff"><div style="font-size:13px;letter-spacing:.12em;color:#d7a95d;font-weight:700">GIA PHẢ SỐ</div><h1 style="font-size:24px;margin:10px 0 0">${escapeHtml(title)}</h1></td></tr><tr><td style="padding:30px"><p>Xin chào,</p><p><strong>${escapeHtml(input.inviterName)}</strong> mời bạn xem gia phả <strong>${escapeHtml(input.treeName)}</strong>.${personLine}</p><p style="margin:28px 0;text-align:center"><a href="${escapeHtml(input.url)}" style="display:inline-block;padding:14px 26px;background:#d7a95d;color:#182b27;border-radius:10px;font-weight:700;text-decoration:none">Tham gia gia phả</a></p><p style="font-size:13px;color:#61736a">Lời mời dành riêng cho ${escapeHtml(input.email)}, có hiệu lực đến ${expires}. Hãy đăng nhập hoặc đăng ký bằng đúng email này. Nếu bạn không quen người mời, hãy bỏ qua email.</p></td></tr></table></td></tr></table></body></html>`;
+    const html = `<!doctype html><html><body style="margin:0;background:#f2f5f3;font-family:Arial,sans-serif;color:#18332e"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="100%" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden"><tr><td style="background:#203a34;padding:26px;color:#fff"><div style="font-size:13px;letter-spacing:.12em;color:#d7a95d;font-weight:700">GIA PHẢ SỐ</div><h1 style="font-size:24px;margin:10px 0 0">${escapeHtml(title)}</h1></td></tr><tr><td style="padding:30px"><p>Xin chào,</p><p><strong>${escapeHtml(input.inviterName)}</strong> mời bạn xem gia phả <strong>${escapeHtml(input.treeName)}</strong>.${personLine}</p><p style="margin:28px 0;text-align:center"><a href="${escapeHtml(input.url)}" style="display:inline-block;padding:14px 26px;background:#d7a95d;color:#182b27;border-radius:10px;font-weight:700;text-decoration:none">Xem lời mời</a></p><p style="font-size:13px;color:#61736a">Lời mời dành riêng cho ${escapeHtml(input.email)}, có hiệu lực đến ${expires}. Hãy đăng nhập hoặc đăng ký bằng đúng email này rồi bấm Chấp nhận trong ứng dụng. Nếu bạn không quen người mời, hãy bỏ qua email.</p></td></tr></table></td></tr></table></body></html>`;
     await this.transporter.sendMail({
       from: process.env.SMTP_FROM ?? "Gia Phả Số <no-reply@example.local>",
       to: input.email,
       subject: title,
-      text: `${input.inviterName} mời bạn xem gia phả ${input.treeName}. Mở link sau để tham gia (hiệu lực đến ${expires}): ${input.url}`,
+      text: `${input.inviterName} mời bạn xem gia phả ${input.treeName}. Đăng nhập bằng email này và mở link sau để chấp nhận (hiệu lực đến ${expires}): ${input.url}`,
       html,
     });
     this.logger.log(`Sent tree invitation email to ${input.email}`);

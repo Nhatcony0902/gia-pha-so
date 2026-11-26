@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
@@ -18,6 +19,7 @@ import {
   CreatePersonDto,
   CreateTreeDto,
   CreateRelationshipDto,
+  DeletionModeQuery,
   UpdatePersonDto,
   UpdateTreeDto,
   UpdateRelationshipDto,
@@ -131,15 +133,43 @@ export class TreesController {
     );
   }
 
+  @Get(":treeId/relationships/:relationshipId/deletion-impact")
+  relationshipDeletionImpact(
+    @Param("treeId") treeId: string,
+    @Param("relationshipId") relationshipId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.trees.relationshipDeletionImpact(
+      treeId,
+      relationshipId,
+      request.user.userId,
+    );
+  }
+
   @Delete(":treeId/relationships/:relationshipId")
   deleteRelationship(
     @Param("treeId") treeId: string,
     @Param("relationshipId") relationshipId: string,
+    @Query() query: DeletionModeQuery,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.trees.deleteRelationship(
       treeId,
       relationshipId,
+      request.user.userId,
+      query.mode,
+    );
+  }
+
+  @Get(":treeId/persons/:personId/deletion-impact")
+  personDeletionImpact(
+    @Param("treeId") treeId: string,
+    @Param("personId") personId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.trees.personDeletionImpact(
+      treeId,
+      personId,
       request.user.userId,
     );
   }
@@ -167,9 +197,15 @@ export class TreesController {
   deletePerson(
     @Param("treeId") treeId: string,
     @Param("personId") personId: string,
+    @Query() query: DeletionModeQuery,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.deletePerson(treeId, personId, request.user.userId);
+    return this.trees.deletePerson(
+      treeId,
+      personId,
+      request.user.userId,
+      query.mode,
+    );
   }
 
   @Post(":treeId/persons/:personId/images")

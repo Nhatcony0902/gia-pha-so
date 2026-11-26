@@ -22,19 +22,20 @@ import type {
   BookSection,
 } from "@family-tree/shared-types";
 import {
-  ChevronDown,
   Download,
   Eye,
   FilePlus2,
   FileText,
   GripVertical,
+  Layers,
   LoaderCircle,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { Select } from "../components/ui/Select";
 import {
   createBookFile,
   deleteBookFile,
@@ -50,7 +51,6 @@ import {
   compactSecondaryButtonClass,
   formInputClass,
   formLabelClass,
-  formSelectClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
 
@@ -139,37 +139,6 @@ function ChoiceGroup<T extends string>({
         })}
       </div>
     </fieldset>
-  );
-}
-
-function SelectField({
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <label className={formLabelClass}>
-      {label}
-      <span className="relative">
-        <select
-          className={`${formSelectClass} appearance-none pr-10`}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {children}
-        </select>
-        <ChevronDown
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-[#52645c]"
-        />
-      </span>
-    </label>
   );
 }
 
@@ -611,17 +580,19 @@ export function BookPage() {
                 ]}
               />
               <div className="grid gap-1.5">
-                <SelectField
-                  label="Số đời tối đa trong một sơ đồ"
-                  value={String(maxGenerations)}
-                  onChange={(value) => setMaxGenerations(Number(value))}
-                >
-                  {generationOptions.map((value) => (
-                    <option key={value} value={value}>
-                      {value} đời
-                    </option>
-                  ))}
-                </SelectField>
+                <div className={formLabelClass}>
+                  Số đời tối đa trong một sơ đồ
+                  <Select
+                    label="Số đời tối đa trong một sơ đồ"
+                    value={String(maxGenerations)}
+                    onChange={(value) => setMaxGenerations(Number(value))}
+                    options={generationOptions.map((value) => ({
+                      value: String(value),
+                      label: `${value} đời`,
+                      icon: Layers,
+                    }))}
+                  />
+                </div>
                 <p className={hintClass}>
                   Mỗi sơ đồ một trang: đời 1–{maxGenerations}, rồi đời{" "}
                   {maxGenerations}–{2 * maxGenerations - 1} của từng nhánh con,

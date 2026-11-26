@@ -20,6 +20,7 @@ import {
   uploadPrivateFile,
 } from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { redactPerson } from "../access/person-privacy.js";
 import { normalizeText } from "../ai/family-graph.js";
 import {
   BookError,
@@ -69,6 +70,7 @@ const personSelect = {
   deathLunarDay: true,
   deathLunarMonth: true,
   deathLunarLeap: true,
+  hiddenFields: true,
 } as const;
 
 const fileSelect = {
@@ -155,16 +157,16 @@ export class BookService {
         code: "TREE_NOT_FOUND",
         message: "Không tìm thấy gia phả",
       });
-    return { tree, isAdmin: tree.memberships[0]?.role === "ADMIN" };
+    return { tree, isAdmin: tree.memberships[0]?.role === "OWNER" };
   }
 
-  /** Chỉ Admin được tạo và xoá bản gia phả, vì file được lưu lại cho cả dòng họ. */
+  /** Chỉ trưởng họ được tạo và xoá bản gia phả, vì file được lưu lại cho cả dòng họ. */
   private async manage(treeId: string, userId: string) {
     const access = await this.access(treeId, userId);
     if (!access.isAdmin)
       throw new ForbiddenException({
         code: "BOOK_WRITE_FORBIDDEN",
-        message: "Chỉ quản trị viên được tạo hoặc xóa bản gia phả",
+        message: "Chỉ trưởng họ được tạo hoặc xóa bản gia phả",
       });
     return access;
   }
@@ -191,7 +193,19 @@ export class BookService {
         },
       }),
     ]);
-    return { treeId, treeName, persons, relationships };
+    // Cuốn gia phả dùng chung cho cả dòng họ: trường đang ẩn không bao giờ được in.
+    return {
+      treeId,
+      treeName,
+      persons: persons.map((person) => {
+        const { hiddenFields: _hidden, ...visible } = redactPerson(
+          person,
+          false,
+        );
+        return visible;
+      }),
+      relationships,
+    };
   }
 
   /** Mô hình toàn họ, null nếu gia phả chưa có ai. */
