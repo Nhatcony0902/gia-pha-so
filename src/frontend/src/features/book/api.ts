@@ -31,7 +31,10 @@ export async function fetchBookFile(treeId: string, fileId: string) {
 }
 
 /** Lưu một bản về máy với tên đã đặt. */
-export async function downloadBookFile(treeId: string, file: BookFile) {
+export async function downloadBookFile(
+  treeId: string,
+  file: Pick<BookFile, "id" | "name">,
+) {
   const blob = await fetchBookFile(treeId, file.id);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

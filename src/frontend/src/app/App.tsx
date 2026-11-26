@@ -18,9 +18,9 @@ import { TreesPage } from "../pages/TreesPage";
 import { FamilyTreePage } from "../pages/FamilyTreePage";
 import { PersonDetailPage } from "../pages/PersonDetailPage";
 import { TimelinePage } from "../pages/TimelinePage";
-import { HomePage } from "../pages/HomePage";
 import { InvitationPage } from "../pages/InvitationPage";
 import { ProfilePage } from "../pages/ProfilePage";
+import { KinshipSettingsPage } from "../pages/KinshipSettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
@@ -51,6 +51,12 @@ function LegacyTreeRedirect() {
   );
 }
 
+/** Danh sách gia phả nay là trang chủ. Giữ query (ví dụ ?create=1). */
+function LegacyTreeListRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/${search}`} replace />;
+}
+
 export function App() {
   return (
     <BrowserRouter>
@@ -62,7 +68,14 @@ export function App() {
             <AuthProvider>
               <Routes>
                 <Route element={<AppLayout />}>
-                  <Route path="/" element={<HomePage />} />
+                  <Route
+                    path="/"
+                    element={
+                      <ProtectedRoute>
+                        <TreesPage />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route path="/auth" element={<AuthPage />} />
                   <Route
                     path="/public/trees/:treeId"
@@ -85,6 +98,14 @@ export function App() {
                     }
                   />
                   <Route
+                    path="/settings/kinship"
+                    element={
+                      <ProtectedRoute>
+                        <KinshipSettingsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
                     path="/trees/:treeId/permissions"
                     element={
                       <ProtectedRoute>
@@ -92,14 +113,8 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
-                  <Route
-                    path="/trees"
-                    element={
-                      <ProtectedRoute>
-                        <TreesPage />
-                      </ProtectedRoute>
-                    }
-                  />
+                  {/* Đường dẫn cũ của danh sách gia phả (link trong email, thông báo). */}
+                  <Route path="/trees" element={<LegacyTreeListRedirect />} />
                   <Route
                     path="/trees/:treeId"
                     element={

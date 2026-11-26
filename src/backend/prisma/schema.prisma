@@ -28,6 +28,27 @@ model User {
   bookFiles       FamilyBookFile[]
   grantsGiven     TreeGrant[]          @relation("GrantGrantedBy")
   auditLogs       AuditLog[]           @relation("AuditActor")
+  /// Bộ xưng hô có sẵn đang dùng (BO_ME, BA_MA), khi không chọn bộ tự tạo.
+  kinshipPreset       String        @default("BO_ME")
+  /// Bộ xưng hô tự tạo đang dùng. Có giá trị thì được ưu tiên hơn kinshipPreset.
+  activeKinshipRuleId String?
+  activeKinshipRule   KinshipRule?  @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
+  kinshipRules        KinshipRule[] @relation("KinshipRuleOwner")
+}
+
+/// Bộ xưng hô người dùng tự tạo. Chỉ lưu các từ khác chuẩn (miền Bắc), khóa theo KinshipKey.
+model KinshipRule {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  /// { "FATHER": "ba", "MOTHER": "má", ... }
+  overrides Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation("KinshipRuleOwner", fields: [userId], references: [id], onDelete: Cascade)
+  activeFor User[]   @relation("ActiveKinshipRule")
+
+  @@index([userId, createdAt])
 }
 
 enum Gender {

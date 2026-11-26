@@ -13,6 +13,7 @@ import { AiModule } from "./modules/ai/ai.module.js";
 import { BookModule } from "./modules/book/book.module.js";
 import { OverviewModule } from "./modules/overview/overview.module.js";
 import { PublicModule } from "./modules/public/public.module.js";
+import { KinshipModule } from "./modules/kinship/kinship.module.js";
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { PublicModule } from "./modules/public/public.module.js";
     BookModule,
     OverviewModule,
     PublicModule,
+    KinshipModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -12,7 +12,9 @@ import {
 } from "./ListFilterControls";
 import { getTreePersons } from "./api";
 
-type Key = keyof PersonListItem;
+/** Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ). */
+type MemberRow = PersonListItem & { kinship: string | null };
+type Key = keyof MemberRow;
 type Column = {
   key: Key;
   label: string;
@@ -20,8 +22,9 @@ type Column = {
   date?: boolean;
   default?: boolean;
 };
-const columns: Column[] = [
+const allColumns: Column[] = [
   { key: "fullName", label: "Họ và tên", default: true },
+  { key: "kinship", label: "Bạn gọi là", default: true },
   { key: "preferredName", label: "Tên thường gọi", default: true },
   {
     key: "gender",
@@ -68,7 +71,7 @@ const isFilterActive = (filter?: Filter) => {
     ((filter.mode ?? "contains") === "contains" && filter.text?.trim()),
   );
 };
-const valueOf = (person: PersonListItem, key: Key) => person[key];
+const valueOf = (person: MemberRow, key: Key) => person[key];
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
   if (column.enumValues)
@@ -99,15 +102,30 @@ export function MemberList({
   treeId,
   onSelectPerson,
   sidebarOpen,
+  kinshipOf,
 }: {
   treeId: string;
   onSelectPerson: (id: string) => void;
   sidebarOpen: boolean;
+  /** Cách "tôi" gọi từng người. Không truyền (chưa gắn hồ sơ) thì ẩn cột "Bạn gọi là". */
+  kinshipOf?: (personId: string) => string | null;
 }) {
   const query = useQuery({
     queryKey: ["tree-persons", treeId],
     queryFn: () => getTreePersons(treeId),
   });
+  const columns = useMemo(
+    () => (kinshipOf ? allColumns : allColumns.filter((column) => column.key !== "kinship")),
+    [kinshipOf],
+  );
+  const memberRows = useMemo<MemberRow[]>(
+    () =>
+      (query.data?.persons ?? []).map((person) => ({
+        ...person,
+        kinship: kinshipOf?.(person.id) ?? null,
+      })),
+    [kinshipOf, query.data],
+  );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
@@ -146,7 +164,7 @@ export function MemberList({
       0,
     );
   const rows = useMemo(() => {
-    let result = [...(query.data?.persons ?? [])];
+    let result = [...memberRows];
     for (const column of columns) {
       const filter = filters[column.key];
       if (!filter) continue;
@@ -180,7 +198,7 @@ export function MemberList({
       );
     }
     return result;
-  }, [filters, query.data]);
+  }, [columns, filters, memberRows]);
 
   if (query.isLoading)
     return (

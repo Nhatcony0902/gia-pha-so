@@ -7,6 +7,11 @@ import type {
   GenerateContentResponseUsageMetadata,
   Part,
 } from "@google/genai";
+import {
+  KINSHIP_CATALOG,
+  KINSHIP_KEYS,
+  kinshipTerm,
+} from "@family-tree/shared-types/kinship";
 import { FamilyGraph, ToolError } from "./family-graph.js";
 import {
   WEB_RETRY,
@@ -114,7 +119,7 @@ export const toolDeclarations: FunctionDeclaration[] = [
   {
     name: "find_relationship",
     description:
-      "Tìm đường quan hệ giữa hai người (qua cha mẹ – con, nếu không có mới qua hôn nhân), kèm tổ tiên chung và nhánh nào lớn hơn để suy ra cách xưng hô.",
+      "Tìm đường quan hệ giữa hai người (qua cha mẹ – con, nếu không có mới qua hôn nhân), kèm tổ tiên chung, nhánh nào lớn hơn và cách hai người gọi nhau (kinship) đã tính sẵn.",
     parametersJsonSchema: {
       type: "object",
       properties: {
@@ -179,6 +184,25 @@ export function toolLabel(name: string, args: Record<string, unknown>) {
   }
 }
 
+/**
+ * Các từ người hỏi đã đổi so với chuẩn (Bố / mẹ), để câu trả lời tự do cũng dùng đúng từ của họ,
+ * ví dụ người dùng chọn "ba" thì không viết "bố". Bộ chuẩn thì không thêm gì.
+ */
+export function kinshipGlossary(graph: FamilyGraph) {
+  const overrides = graph.context.kinship ?? {};
+  // So theo từ thực tế, để cả từ ghép đổi theo (bố → ba thì "bố chồng" → "ba chồng") cũng được liệt kê.
+  const changed = KINSHIP_KEYS.filter(
+    (key) => kinshipTerm(overrides, key) !== KINSHIP_CATALOG[key].base,
+  );
+  if (!changed.length) return "";
+  const lines = changed.map(
+    (key) =>
+      `${KINSHIP_CATALOG[key].description} → "${kinshipTerm(overrides, key)}"`,
+  );
+  return `
+- Người hỏi dùng các từ riêng sau, dùng đúng các từ này khi nói về những quan hệ đó (kể cả khi tự viết câu): ${lines.join("; ")}.`;
+}
+
 /** Chỉ thêm vào system prompt khi câu hỏi có ảnh, để câu hỏi chữ giữ nguyên hành vi đã đánh giá. */
 export const IMAGE_RULES = `
 Câu hỏi này có kèm một ảnh (ví dụ bia mộ, trang gia phả chép tay, giấy tờ, ảnh cũ có ghi chú):
@@ -208,13 +232,11 @@ Quy tắc bắt buộc:
 6. Trả lời ngắn gọn bằng tiếng Việt, xưng "mình", gọi người dùng là "bạn".
 7. Các lượt trước trong cuộc trò chuyện chỉ để hiểu ngữ cảnh (ví dụ "còn bà nội thì sao?"). Vẫn phải gọi tool để lấy dữ liệu cho câu hỏi hiện tại.
 
-Cách gọi họ hàng (miền Bắc), dùng khi trả lời câu hỏi quan hệ:
-- Cha/mẹ của cha là ông/bà nội; cha/mẹ của mẹ là ông/bà ngoại; đời trên nữa là cụ.
-- Anh/chị của cha hoặc của mẹ là bác. Em trai của cha là chú, em gái của cha là cô. Em trai của mẹ là cậu, em gái của mẹ là dì.
-- Anh chị em cùng cha khác mẹ vẫn xếp thứ bậc theo tuổi như anh chị em ruột.
-- Con của bác là anh/chị họ (kể cả khi ít tuổi hơn mình); con của chú, cô, cậu, dì là em họ. Thứ bậc theo vai của cha mẹ, không theo tuổi người con.
-- Con của con trai là cháu nội, con của con gái là cháu ngoại.
-- Con nuôi là con trong nhà, nhưng khi được hỏi "con ruột không" thì trả lời đúng là con nuôi.${
+Cách xưng hô:
+- Từ xưng hô đã được tính sẵn theo bộ xưng hô người hỏi chọn: "askerCallsThem" trong thông tin mỗi người là cách người hỏi gọi người đó, "kinship" trong kết quả find_relationship là cách hai người gọi nhau. Luôn dùng đúng các từ này, không tự suy ra hay đổi sang từ khác.
+- Từ có dấu "/" (ví dụ "bác/chú") nghĩa là gia phả thiếu dữ liệu để chọn một (thường là thiếu ngày sinh hoặc thứ tự con). Nói rõ điều đó thay vì chọn bừa.
+- Để tìm người theo vai trò: ông bà nội là bố mẹ của bố, ông bà ngoại là bố mẹ của mẹ; bác, chú, cô là anh chị em của bố; bác, cậu, dì là anh chị em của mẹ.
+- Con nuôi là con trong nhà, nhưng khi được hỏi "con ruột không" thì trả lời đúng là con nuôi.${kinshipGlossary(graph)}${
     options.withImage
       ? `
 ${IMAGE_RULES}`

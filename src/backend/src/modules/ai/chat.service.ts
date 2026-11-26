@@ -5,10 +5,12 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { ChatContextResponse } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
+import { KinshipService } from "../kinship/kinship.service.js";
 import {
   runFamilyAgent,
   type AgentEvent,
@@ -102,7 +104,13 @@ export class ChatService {
     { day: string; count: number; images: number }
   >();
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    /** Bộ xưng hô của người hỏi. Không có (test) thì dùng chuẩn Bố / mẹ. */
+    @Optional()
+    @Inject(KinshipService)
+    private readonly kinship?: KinshipService,
+  ) {}
 
   protected isConfigured() {
     return Boolean(process.env.GEMINI_API_KEY);
@@ -209,7 +217,12 @@ export class ChatService {
         code: "TREE_NOT_FOUND",
         message: "Không tìm thấy gia phả",
       });
-    return { treeId, userId, mePersonId: membership.personId };
+    return {
+      treeId,
+      userId,
+      mePersonId: membership.personId,
+      kinship: (await this.kinship?.overridesFor(userId)) ?? {},
+    };
   }
 
   async context(treeId: string, userId: string): Promise<ChatContextResponse> {

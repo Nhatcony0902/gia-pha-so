@@ -1,4 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
+import {
+  isKinshipKey,
+  isKinshipPresetId,
+  kinshipPreset,
+  validateKinshipOverrides,
+  type KinshipOverrides,
+} from "@family-tree/shared-types/kinship";
 import { redactPerson } from "../access/person-privacy.js";
 
 /**
@@ -46,6 +53,8 @@ export type AskContext = {
   userId: string;
   /** Person gắn với tài khoản trong dòng họ này ("tôi"), null nếu chưa gắn. */
   mePersonId: string | null;
+  /** Bộ xưng hô người hỏi đang dùng (chỉ các từ khác chuẩn). Không có thì dùng chuẩn Bố / mẹ. */
+  kinship?: KinshipOverrides;
 };
 
 const personSelect = {
@@ -137,5 +146,30 @@ export async function resolveAskContext(
     treeId: membership.treeId,
     userId: user.id,
     mePersonId: membership.personId,
+    kinship: await kinshipOverridesOf(prisma, user),
   };
+}
+
+/** Bộ xưng hô của tài khoản cho CLI (ai:chat, ai:eval). Web dùng KinshipService. */
+async function kinshipOverridesOf(
+  prisma: PrismaClient,
+  user: { kinshipPreset: string; activeKinshipRuleId: string | null },
+): Promise<KinshipOverrides> {
+  if (user.activeKinshipRuleId) {
+    const rule = await prisma.kinshipRule.findUnique({
+      where: { id: user.activeKinshipRuleId },
+      select: { overrides: true },
+    });
+    const result = validateKinshipOverrides(
+      Object.fromEntries(
+        Object.entries((rule?.overrides as Record<string, unknown> | null) ?? {}).filter(
+          ([key]) => isKinshipKey(key),
+        ),
+      ),
+    );
+    if (result.ok) return result.value;
+  }
+  return isKinshipPresetId(user.kinshipPreset)
+    ? { ...kinshipPreset(user.kinshipPreset).overrides }
+    : {};
 }

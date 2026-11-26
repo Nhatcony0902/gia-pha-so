@@ -443,13 +443,13 @@ export function EventDetailPage() {
 
   if (pageLoading)
     return (
-      <main className="min-h-[calc(100vh-4rem)] bg-surface-page p-6 text-ink-muted">
+      <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page p-6 text-ink-muted">
         Đang tải sự kiện…
       </main>
     );
   if (pageError)
     return (
-      <main className="min-h-[calc(100vh-4rem)] bg-surface-page p-6 text-ink">
+      <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page p-6 text-ink">
         <section className={`${surfaceCardClass} mx-auto max-w-3xl p-6`}>
           <h1 className="font-display text-xl">
             {isCreating
@@ -535,12 +535,10 @@ export function EventDetailPage() {
   };
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
         <PageBreadcrumbBar
           items={[
-            { label: "Trang chủ", to: "/" },
-            { label: "Danh sách gia phả", to: "/trees" },
             { label: treeName, to: `/trees/${treeId}/overview` },
             { label: "Dòng thời gian", to: `/trees/${treeId}/timeline` },
             { label: isCreating ? "Thêm sự kiện" : detail?.title ?? "Sự kiện" },

@@ -44,12 +44,12 @@ export function ProfilePage() {
   });
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <PageBreadcrumbBar
-        items={[{ label: "Trang chủ", to: "/" }, { label: "Trang cá nhân" }]}
+        items={[{ label: "Thông tin cá nhân" }]}
         headerClassName={pageHeaderClass}
       />
-      <PageHeading title="Trang cá nhân" className="mb-5" />
+      <PageHeading title="Thông tin cá nhân" className="mb-5" />
       {profile.isLoading && <p>Đang tải…</p>}
       {profile.isError && (
         <p className="text-[#8d3d32]">{errorText(profile.error)}</p>

@@ -8,7 +8,6 @@ import type {
   CloudinarySignature,
   FamilyTreeInput,
   FamilyTreeSummary,
-  FamilyTreeUpdateInput,
   PersonCreateInput,
   PersonLinkCandidatesResponse,
   PrimitiveRelationship,
@@ -20,8 +19,6 @@ import { apiDelete, apiGet, apiPatch, apiPost } from "../../lib/api/client";
 export const getTrees = () => apiGet<FamilyTreeListResponse>("/trees");
 export const createTree = (body: FamilyTreeInput) =>
   apiPost<FamilyTreeSummary>("/trees", body);
-export const updateTree = (treeId: string, body: FamilyTreeUpdateInput) =>
-  apiPatch<FamilyTreeSummary>(`/trees/${treeId}`, body);
 export const deleteTree = (treeId: string) =>
   apiDelete<{ success: true }>(`/trees/${treeId}`);
 export const getTreeGraph = (treeId: string) =>

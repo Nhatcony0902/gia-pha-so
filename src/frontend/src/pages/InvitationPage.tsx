@@ -168,11 +168,10 @@ export function InvitationPage() {
   }
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <PageBreadcrumbBar
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Trang cá nhân", to: "/profile" },
+          { label: "Thông tin cá nhân", to: "/profile" },
           { label: "Lời mời" },
         ]}
         headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"

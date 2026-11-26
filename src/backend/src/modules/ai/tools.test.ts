@@ -271,3 +271,59 @@ describe("đáp án câu ghép trong bộ đánh giá", () => {
     assert.equal(grandchildren[0].name, "Lê Đình Hùng");
   });
 });
+
+describe("xưng hô tất định theo bộ của người hỏi", () => {
+  const sampleRule = { FATHER: "ba", MOTHER: "má", MOTHER_YOUNGER_BROTHER: "chú" };
+  const graphWith = (kinship = {}) =>
+    new FamilyGraph(leDinhSnapshot(), { ...askAs("minh"), kinship }, NOW);
+
+  it("find_relationship trả cách hai người gọi nhau", () => {
+    const result = findRelationship(graphAs(), {
+      fromPersonId: "me",
+      toPersonId: pid("phuc"),
+    });
+    assert.deepEqual(result.kinship, {
+      firstPersonCallsSecond: "bác",
+      secondPersonCallsFirst: "cháu",
+    });
+    const hung = findRelationship(graphAs(), {
+      fromPersonId: "me",
+      toPersonId: pid("hung"),
+    });
+    assert.equal(hung.kinship?.firstPersonCallsSecond, "anh họ");
+    assert.equal(hung.kinship?.secondPersonCallsFirst, "em họ");
+  });
+
+  it("rule mẫu: bố là ba, đường đi cũng dùng từ của rule", () => {
+    const graph = graphWith(sampleRule);
+    const result = findRelationship(graph, {
+      fromPersonId: "me",
+      toPersonId: pid("tho"),
+    });
+    assert.equal(result.kinship?.firstPersonCallsSecond, "ba");
+    assert.equal(result.path?.[0], "Lê Đình Thọ là ba của Lê Đình Minh");
+  });
+
+  it("thông tin mỗi người kèm askerCallsThem", () => {
+    const [phuc] = findPerson(graphWith(sampleRule), { name: "Lê Đình Phúc" }).matches;
+    assert.equal(phuc!.askerCallsThem, "bác");
+    const parents = getRelatives(graphWith(sampleRule), {
+      personId: "me",
+      relation: "parents",
+    }).relatives as unknown as Array<{ name: string; askerCallsThem?: string }>;
+    assert.deepEqual(
+      parents.map((p) => [p.name, p.askerCallsThem]).sort(),
+      [
+        ["Bùi Thị Hoa", "má"],
+        ["Lê Đình Thọ", "ba"],
+      ],
+    );
+    const [me] = findPerson(graphWith(), { name: "Lê Đình Minh" }).matches;
+    assert.equal(me!.askerCallsThem, undefined);
+  });
+
+  it("tài khoản chưa gắn hồ sơ thì không có askerCallsThem", () => {
+    const [phuc] = findPerson(graphAs(null), { name: "Lê Đình Phúc" }).matches;
+    assert.equal(phuc!.askerCallsThem, undefined);
+  });
+});

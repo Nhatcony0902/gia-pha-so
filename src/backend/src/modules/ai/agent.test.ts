@@ -189,6 +189,19 @@ describe("askFamilyAgent", () => {
     );
   });
 
+  it("system prompt liệt kê các từ người hỏi đã đổi, bộ chuẩn thì không", () => {
+    const withRule = systemInstruction(
+      new FamilyGraph(leDinhSnapshot(), {
+        ...askAs("minh"),
+        kinship: { FATHER: "ba", MOTHER_YOUNGER_BROTHER: "chú" },
+      }),
+    );
+    assert.match(withRule, /Bố → "ba"/);
+    assert.match(withRule, /Em trai của mẹ → "chú"/);
+    assert.match(withRule, /Bố của chồng → "ba chồng"/);
+    assert.doesNotMatch(systemInstruction(graph()), /dùng các từ riêng/);
+  });
+
   it("stream trạng thái tool và từng đoạn chữ, bỏ phần chữ viết trước khi gọi tool", async () => {
     const khang = graph().link(pid("khang"));
     const model = scriptedModel([

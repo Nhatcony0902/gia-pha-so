@@ -56,7 +56,7 @@ export function PublicTreePage() {
     return <main className="p-8 text-center">Đang mở gia phả…</main>;
   if (tree.isError || !tree.data)
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page p-8 text-center">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-8 text-center">
         <div>
           <h1 className="font-display text-2xl">Gia phả không công khai</h1>
           <p>Gia phả không tồn tại hoặc chỉ dành cho thành viên.</p>
@@ -66,7 +66,7 @@ export function PublicTreePage() {
     );
   const data = tree.data;
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <section className={`${surfaceCardClass} mb-5 overflow-hidden`}>
         {data.tree.coverUrl && (
           <img src={data.tree.coverUrl} alt="" className="h-40 w-full object-cover" />

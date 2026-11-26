@@ -1,3 +1,7 @@
+import {
+  directRoleTerm,
+  type KinshipGender,
+} from "@family-tree/shared-types/kinship";
 import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
 
 /**
@@ -239,11 +243,17 @@ function shortestPath(
   return steps;
 }
 
-const stepLabel = (via: Step["via"], gender: string) => {
-  if (via === "parent") return gender === "FEMALE" ? "mẹ" : "cha";
-  if (via === "child") return gender === "FEMALE" ? "con gái" : "con trai";
-  return gender === "FEMALE" ? "vợ" : "chồng";
-};
+/** "mẹ", "con trai", "chồng"… theo bộ xưng hô của người hỏi. */
+const stepLabel = (
+  graph: FamilyGraph,
+  via: Step["via"],
+  gender: KinshipGender,
+) =>
+  directRoleTerm(
+    graph.context.kinship ?? {},
+    via === "parent" ? "PARENT" : via === "child" ? "CHILD" : "SPOUSE",
+    gender,
+  );
 
 export function findRelationship(
   graph: FamilyGraph,
@@ -266,7 +276,7 @@ export function findRelationship(
   let previousName = from.fullName;
   const path = steps.map((step) => {
     const person = graph.person(step.id);
-    const line = `${person.fullName} là ${stepLabel(step.via, person.gender)} của ${previousName}`;
+    const line = `${person.fullName} là ${stepLabel(graph, step.via, person.gender)} của ${previousName}`;
     previousName = person.fullName;
     return line;
   });
@@ -310,13 +320,25 @@ export function findRelationship(
       halfSiblings: sharedParents.length === 1,
     };
   }
+  const firstCallsSecond = graph.kinshipCall(from.id, to.id);
+  const secondCallsFirst = graph.kinshipCall(to.id, from.id);
   return {
     from: graph.summary(from),
     to: graph.summary(to),
     related: true,
     path,
     analysis,
-    note: "Chưa có quy tắc xưng hô tất định (LMS-007). Suy ra cách gọi từ path và analysis theo quy tắc trong hướng dẫn.",
+    kinship:
+      firstCallsSecond || secondCallsFirst
+        ? {
+            firstPersonCallsSecond: firstCallsSecond,
+            secondPersonCallsFirst: secondCallsFirst,
+          }
+        : null,
+    note:
+      firstCallsSecond || secondCallsFirst
+        ? 'kinship là cách xưng hô đã tính sẵn theo bộ xưng hô của người hỏi. Dùng đúng các từ này, không tự suy ra từ khác. Từ có dấu "/" nghĩa là chưa đủ dữ liệu (ví dụ thiếu ngày sinh) để chọn một.'
+        : "Không xác định được cách xưng hô cho quan hệ này. Chỉ mô tả quan hệ theo path, không tự đặt từ xưng hô.",
   };
 }
 

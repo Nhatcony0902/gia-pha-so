@@ -35,7 +35,17 @@ const fullDateTime = (value: string) => {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-export function NotificationBell() {
+/**
+ * placement "below": bảng mở xuống dưới (thanh trên). "side": mở sang phải, đáy ngang nút (chân sidebar).
+ * variant "icon": nút tròn chỉ có chuông. "item": một mục menu (chuông + "Thông báo") cho sidebar mở rộng.
+ */
+export function NotificationBell({
+  placement = "below",
+  variant = "icon",
+}: {
+  placement?: "below" | "side";
+  variant?: "icon" | "item";
+}) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -86,28 +96,50 @@ export function NotificationBell() {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }, [query.data, search]);
   if (!user) return null;
+  const unread = query.data?.unreadCount ?? 0;
+  const toggle = () => {
+    const nextOpen = !open;
+    setOpen(nextOpen);
+    if (nextOpen) void query.refetch();
+  };
+  const ariaLabel = `Thông báo${unread ? `, ${unread} chưa đọc` : ""}`;
   return (
-    <div ref={panelRef} className="relative shrink-0">
-      <button
-        type="button"
-        className="relative grid size-9 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/5 text-white hover:bg-white/12"
-        aria-label={`Thông báo${query.data?.unreadCount ? `, ${query.data.unreadCount} chưa đọc` : ""}`}
-        aria-expanded={open}
-        onClick={() => {
-          const nextOpen = !open;
-          setOpen(nextOpen);
-          if (nextOpen) void query.refetch();
-        }}
-      >
-        <Bell size={17} />
-        {Boolean(query.data?.unreadCount) && (
-          <span className="absolute -top-1 -right-1 grid min-w-4.5 place-items-center rounded-full border-2 border-[#203a34] bg-[#e3a44a] px-1 text-[0.58rem] font-extrabold text-[#1b302b]">
-            {Math.min(query.data!.unreadCount, 99)}
-          </span>
-        )}
-      </button>
+    <div ref={panelRef} className={`relative ${variant === "item" ? "w-full" : "shrink-0"}`}>
+      {variant === "item" ? (
+        <button
+          type="button"
+          className={`flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg border-0 px-3 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-focus ${open ? "bg-[#e8f0ec] text-ink" : "bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink"}`}
+          aria-label={ariaLabel}
+          aria-expanded={open}
+          onClick={toggle}
+        >
+          <Bell size={17} className="shrink-0" />
+          <span className="flex-1">Thông báo</span>
+          {unread > 0 && (
+            <span className="grid min-w-5 place-items-center rounded-full bg-accent-deep px-1.5 py-px text-[0.68rem] font-bold text-white">
+              {Math.min(unread, 99)}
+            </span>
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="relative grid size-9 cursor-pointer place-items-center rounded-full border border-border-control bg-white text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
+          aria-label={ariaLabel}
+          title="Thông báo"
+          aria-expanded={open}
+          onClick={toggle}
+        >
+          <Bell size={17} />
+          {unread > 0 && (
+            <span className="absolute -top-1 -right-1 grid min-w-4.5 place-items-center rounded-full border-2 border-white bg-accent-deep px-1 text-[0.58rem] font-extrabold text-white">
+              {Math.min(unread, 99)}
+            </span>
+          )}
+        </button>
+      )}
       {open && (
-        <section className="absolute top-[calc(100%+0.65rem)] right-0 z-60 w-[min(30rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[#c9d7d0] bg-[#f9fbfa] text-ink shadow-[0_12px_30px_rgba(24,55,47,0.16)]">
+        <section className={`absolute z-60 overflow-hidden ${placement === "side" ? "bottom-0 left-[calc(100%+0.75rem)] w-[min(30rem,calc(100vw-var(--app-sidebar-w)-1.5rem))]" : "top-[calc(100%+0.65rem)] right-0 w-[min(30rem,calc(100vw-1.5rem))]"} rounded-xl border border-[#c9d7d0] bg-[#f9fbfa] text-ink shadow-[0_12px_30px_rgba(24,55,47,0.16)]`}>
           <header className="flex items-center justify-between border-b border-border-default px-4 py-3">
             <h2 className="m-0 font-display text-xl font-semibold">
               Thông báo ({query.data?.notifications.length ?? 0})

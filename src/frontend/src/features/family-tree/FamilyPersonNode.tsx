@@ -1,8 +1,12 @@
 import type { PersonNode } from "@family-tree/shared-types";
+import { capitalize } from "@family-tree/shared-types/kinship";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
 export type FamilyPersonNodeData = PersonNode & {
   selectedPerson: boolean;
+  /** Cách "tôi" gọi người này theo bộ xưng hô đang dùng. Null nếu chưa gắn hồ sơ hoặc không xác định. */
+  kinshipCall?: string | null;
+  isMe?: boolean;
 } & Record<string, unknown>;
 export type FamilyFlowNode = Node<FamilyPersonNodeData, "person">;
 
@@ -39,11 +43,20 @@ export function FamilyPersonNode({ data: person }: NodeProps<FamilyFlowNode>) {
   const lifespan = [year(person.birthDate), year(person.deathDate)]
     .filter(Boolean)
     .join(" – ");
+  const call = person.isMe ? "Bạn" : person.kinshipCall ? capitalize(person.kinshipCall) : null;
   return (
     <article
-      className={`family-node flex min-h-20 w-[200px] items-center gap-[0.6rem] rounded-[0.7rem] border-2 border-[#869e93] p-2.5 text-ink transition-[transform,background-color,border-color] duration-180 ${genderBorderClass[person.gender]} ${nodeBackgroundClass(person.isDeceased, person.selectedPerson)}`}
-      aria-label={`#${person.code} ${person.fullName}, ${genderLabel}${person.isDeceased ? ", đã mất" : ""}`}
+      className={`family-node relative flex min-h-20 w-[200px] items-center gap-[0.6rem] rounded-[0.7rem] border-2 p-2.5 text-ink transition-[transform,background-color,border-color] duration-180 ${person.isMe ? "border-[#c8913f]" : "border-[#869e93]"} ${genderBorderClass[person.gender]} ${nodeBackgroundClass(person.isDeceased, person.selectedPerson)}`}
+      aria-label={`#${person.code} ${person.fullName}, ${genderLabel}${person.isDeceased ? ", đã mất" : ""}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}`}
     >
+      {call && (
+        <span
+          className={`absolute -top-2.5 right-2 max-w-[9rem] truncate rounded-full border px-2 py-px text-[0.62rem] font-bold ${person.isMe ? "border-[#c8913f] bg-[#c8913f] text-white" : "border-[#e3c48f] bg-[#fff4e0] text-[#7a571e]"}`}
+          title={person.isMe ? "Đây là bạn" : `Bạn gọi là ${call}`}
+        >
+          {call}
+        </span>
+      )}
       <Handle id="child-target" type="target" position={Position.Top} />
       <Handle
         id="pair-target-left"

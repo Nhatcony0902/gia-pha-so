@@ -48,13 +48,14 @@ import {
   PersonSidebar,
   RelationshipSidebar,
 } from "../features/family-tree/PersonSidebar";
-import { secondaryButtonClass } from "../lib/ui-classes";
 import { MemberList } from "../features/family-tree/MemberList";
 import {
   PersonAddChoiceDialog,
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
 import { RelationshipList } from "../features/family-tree/RelationshipList";
+import { useKinshipTerms, useMyKinship } from "../features/kinship/useKinship";
+import { capitalize } from "@family-tree/shared-types/kinship";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -63,7 +64,7 @@ import {
 const nodeTypes = { person: FamilyPersonNode, junction: FamilyJunctionNode };
 const edgeTypes = { "relationship-route": FamilyRelationshipEdge };
 const routeStateClass =
-  "grid min-h-[calc(100vh-4.5rem)] place-content-center justify-items-center gap-[0.8rem] bg-[#17302b] p-4 text-center text-content-primary [&>h1]:m-0 [&>p]:m-0 [&>a]:text-accent";
+  "grid min-h-[calc(100vh-var(--app-header-h))] place-content-center justify-items-center gap-[0.8rem] bg-surface-page p-4 text-center text-ink-muted [&>h1]:m-0 [&>h1]:font-display [&>h1]:text-xl [&>h1]:text-ink [&>p]:m-0 [&>a]:font-bold [&>a]:text-accent-deep";
 const legendLineClass = "h-0 w-8 border-t-2 border-focus";
 
 export function FamilyTreePage({
@@ -98,6 +99,8 @@ export function FamilyTreePage({
     queryFn: () => getPersonDetail(treeId, selectedId!),
     enabled: Boolean(treeId && selectedId),
   });
+  const terms = useKinshipTerms();
+  const myKinship = useMyKinship(graph.data);
   const saveRelationship = useMutation({
     mutationFn: (input: RelationshipInput) =>
       relationshipEditor === "new" || !relationshipEditor
@@ -135,6 +138,32 @@ export function FamilyTreePage({
       active = false;
     };
   }, [graph.data, setEdges, setNodes]);
+
+  // Nhãn "tôi gọi là…" trên từng ô. Chạy lại khi dựng lại sơ đồ hoặc đổi bộ xưng hô.
+  const { callOf, meId } = myKinship;
+  const memberKinshipOf = useMemo(
+    () =>
+      myKinship.linked
+        ? (personId: string) => {
+            if (personId === meId) return "Bạn";
+            const call = callOf(personId);
+            return call ? capitalize(call) : null;
+          }
+        : undefined,
+    [callOf, meId, myKinship.linked],
+  );
+  useEffect(() => {
+    if (!layoutReady) return;
+    setNodes((current) =>
+      current.map((node): FamilyTreeFlowNode => {
+        if (node.type !== "person") return node;
+        return {
+          ...(node as FamilyFlowNode),
+          data: { ...node.data, kinshipCall: callOf(node.id), isMe: node.id === meId },
+        };
+      }),
+    );
+  }, [callOf, layoutReady, meId, setNodes]);
 
   useEffect(() => {
     setNodes((current) =>
@@ -301,12 +330,13 @@ export function FamilyTreePage({
         <h1>Không thể mở gia phả</h1>
         <p>Gia phả không tồn tại hoặc bạn không có quyền xem.</p>
         <button
-          className={secondaryButtonClass}
+          type="button"
+          className={compactSecondaryButtonClass}
           onClick={() => graph.refetch()}
         >
           Thử lại
         </button>
-        <Link to="/trees">Về danh sách</Link>
+        <Link to="/">Về danh sách</Link>
       </main>
     );
 
@@ -324,13 +354,11 @@ export function FamilyTreePage({
         sets.structure.has(selectedRelationship.second.id)
     : false;
   return (
-    <main className="relative grid h-[calc(100vh-4.5rem)] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
+    <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
       <PageBreadcrumbBar
         headerClassName="z-3 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5"
         contentClassName="w-full justify-between gap-4"
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Danh sách gia phả", to: "/trees" },
           { label: graph.data.tree.name, to: `/trees/${treeId}/overview` },
           {
             label:
@@ -423,7 +451,7 @@ export function FamilyTreePage({
                 </summary>
                 <div className="grid gap-[0.55rem] px-[0.8rem] pb-[0.8rem]">
                   <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i className={legendLineClass} /> Bố/mẹ – con
+                    <i className={legendLineClass} /> {terms.typeLabel("PARENT_CHILD")}
                   </span>
                   <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
                     <i className={`${legendLineClass} border-[#a96f25]`} /> Kết
@@ -459,6 +487,7 @@ export function FamilyTreePage({
             treeId={treeId}
             onSelectPerson={selectPerson}
             sidebarOpen={selectedOpen}
+            kinshipOf={memberKinshipOf}
           />
         ) : (
           <RelationshipList
@@ -482,6 +511,11 @@ export function FamilyTreePage({
             loading={detail.isLoading}
             onClose={closeSidebar}
             onSelectPerson={selectPerson}
+            kinship={{
+              linked: myKinship.linked,
+              isMe: selectedId === meId,
+              call: callOf(selectedId),
+            }}
             {...(sets.deletable.has(selectedId)
               ? {
                   onDelete: () => void confirmDeletePerson(selectedId),

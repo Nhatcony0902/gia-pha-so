@@ -16,6 +16,8 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
+import { capitalize } from "@family-tree/shared-types/kinship";
+import { useKinshipTerms, type KinshipTerms } from "../kinship/useKinship";
 
 type Row = {
   relationship: PrimitiveRelationship;
@@ -40,42 +42,42 @@ type Column = {
 };
 type Filter = ColumnFilter;
 
-const columns: Column[] = [
-  {
-    key: "type",
-    label: "Loại quan hệ",
-    default: true,
-    enumValues: [
-      ["Bố/mẹ – con", "Bố/mẹ – con"],
-      ["Vợ chồng", "Vợ chồng"],
-    ],
-  },
-  { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
-  { key: "secondPerson", label: "Thành viên thứ hai", default: true },
-  {
-    key: "status",
-    label: "Trạng thái",
-    default: true,
-    enumValues: [
-      ["Bố/mẹ ruột", "Bố/mẹ ruột"],
-      ["Bố/mẹ nuôi", "Bố/mẹ nuôi"],
-      ["Kết hôn", "Kết hôn"],
-      ["Ly hôn", "Ly hôn"],
-      ["Ly thân", "Ly thân"],
-      ["Góa", "Góa"],
-    ],
-  },
-  { key: "birthOrder", label: "Thứ tự sinh" },
-  { key: "marriageOrder", label: "Lần kết hôn" },
-  { key: "startedAt", label: "Ngày bắt đầu", date: true, default: true },
-  { key: "endedAt", label: "Ngày kết thúc", date: true, default: true },
-];
+/** Cột của bảng. Tên loại quan hệ và trạng thái đi theo bộ xưng hô của người xem. */
+function relationshipColumns(terms: KinshipTerms): Column[] {
+  const parent = capitalize(terms.parentWord);
+  const types = [terms.typeLabel("PARENT_CHILD"), terms.typeLabel("SPOUSE")];
+  return [
+    {
+      key: "type",
+      label: "Loại quan hệ",
+      default: true,
+      enumValues: types.map((value) => [value, value]),
+    },
+    { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
+    { key: "secondPerson", label: "Thành viên thứ hai", default: true },
+    {
+      key: "status",
+      label: "Trạng thái",
+      default: true,
+      enumValues: [
+        `${parent} ruột`,
+        `${parent} nuôi`,
+        "Kết hôn",
+        "Ly hôn",
+        "Ly thân",
+        "Góa",
+      ].map((value) => [value, value]),
+    },
+    { key: "birthOrder", label: "Thứ tự sinh" },
+    { key: "marriageOrder", label: "Lần kết hôn" },
+    { key: "startedAt", label: "Ngày bắt đầu", date: true, default: true },
+    { key: "endedAt", label: "Ngày kết thúc", date: true, default: true },
+  ];
+}
 
-const statusLabel = (relationship: PrimitiveRelationship) => {
+const statusLabel = (relationship: PrimitiveRelationship, terms: KinshipTerms) => {
   if (relationship.type === "PARENT_CHILD")
-    return relationship.parentKind === "ADOPTIVE"
-      ? "Bố/mẹ nuôi"
-      : "Bố/mẹ ruột";
+    return `${capitalize(terms.parentWord)} ${relationship.parentKind === "ADOPTIVE" ? "nuôi" : "ruột"}`;
   switch (relationship.marriageStatus) {
     case "DIVORCED":
       return "Ly hôn";
@@ -179,6 +181,8 @@ export function RelationshipList({
   /** Quan hệ nào người xem sửa được. Không truyền: sửa được tất cả. */
   canEdit?: (relationship: PrimitiveRelationship) => boolean;
 }) {
+  const terms = useKinshipTerms();
+  const columns = useMemo(() => relationshipColumns(terms), [terms]);
   const people = useMemo(
     () => new Map(persons.map((person) => [person.id, person])),
     [persons],
@@ -187,13 +191,12 @@ export function RelationshipList({
     () =>
       relationships.map((relationship) => ({
         relationship,
-        type:
-          relationship.type === "PARENT_CHILD" ? "Bố/mẹ – con" : "Vợ chồng",
+        type: terms.typeLabel(relationship.type),
         firstPerson:
           people.get(relationship.fromPersonId)?.fullName ?? "Không tìm thấy",
         secondPerson:
           people.get(relationship.toPersonId)?.fullName ?? "Không tìm thấy",
-        status: statusLabel(relationship),
+        status: statusLabel(relationship, terms),
         birthOrder: relationship.birthOrder,
         marriageOrder: relationship.marriageOrder,
         startedAt: relationship.startedAt,
@@ -201,7 +204,7 @@ export function RelationshipList({
         first: people.get(relationship.fromPersonId),
         second: people.get(relationship.toPersonId),
       })),
-    [people, relationships],
+    [people, relationships, terms],
   );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
@@ -264,7 +267,7 @@ export function RelationshipList({
       );
     }
     return result;
-  }, [filters, sourceRows]);
+  }, [columns, filters, sourceRows]);
   const tableWidth =
     64 +
     activeColumns.reduce(
@@ -488,7 +491,7 @@ export function RelationshipList({
                           person={row.first}
                           role={
                             row.relationship.type === "PARENT_CHILD"
-                              ? "Bố/mẹ"
+                              ? terms.Role("PARENT", row.first?.gender ?? "UNKNOWN")
                               : undefined
                           }
                           onSelect={onSelectPerson}
@@ -498,7 +501,7 @@ export function RelationshipList({
                           person={row.second}
                           role={
                             row.relationship.type === "PARENT_CHILD"
-                              ? "Con"
+                              ? terms.Role("CHILD", row.second?.gender ?? "UNKNOWN")
                               : undefined
                           }
                           onSelect={onSelectPerson}

@@ -386,14 +386,6 @@ export class BookModel {
     return [...result.values()];
   }
 
-  partnerWord(person: BookPerson) {
-    return person.gender === "MALE"
-      ? "Chồng"
-      : person.gender === "FEMALE"
-        ? "Vợ"
-        : "Vợ/chồng";
-  }
-
   partnerCount() {
     return this.bookPersons().length - this.members.length;
   }

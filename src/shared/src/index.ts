@@ -1,3 +1,5 @@
+import type { KinshipOverrides, KinshipPresetId } from "./kinship/catalog.js";
+
 export interface HealthResponse {
   status: "ok" | "degraded";
   service: "family-tree-api";
@@ -209,7 +211,10 @@ export interface PartnerFamily {
 export interface PersonTreeRelative {
   relationshipId: string;
   role: "PARENT" | "CHILD" | "SPOUSE";
+  /** Nhãn theo từ chuẩn. Giao diện tự ghép lại từ role, parentKind, marriageStatus theo bộ xưng hô của người xem. */
   label: string;
+  parentKind: ParentKind | null;
+  marriageStatus: MarriageStatus | null;
   person: RelatedPerson;
 }
 
@@ -906,3 +911,32 @@ export interface ChatContextResponse {
     remainingImagesToday: number;
   };
 }
+
+/** Bộ xưng hô tự tạo của tài khoản. `overrides` chỉ chứa các từ khác chuẩn (miền Bắc). */
+export interface KinshipRuleView {
+  id: string;
+  name: string;
+  overrides: KinshipOverrides;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type KinshipChoice =
+  | { type: "preset"; id: KinshipPresetId }
+  | { type: "rule"; id: string };
+
+export interface KinshipSettingsResponse {
+  rules: KinshipRuleView[];
+  active: KinshipChoice;
+  /** Bảng từ của bộ đang dùng (preset hoặc rule), đã sẵn để tra. */
+  overrides: KinshipOverrides;
+  /** Số bộ tự tạo tối đa. */
+  maxRules: number;
+}
+
+export interface KinshipRuleInput {
+  name: string;
+  overrides: KinshipOverrides;
+}
+
+export type KinshipRuleUpdateInput = Partial<KinshipRuleInput>;

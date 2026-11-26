@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from "@nestjs/common";
 import type {
@@ -22,6 +23,7 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import { redactPerson } from "../access/person-privacy.js";
 import { normalizeText } from "../ai/family-graph.js";
+import { KinshipService } from "../kinship/kinship.service.js";
 import {
   BookError,
   BookModel,
@@ -135,7 +137,13 @@ const contentFlags = (tree: BookTreeInfo) => ({
 
 @Injectable()
 export class BookService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    /** Bộ xưng hô của người tạo sách. Không có (test) thì dùng chuẩn Bố / mẹ. */
+    @Optional()
+    @Inject(KinshipService)
+    private readonly kinship?: KinshipService,
+  ) {}
 
   /** Mọi thành viên của gia phả được xem và tải. Người ngoài nhận 404 để không lộ gia phả. */
   private async access(treeId: string, userId: string) {
@@ -309,6 +317,7 @@ export class BookService {
       sections,
       images,
       exportedAt: new Date(),
+      kinship: (await this.kinship?.overridesFor(userId)) ?? {},
     });
     const uploaded = await uploadPrivateFile(cloudinary, buffer, {
       folder: `gia-pha-so/trees/${treeId}/books`,

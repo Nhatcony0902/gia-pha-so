@@ -1,3 +1,9 @@
+import {
+  createKinshipResolver,
+  kinshipLabel,
+  type KinshipGraph,
+  type KinshipResult,
+} from "@family-tree/shared-types/kinship";
 import type {
   AskContext,
   SnapshotPerson,
@@ -64,6 +70,10 @@ export class FamilyGraph {
   private readonly children = new Map<string, ParentEdge[]>();
   private readonly spouses = new Map<string, SpouseEdge[]>();
   private readonly generations = new Map<string, number>();
+  private readonly kinshipResolvers = new Map<
+    string,
+    (id: string) => KinshipResult | null
+  >();
 
   constructor(
     readonly snapshot: TreeSnapshot,
@@ -200,6 +210,35 @@ export class FamilyGraph {
     return `/trees/${this.snapshot.treeId}/persons/${id}`;
   }
 
+  /** Đồ thị cho engine xưng hô dùng chung (@family-tree/shared-types/kinship). */
+  kinshipGraph(): KinshipGraph {
+    const ids = (edges: Array<{ personId: string }>) =>
+      edges.map((edge) => edge.personId);
+    return {
+      gender: (id) => this.byId.get(id)?.gender ?? "UNKNOWN",
+      parentsOf: (id) => ids(this.parentsOf(id)),
+      childrenOf: (id) => ids(this.childrenOf(id)),
+      spousesOf: (id) => ids(this.spousesOf(id)),
+      isOlder: (a, b) => this.isOlder(a, b),
+    };
+  }
+
+  /** Khóa xưng hô: người `fromId` gọi người `toId` là gì. Null nếu không xác định. */
+  kinship(fromId: string, toId: string) {
+    let resolve = this.kinshipResolvers.get(fromId);
+    if (!resolve) {
+      resolve = createKinshipResolver(this.kinshipGraph(), fromId);
+      this.kinshipResolvers.set(fromId, resolve);
+    }
+    return resolve(toId);
+  }
+
+  /** Từ gọi theo bộ xưng hô của người đang hỏi, ví dụ "bác", "bác/chú" khi chưa rõ thứ bậc. */
+  kinshipCall(fromId: string, toId: string) {
+    const result = this.kinship(fromId, toId);
+    return result ? kinshipLabel(this.context.kinship ?? {}, result.keys) : null;
+  }
+
   /** Tóm tắt một người để trả cho LLM. Luôn kèm personId và link hồ sơ. */
   summary(person: SnapshotPerson) {
     return {
@@ -219,7 +258,16 @@ export class FamilyGraph {
         : null,
       age: this.age(person),
       generation: this.generation(person.id),
+      ...this.askerCalls(person.id),
       link: this.link(person.id),
     };
+  }
+
+  /** Người hỏi gọi người này là gì (đã tính sẵn theo bộ xưng hô của họ). */
+  private askerCalls(id: string) {
+    const me = this.context.mePersonId;
+    if (!me || me === id || !this.byId.has(me)) return {};
+    const call = this.kinshipCall(me, id);
+    return call ? { askerCallsThem: call } : {};
   }
 }

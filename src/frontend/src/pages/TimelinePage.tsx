@@ -507,13 +507,11 @@ export function TimelinePage() {
   };
 
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-surface-page px-4 py-4 text-ink md:px-6">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-4 text-ink md:px-6">
       <PageBreadcrumbBar
         headerClassName="z-3 -mx-4 -mt-4 mb-6 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-6"
         contentClassName="w-full justify-between gap-4"
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Danh sách gia phả", to: "/trees" },
           {
             label: query.data?.tree.name ?? "Gia phả",
             to: `/trees/${treeId}/overview`,

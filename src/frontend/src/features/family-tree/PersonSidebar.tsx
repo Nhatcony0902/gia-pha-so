@@ -6,6 +6,7 @@ import type {
   RelatedPerson,
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
+import { capitalize } from "@family-tree/shared-types/kinship";
 import { Pencil, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -13,11 +14,15 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
+import { useKinshipTerms } from "../kinship/useKinship";
+
+/** Xưng hô của người xem với người đang mở. linked = tài khoản đã gắn với một hồ sơ trong gia phả. */
+export type SidebarKinship = { linked: boolean; isMe: boolean; call: string | null };
 
 const sidebarClass =
   "absolute right-0 bottom-0 left-0 top-[38%] z-10 flex flex-col overflow-hidden rounded-t-2xl border-t border-border-control bg-[#fbfcfb] p-[1.35rem] animate-[drawer-in_0.22s_ease-out] min-[801px]:top-0 min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
 const fixedSidebarClass =
-  "fixed right-0 bottom-0 left-0 top-[38%] z-40 flex flex-col overflow-hidden rounded-t-2xl border-t border-border-control bg-[#fbfcfb] p-[1.35rem] animate-[drawer-in_0.22s_ease-out] min-[801px]:top-16 min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
+  "fixed right-0 bottom-0 left-0 top-[38%] z-40 flex flex-col overflow-hidden rounded-t-2xl border-t border-border-control bg-[#fbfcfb] p-[1.35rem] animate-[drawer-in_0.22s_ease-out] min-[801px]:top-[var(--app-header-h)] min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
 const closeButtonClass =
   "absolute top-[0.8rem] right-[0.9rem] grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-[#e6ece8] text-[#314a42]";
 const profileClass =
@@ -138,6 +143,38 @@ function PersonButton({
   );
 }
 
+/** "Bạn gọi là: Chú". Chưa gắn hồ sơ thì giải thích vì sao không có. */
+export function KinshipBadge({
+  kinship,
+  className = "mt-2",
+}: {
+  kinship: SidebarKinship;
+  className?: string;
+}) {
+  if (kinship.isMe)
+    return (
+      <div className={className}>
+        <span className="inline-flex rounded-full bg-[#e3eee8] px-2.5 py-1 text-xs font-semibold text-[#2f5a4c]">
+          Đây là bạn
+        </span>
+      </div>
+    );
+  if (!kinship.linked)
+    return (
+      <div className={`${className} text-xs leading-5 text-ink-subtle`}>
+        Tài khoản của bạn chưa gắn với hồ sơ nào trong gia phả này nên chưa tính được cách xưng hô.
+      </div>
+    );
+  if (!kinship.call) return null;
+  return (
+    <div className={className}>
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4e0] px-2.5 py-1 text-xs text-[#7a571e]">
+        Bạn gọi là <strong className="font-bold">{capitalize(kinship.call)}</strong>
+      </span>
+    </div>
+  );
+}
+
 function FamilyConnections({
   person,
   onSelectPerson,
@@ -145,6 +182,7 @@ function FamilyConnections({
   person: PersonSidebarDetail;
   onSelectPerson: (personId: string) => void;
 }) {
+  const terms = useKinshipTerms();
   const parents = [...person.parents].sort((left, right) => {
     const order = { MALE: 0, FEMALE: 1, OTHER: 2, UNKNOWN: 3 };
     return order[left.person.gender] - order[right.person.gender];
@@ -166,12 +204,7 @@ function FamilyConnections({
       {parents.length || partnerFamilies.length || children.length ? (
         <div className="overflow-hidden rounded-[0.55rem] border border-[#dce5e0] bg-[#f4f7f5]">
           {parents.map(({ person: parent, parentKind }) => {
-            const role =
-              parent.gender === "MALE"
-                ? "Bố"
-                : parent.gender === "FEMALE"
-                  ? "Mẹ"
-                  : "Bố/mẹ";
+            const role = terms.Role("PARENT", parent.gender);
             return (
               <PersonButton
                 key={parent.id}
@@ -185,7 +218,7 @@ function FamilyConnections({
           {partnerFamilies.length > 0 && (
             <div className="border-t border-[#d9e3dd] pt-[0.15rem]">
               <h4 className="m-0 px-3 pt-[0.65rem] pb-1 text-[0.68rem] tracking-[0.07em] text-[#60746a] uppercase">
-                Vợ/chồng
+                {terms.spouseWord}
               </h4>
               {partnerFamilies.map((family) => (
                 <PersonButton
@@ -234,6 +267,7 @@ export function PersonSidebar({
   onDelete,
   deleting,
   placement = "absolute",
+  kinship,
 }: {
   treeId: string;
   person?: PersonSidebarDetail;
@@ -244,6 +278,7 @@ export function PersonSidebar({
   onDelete?: () => void;
   deleting?: boolean;
   placement?: "absolute" | "fixed";
+  kinship?: SidebarKinship;
 }) {
   const rows = person
     ? [
@@ -301,6 +336,7 @@ export function PersonSidebar({
                 {person.fullName}
               </h2>
               {person.preferredName && <span>{person.preferredName}</span>}
+              {kinship && <KinshipBadge kinship={kinship} />}
             </div>
             <dl className="m-0 border-t border-[#dae3de]">
               {rows.map(([label, value]) => (
@@ -397,6 +433,7 @@ type RelationshipSidebarProps = {
 export function RelationshipSidebar(props: RelationshipSidebarProps) {
   const { onClose, onSelectPerson, onEdit, onDelete, deletingId, readOnly } =
     props;
+  const terms = useKinshipTerms();
   const relationshipActions = (item: PrimitiveRelationship) => (
     <div className="grid grid-cols-2 gap-2">
       <button
@@ -438,22 +475,17 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
           <p>MỐI QUAN HỆ</p>
           <h2>
             {props.type === "PARENT_CHILD"
-              ? "Bố/mẹ – con"
+              ? terms.typeLabel("PARENT_CHILD")
               : statusLabel(props.status)}
           </h2>
         </div>
         {props.type === "PARENT_CHILD" ? (
           <>
             <section className={sectionClass}>
-              <h3>Bố/mẹ</h3>
+              <h3>{capitalize(terms.parentWord)}</h3>
               <div className={relationshipListClass}>
                 {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role =
-                    person.gender === "MALE"
-                      ? "Bố"
-                      : person.gender === "FEMALE"
-                        ? "Mẹ"
-                        : "Bố/mẹ";
+                  const role = terms.Role("PARENT", person.gender);
                   return (
                     <PersonButton
                       key={person.id}
@@ -479,7 +511,7 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
         ) : (
           <>
             <section className={sectionClass}>
-              <h3>Vợ/chồng</h3>
+              <h3>{capitalize(terms.spouseWord)}</h3>
               <div className={relationshipListClass}>
                 <PersonButton person={props.first} onSelect={onSelectPerson} />
                 <PersonButton person={props.second} onSelect={onSelectPerson} />
@@ -508,12 +540,7 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
             <>
               <div className="grid grid-cols-2 gap-2">
                 {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role =
-                    person.gender === "MALE"
-                      ? "cha"
-                      : person.gender === "FEMALE"
-                        ? "mẹ"
-                        : "bố/mẹ";
+                  const role = terms.role("PARENT", person.gender);
                   return (
                     <button
                       key={parentRelationship.id}
@@ -528,12 +555,7 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role =
-                    person.gender === "MALE"
-                      ? "cha"
-                      : person.gender === "FEMALE"
-                        ? "mẹ"
-                        : "bố/mẹ";
+                  const role = terms.role("PARENT", person.gender);
                   return (
                     <button
                       key={parentRelationship.id}

@@ -51,7 +51,7 @@ import {
 } from "../lib/ui-classes";
 
 const routeStateClass =
-  "grid min-h-[calc(100dvh-4rem)] place-content-center justify-items-center gap-[0.8rem] bg-surface-page p-4 text-center text-ink [&>h1]:m-0 [&>p]:m-0";
+  "grid min-h-[calc(100dvh-var(--app-header-h))] place-content-center justify-items-center gap-[0.8rem] bg-surface-page p-4 text-center text-ink [&>h1]:m-0 [&>p]:m-0";
 
 const attachButtonClass =
   "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted hover:not-disabled:bg-surface-hover hover:not-disabled:text-ink-soft disabled:cursor-not-allowed disabled:opacity-45";
@@ -132,7 +132,7 @@ function ChatView({ treeId }: { treeId: string }) {
         >
           Thử lại
         </button>
-        <Link to="/trees">Về danh sách</Link>
+        <Link to="/">Về danh sách</Link>
       </main>
     );
 
@@ -226,13 +226,11 @@ function ChatView({ treeId }: { treeId: string }) {
   const nearLimit = draft.length > info.limits.questionMaxLength * 0.8;
 
   return (
-    <main className="grid h-[calc(100dvh-4rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-surface-page text-ink">
+    <main className="grid h-[calc(100dvh-var(--app-header-h))] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-surface-page text-ink">
       <PageBreadcrumbBar
         sticky={false}
         breadcrumbClassName="overflow-hidden"
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Danh sách gia phả", to: "/trees" },
           { label: info.treeName, to: `/trees/${treeId}/overview` },
           { label: "Hỏi đáp AI" },
         ]}

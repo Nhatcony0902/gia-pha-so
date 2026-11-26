@@ -56,9 +56,15 @@ import {
   updatePerson,
   uploadPersonImage,
 } from "../features/family-tree/api";
-import { PersonSidebar } from "../features/family-tree/PersonSidebar";
+import { capitalize } from "@family-tree/shared-types/kinship";
+import { KinshipBadge, PersonSidebar } from "../features/family-tree/PersonSidebar";
 import { useDeletion } from "../features/family-tree/useDeletion";
 import { permissionSets } from "../features/family-tree/permissions";
+import {
+  relativeRoleLabel,
+  useKinshipTerms,
+  useMyKinship,
+} from "../features/kinship/useKinship";
 import { personLabel } from "../lib/person-label";
 import {
   fieldVisibilityKey,
@@ -246,11 +252,6 @@ const toPayload = (form: Record<string, unknown>): PersonUpdateInput => {
 };
 
 type RelationKind = "CHILD" | "SPOUSE" | "PARENT";
-const relationKindLabel: Record<RelationKind, string> = {
-  CHILD: "Con của",
-  SPOUSE: "Vợ/chồng của",
-  PARENT: "Bố/mẹ của",
-};
 
 /** Tên trường kèm nút ẩn/hiện cho người sửa được hồ sơ. */
 function FieldLabel({
@@ -320,8 +321,11 @@ export function PersonDetailPage() {
   const creationTree = useQuery({
     queryKey: ["tree-graph", treeId],
     queryFn: () => getTreeGraph(treeId),
-    enabled: Boolean(treeId && isCreating),
+    // Khi xem hồ sơ cũng cần cây để tính "bạn gọi người này là…".
+    enabled: Boolean(treeId),
   });
+  const terms = useKinshipTerms();
+  const myKinship = useMyKinship(creationTree.data);
   const linkCandidates = useQuery({
     queryKey: ["person-link-candidates", treeId],
     queryFn: () => getPersonLinkCandidates(treeId),
@@ -644,15 +648,16 @@ export function PersonDetailPage() {
   );
   if (isCreating)
     return (
-      <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+      <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
         <div
           className={`mx-auto w-full transition-[padding-right] duration-250 ${creationMode === "existing" && candidateSidebar ? "min-[801px]:pr-92" : ""}`}
         >
           <PageBreadcrumbBar
             items={[
-              { label: "Trang chủ", to: "/" },
-              { label: "Danh sách gia phả", to: "/trees" },
-              { label: "Gia phả", to: `/trees/${treeId}/overview` },
+              {
+                label: creationTree.data?.tree.name ?? "Gia phả",
+                to: `/trees/${treeId}/overview`,
+              },
               { label: "Thành viên", to: `/trees/${treeId}/members` },
               { label: "Thêm thành viên" },
             ]}
@@ -1076,13 +1081,13 @@ export function PersonDetailPage() {
     );
   if (query.isLoading)
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page text-ink-muted">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page text-ink-muted">
         Đang tải hồ sơ thành viên…
       </main>
     );
   if (!query.data)
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page text-[#8d3d32]">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page text-[#8d3d32]">
         Không tìm thấy thành viên hoặc bạn không có quyền xem.
       </main>
     );
@@ -1092,12 +1097,10 @@ export function PersonDetailPage() {
   const hasActions =
     canEdit || person.canDelete || person.canAddRelatives;
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
         <PageBreadcrumbBar
           items={[
-            { label: "Trang chủ", to: "/" },
-            { label: "Danh sách gia phả", to: "/trees" },
             {
               label: currentTree?.name ?? "Gia phả",
               to: `/trees/${treeId}/overview`,
@@ -1121,7 +1124,7 @@ export function PersonDetailPage() {
                     to={`/trees/${treeId}/persons/new?mode=new&relation=SPOUSE&anchor=${person.id}`}
                     className={compactSecondaryButtonClass}
                   >
-                    <UserPlus size={16} /> Thêm vợ/chồng
+                    <UserPlus size={16} /> Thêm {terms.spouseWord}
                   </Link>
                 </>
               )}
@@ -1235,6 +1238,16 @@ export function PersonDetailPage() {
                 <p className="m-0 text-sm text-ink-subtle">
                   Mã số trong gia phả: <strong>#{person.code}</strong>
                 </p>
+                {creationTree.data && (
+                  <KinshipBadge
+                    className="mt-3"
+                    kinship={{
+                      linked: myKinship.linked,
+                      isMe: person.id === myKinship.meId,
+                      call: myKinship.callOf(person.id),
+                    }}
+                  />
+                )}
               </div>
             </section>
             <section className={`${surfaceCardClass} p-5`}>
@@ -1294,7 +1307,7 @@ export function PersonDetailPage() {
                                     {relative.person.fullName}
                                   </strong>
                                   <small className="block truncate text-[0.68rem] text-ink-subtle">
-                                    {relative.label}
+                                    {relativeRoleLabel(terms, relative)}
                                   </small>
                                 </span>
                                 <ChevronRight
@@ -1555,6 +1568,7 @@ function RelationPicker({
     otherParentId: string;
   }) => void;
 }) {
+  const terms = useKinshipTerms();
   const sets = permissionSets(graph.permissions);
   const isOwner = graph.permissions.isOwner;
   const allowed = value.kind === "PARENT" ? sets.parentEditable : sets.addRelative;
@@ -1594,21 +1608,21 @@ function RelationPicker({
             options={[
               {
                 value: "CHILD",
-                label: relationKindLabel.CHILD,
+                label: "Con của",
                 icon: Baby,
                 description: "Người mới là con của người thân",
               },
               {
                 value: "SPOUSE",
-                label: relationKindLabel.SPOUSE,
+                label: `${capitalize(terms.spouseWord)} của`,
                 icon: Heart,
-                description: "Người mới là vợ hoặc chồng",
+                description: `Người mới là ${terms.role("SPOUSE", "FEMALE")} hoặc ${terms.role("SPOUSE", "MALE")}`,
               },
               {
                 value: "PARENT",
-                label: relationKindLabel.PARENT,
+                label: `${capitalize(terms.parentWord)} của`,
                 icon: UsersRound,
-                description: "Người mới là bố hoặc mẹ",
+                description: `Người mới là ${terms.role("PARENT", "MALE")} hoặc ${terms.role("PARENT", "FEMALE")}`,
               },
             ]}
           />
@@ -1628,9 +1642,9 @@ function RelationPicker({
         </div>
         {value.kind === "CHILD" && spouses.length > 0 && (
           <div className={`${formLabelClass} md:col-span-2`}>
-            Bố/mẹ còn lại
+            {capitalize(terms.parentWord)} còn lại
             <PersonPicker
-              label="Bố/mẹ còn lại"
+              label={`${capitalize(terms.parentWord)} còn lại`}
               persons={spouses}
               value={value.otherParentId}
               onChange={(otherParentId) => onChange({ ...value, otherParentId })}

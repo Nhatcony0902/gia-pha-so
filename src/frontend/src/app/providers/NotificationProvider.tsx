@@ -133,7 +133,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       {createPortal(
         <>
           <div
-            className="fixed top-[5.5rem] right-4 z-100 grid w-[min(23rem,calc(100vw-2rem))] gap-[0.65rem]"
+            className="fixed top-[calc(var(--app-header-h)+1.5rem)] right-4 z-100 grid w-[min(23rem,calc(100vw-2rem))] gap-[0.65rem]"
             aria-live="polite"
           >
             {toasts.map((item) => (

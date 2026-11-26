@@ -1,5 +1,11 @@
 import type { BookPaperSize, BookSection } from "@family-tree/shared-types";
 import {
+  capitalize,
+  directRoleTerm,
+  kinshipTerm,
+  type KinshipOverrides,
+} from "@family-tree/shared-types/kinship";
+import {
   layoutChart,
   planCharts,
   type ChartArea,
@@ -38,6 +44,11 @@ export type BookRenderInput = {
   /** Ảnh đã tải sẵn (JPEG/PNG): theo personId, và "cover" cho ảnh bìa. */
   images: Map<string, Buffer>;
   exportedAt: Date;
+  /**
+   * Bộ xưng hô của người tạo sách. Sách là của chung dòng họ nên không có "tôi":
+   * chỉ đổi từ chỉ quan hệ trực tiếp (vợ/chồng, con trai/con gái). Không có thì dùng chuẩn.
+   */
+  kinship?: KinshipOverrides;
 };
 
 const CHART: ChartMetrics = {
@@ -166,6 +177,20 @@ class BookRenderer {
       : person.gender === "FEMALE"
         ? "bà "
         : "";
+  }
+
+  private get kinship() {
+    return this.input.kinship ?? {};
+  }
+
+  /** "Chồng", "Vợ" (hoặc từ của bộ xưng hô người tạo sách). */
+  private partnerWord(person: BookPerson) {
+    return capitalize(directRoleTerm(this.kinship, "SPOUSE", person.gender));
+  }
+
+  /** "vợ/chồng" */
+  private get spousesWord() {
+    return directRoleTerm(this.kinship, "SPOUSE", "UNKNOWN");
   }
 
   private years(person: BookPerson) {
@@ -308,14 +333,14 @@ class BookRenderer {
     const rows: Array<[string, string]> = [
       ["Ngày xuất", this.exported],
       ["Số người có hồ sơ", String(this.model.members.length)],
-      ["Vợ/chồng được ghi kèm", String(this.model.partnerCount())],
+      [`${capitalize(this.spousesWord)} được ghi kèm`, String(this.model.partnerCount())],
       ["Các đời", range ? `Từ đời ${range.from} đến đời ${range.to}` : "—"],
     ];
     for (const [label, value] of rows) this.w.labeled(label, value);
     this.doc.y += 10;
     this.w.muted(
       "Mỗi người trong dòng họ có một mã số dạng đời.thứ tự, ví dụ 2.1 là người đầu tiên của đời thứ hai. " +
-        "Vợ hoặc chồng không có mã riêng, thông tin được ghi trong hồ sơ của người trong họ. " +
+        `${capitalize(kinshipTerm(this.kinship, "WIFE"))} hoặc ${kinshipTerm(this.kinship, "HUSBAND")} không có mã riêng, thông tin được ghi trong hồ sơ của người trong họ. ` +
         "Gia phả có thể đã được bổ sung sau ngày xuất, hãy so ngày xuất để biết bản nào mới hơn.",
     );
   }
@@ -408,12 +433,12 @@ class BookRenderer {
     };
     swatch("Nam", COLORS.male, COLORS.surface);
     swatch("Nữ", COLORS.female, COLORS.surface);
-    swatch("Vợ/chồng", COLORS.unknown, COLORS.surfaceSoft);
+    swatch(capitalize(this.spousesWord), COLORS.unknown, COLORS.surfaceSoft);
     doc.y = y + 22;
     this.w.paragraphs(
       `Mỗi sơ đồ vẽ tối đa ${this.input.maxGenerations} đời và nằm trên một trang riêng. ` +
         `Người ở hàng cuối còn con cháu có ghi "xem h.N": con cháu của họ được vẽ tiếp ở hình N, bắt đầu từ chính người đó. ` +
-        "Người có nhiều vợ/chồng thì con của từng người được nối xuống từ ô của người vợ/chồng đó.",
+        `Người có nhiều ${this.spousesWord} thì con của từng người được nối xuống từ ô của người ${this.spousesWord} đó.`,
     );
     doc.y += 4;
     this.w.labeled("Số sơ đồ", String(this.figures.length));
@@ -569,7 +594,7 @@ class BookRenderer {
     const word =
       status === "CO_PARENT"
         ? "Có con chung"
-        : `${this.model.partnerWord(person)}${total > 1 ? ` ${index + 1}` : ""}`;
+        : `${this.partnerWord(person)}${total > 1 ? ` ${index + 1}` : ""}`;
     const note =
       status === "DIVORCED"
         ? "đã ly hôn"
@@ -621,12 +646,7 @@ class BookRenderer {
     const main =
       parents.find(({ person: p }) => this.code(p.id)) ?? parents[0]!;
     const siblings = this.model.sortedChildren(main.person.id);
-    const gender =
-      person.gender === "MALE"
-        ? "Con trai"
-        : person.gender === "FEMALE"
-          ? "Con gái"
-          : "Con";
+    const gender = capitalize(directRoleTerm(this.kinship, "CHILD", person.gender));
     let ordinal: string | null = null;
     if (siblings.length === 1) ordinal = "duy nhất";
     else if (main.edge.birthOrder !== null)
@@ -768,10 +788,7 @@ class BookRenderer {
     field("Nghề nghiệp", person.occupation);
     field("Học vấn", person.education);
     for (const { person: spouse, edge } of this.model.spouses(person.id))
-      field(
-        this.model.partnerWord(spouse),
-        this.spouseLine(spouse, edge.status),
-      );
+      field(this.partnerWord(spouse), this.spouseLine(spouse, edge.status));
     const children = this.childrenLines(member);
     if (children.length === 1) field("Con", children[0]);
     else if (children.length > 1) {

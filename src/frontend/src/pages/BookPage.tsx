@@ -340,13 +340,13 @@ export function BookPage() {
 
   if (overview.isLoading)
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page text-ink-muted">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page text-ink-muted">
         Đang tải thông tin cuốn gia phả…
       </main>
     );
   if (overview.isError || !overview.data)
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page p-6 text-ink">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-6 text-ink">
         <section
           className={`${surfaceCardClass} grid max-w-md gap-3 p-6 text-center`}
         >
@@ -365,7 +365,7 @@ export function BookPage() {
               Thử lại
             </button>
             <Link
-              to="/trees"
+              to="/"
               className={`${compactSecondaryButtonClass} no-underline`}
             >
               Về danh sách
@@ -501,12 +501,10 @@ export function BookPage() {
   );
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
         <PageBreadcrumbBar
           items={[
-            { label: "Trang chủ", to: "/" },
-            { label: "Danh sách gia phả", to: "/trees" },
             { label: data.treeName, to: `/trees/${treeId}/overview` },
             { label: "Xuất gia phả" },
           ]}

@@ -4,7 +4,6 @@ import { Breadcrumbs, type BreadcrumbItem } from "./Breadcrumbs";
 export function PageBreadcrumbBar({
   items,
   children,
-  light = false,
   sticky = true,
   breadcrumbClassName,
   headerClassName = "border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5",
@@ -12,7 +11,6 @@ export function PageBreadcrumbBar({
 }: {
   items: BreadcrumbItem[];
   children?: ReactNode;
-  light?: boolean;
   sticky?: boolean;
   breadcrumbClassName?: string;
   headerClassName?: string;
@@ -20,14 +18,10 @@ export function PageBreadcrumbBar({
 }) {
   return (
     <header
-      className={`${sticky ? "sticky top-16 z-20" : ""} h-16 ${headerClassName}`}
+      className={`${sticky ? "sticky top-[var(--app-header-h)] z-20" : ""} h-16 ${headerClassName}`}
     >
       <div className={`flex h-full items-center ${contentClassName}`}>
-        <Breadcrumbs
-          items={items}
-          light={light}
-          className={breadcrumbClassName}
-        />
+        <Breadcrumbs items={items} className={breadcrumbClassName} />
         {children}
       </div>
     </header>

@@ -27,7 +27,9 @@ import {
   Venus,
   X,
 } from "lucide-react";
+import { capitalize } from "@family-tree/shared-types/kinship";
 import { Select } from "../../components/ui/Select";
+import { useKinshipTerms } from "../kinship/useKinship";
 import {
   useEffect,
   useRef,
@@ -433,6 +435,7 @@ export function RelationshipFormDialog({
   onClose: () => void;
   onSubmit: (value: RelationshipInput) => void;
 }) {
+  const terms = useKinshipTerms();
   const [form, setForm] = useState({
     type: relationship?.type ?? ("PARENT_CHILD" as const),
     fromPersonId: relationship?.fromPersonId ?? "",
@@ -485,7 +488,8 @@ export function RelationshipFormDialog({
           }),
     });
   };
-  const firstLabel = form.type === "PARENT_CHILD" ? "Bố/mẹ" : "Người thứ nhất";
+  const firstLabel =
+    form.type === "PARENT_CHILD" ? capitalize(terms.parentWord) : "Người thứ nhất";
   const secondLabel = form.type === "PARENT_CHILD" ? "Con" : "Người thứ hai";
   const normalizedSearch = memberSearch
     .normalize("NFD")
@@ -618,7 +622,7 @@ export function RelationshipFormDialog({
             Loại quan hệ
             {relationship ? (
               <span className={`${fieldClass} bg-[#edf2ef]`}>
-                {form.type === "PARENT_CHILD" ? "Bố/mẹ – con" : "Vợ chồng"}
+                {terms.typeLabel(form.type)}
               </span>
             ) : (
               <Select<typeof form.type>
@@ -626,8 +630,8 @@ export function RelationshipFormDialog({
                 value={form.type}
                 onChange={(type) => setForm({ ...form, type })}
                 options={[
-                  { value: "PARENT_CHILD", label: "Bố/mẹ – con", icon: Baby },
-                  { value: "SPOUSE", label: "Vợ chồng", icon: Heart },
+                  { value: "PARENT_CHILD", label: terms.typeLabel("PARENT_CHILD"), icon: Baby },
+                  { value: "SPOUSE", label: terms.typeLabel("SPOUSE"), icon: Heart },
                 ]}
               />
             )}
@@ -696,9 +700,9 @@ export function RelationshipFormDialog({
           {form.type === "PARENT_CHILD" ? (
             <>
               <label className={labelClass}>
-                Loại bố/mẹ
+                Loại {terms.parentWord}
                 <Select<typeof form.parentKind>
-                  label="Loại bố/mẹ"
+                  label={`Loại ${terms.parentWord}`}
                   value={form.parentKind}
                   onChange={(parentKind) => setForm({ ...form, parentKind })}
                   options={[
@@ -821,6 +825,7 @@ export function RelationshipManagerDialog({
   onDelete: (relationship: PrimitiveRelationship) => void;
   onClose: () => void;
 }) {
+  const terms = useKinshipTerms();
   const names = new Map(persons.map((person) => [person.id, person.fullName]));
   return (
     <DialogShell title="Quản lý quan hệ" onClose={onClose}>
@@ -839,9 +844,7 @@ export function RelationshipManagerDialog({
           <div key={relationship.id} className="flex items-center gap-3 p-3">
             <div className="min-w-0 flex-1">
               <strong className="block text-sm text-ink-strong">
-                {relationship.type === "PARENT_CHILD"
-                  ? "Bố/mẹ – con"
-                  : "Vợ chồng"}
+                {terms.typeLabel(relationship.type)}
               </strong>
               <span className="block truncate text-sm text-ink-muted">
                 {names.get(relationship.fromPersonId)} →{" "}

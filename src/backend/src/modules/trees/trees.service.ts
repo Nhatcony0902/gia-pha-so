@@ -18,6 +18,7 @@ import type {
   PersonSidebarDetail,
   PersonLinkCandidatesResponse,
   PersonListResponse,
+  PersonTreeRelative,
   PrimitiveRelationshipType,
   RelatedPerson,
 } from "@family-tree/shared-types";
@@ -1084,12 +1085,7 @@ export class TreesService {
       : [];
     const relativesByTree = new Map<
       string,
-      Array<{
-        relationshipId: string;
-        role: "PARENT" | "CHILD" | "SPOUSE";
-        label: string;
-        person: RelatedPerson;
-      }>
+      PersonTreeRelative[]
     >();
     for (const relation of visibleRelations) {
       const personIsFrom = relation.fromPersonId === personId;
@@ -1137,6 +1133,8 @@ export class TreesService {
           relationshipId: relation.id,
           role,
           label,
+          parentKind: relation.typeCode === "PARENT_CHILD" ? relation.parentKind : null,
+          marriageStatus: relation.typeCode === "SPOUSE" ? relation.marriageStatus : null,
           person: relatedPerson(relative),
         },
       ]);

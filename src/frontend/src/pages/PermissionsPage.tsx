@@ -144,7 +144,7 @@ export function PermissionsPage() {
   if (graph.isLoading) return <main className="p-8">Đang tải…</main>;
   if (!graph.data || (!isOwner && !canDelegate))
     return (
-      <main className="grid min-h-[calc(100vh-4.5rem)] place-items-center bg-surface-page p-8 text-center">
+      <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-8 text-center">
         <div className="grid justify-items-center gap-2">
           <span className="grid size-14 place-items-center rounded-full bg-[#e6efe9] text-accent-deep">
             <ShieldCheck size={26} />
@@ -163,11 +163,9 @@ export function PermissionsPage() {
   const loading = isOwner ? members.isLoading : delegation.isLoading;
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <PageBreadcrumbBar
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Danh sách gia phả", to: "/trees" },
           { label: tree.name, to: `/trees/${treeId}/overview` },
           { label: "Phân quyền" },
         ]}
