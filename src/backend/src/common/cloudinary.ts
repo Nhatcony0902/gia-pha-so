@@ -106,6 +106,79 @@ export async function downloadPrivateFile(
   return Buffer.from(await response.arrayBuffer());
 }
 
+export type CloudinaryResourceType = "image" | "video" | "raw";
+
+/** Loại tài nguyên đọc từ URL giao file (`/<cloud>/<type>/upload/...`). Không rõ thì coi là ảnh. */
+export function resourceTypeFromUrl(url: string): CloudinaryResourceType {
+  if (url.includes("/raw/upload/") || url.includes("/raw/private/"))
+    return "raw";
+  if (url.includes("/video/upload/")) return "video";
+  return "image";
+}
+
+/** Chữ ký cho trình duyệt tải thẳng lên Cloudinary, ký đúng các tham số sẽ gửi kèm. */
+export function signUpload(
+  config: CloudinaryConfig,
+  params: Record<string, string | number>,
+) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signed = { ...params, timestamp };
+  return {
+    cloudName: config.cloudName,
+    apiKey: config.apiKey,
+    timestamp,
+    signature: signCloudinary(signed, config.secret),
+  };
+}
+
+/**
+ * Xóa một tài nguyên bất kỳ (ảnh, video, file công khai hoặc riêng tư). Đã không còn trên
+ * Cloudinary cũng coi là xóa xong.
+ */
+export async function destroyAsset(
+  config: CloudinaryConfig,
+  publicId: string,
+  resourceType: CloudinaryResourceType,
+  type: "upload" | "private" = "upload",
+) {
+  if (resourceType === "raw" && type === "private")
+    return destroyPrivateFile(config, publicId);
+  const params = {
+    public_id: publicId,
+    timestamp: Math.floor(Date.now() / 1000),
+    type,
+  };
+  const body = new FormData();
+  for (const [key, value] of Object.entries(params))
+    body.set(key, String(value));
+  body.set("api_key", config.apiKey);
+  body.set("signature", signCloudinary(params, config.secret));
+  const response = await fetch(
+    `https://api.cloudinary.com/v1_1/${config.cloudName}/${resourceType}/destroy`,
+    { method: "POST", body, signal: AbortSignal.timeout(TIMEOUT_MS) },
+  ).catch(() => null);
+  if (!response?.ok)
+    throw failure(
+      "CLOUDINARY_DELETE_FAILED",
+      "Không thể xóa file trên Cloudinary",
+    );
+  const json = (await response.json()) as { result?: string };
+  if (json.result !== "ok" && json.result !== "not found")
+    throw failure(
+      "CLOUDINARY_DELETE_FAILED",
+      "Không thể xóa file trên Cloudinary",
+    );
+}
+
+/** Cloudinary đã cấu hình chưa, không ném lỗi (dùng khi dọn file). */
+export function optionalCloudinary(): CloudinaryConfig | null {
+  try {
+    return requireCloudinary();
+  } catch {
+    return null;
+  }
+}
+
 /** Xoá file. File đã không còn trên Cloudinary cũng coi là xoá xong. */
 export async function destroyPrivateFile(
   config: CloudinaryConfig,

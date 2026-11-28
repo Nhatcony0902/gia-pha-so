@@ -4,24 +4,29 @@ import type {
   MyProfileResponse,
   ProfileLinkedPerson,
 } from "@family-tree/shared-types";
-import { Edit3, Eye, EyeOff, Mail, Save, Unlink } from "lucide-react";
+import { Camera, Edit3, Info, Mail, Save, Unlink, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { getMyAssets, uploadProfileAvatar } from "../features/archive/api";
+import { ProfileAssets } from "../features/archive/ProfileAssets";
+import {
+  ProfileSections,
+  toggleHiddenField,
+  toProfileForm,
+  toProfilePayload,
+  type ProfileFormState,
+} from "../features/person-profile/ProfileForm";
 import {
   getMyInvitations,
   getMyProfile,
   roleLabel,
+  saveMyProfile,
   unlinkMember,
   updateMyAccount,
-  updateMyVisibility,
 } from "../features/sharing/api";
-import {
-  hideableFieldLabel,
-  SENSITIVE_FIELDS,
-} from "../features/sharing/person-fields";
 import { personLabel } from "../lib/person-label";
 import {
   compactPrimaryButtonClass,
@@ -36,28 +41,188 @@ const pageHeaderClass =
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
+/**
+ * Trang cá nhân: mọi tài khoản đều có hồ sơ đầy đủ như hồ sơ thành viên. Đã liên kết hồ sơ trong
+ * gia phả thì sửa ở đây cập nhật luôn hồ sơ đó; gỡ liên kết thì hồ sơ ở đây vẫn còn.
+ */
 export function ProfilePage() {
+  const client = useQueryClient();
+  const notice = useNotifications();
   const profile = useQuery({ queryKey: ["my-profile"], queryFn: getMyProfile });
   const invitations = useQuery({
     queryKey: ["my-invitations"],
     queryFn: getMyInvitations,
   });
+  const assets = useQuery({ queryKey: ["my-assets"], queryFn: getMyAssets });
+  const details = profile.data?.details;
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ProfileFormState>({});
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  useEffect(() => {
+    if (details && !editing) setForm(toProfileForm(details));
+  }, [details, editing]);
+
+  const anyPublic = Boolean(
+    profile.data?.trees.some(
+      ({ tree, person }) => person && tree.visibility === "PUBLIC",
+    ),
+  );
+  const linkedTrees = (profile.data?.trees ?? []).filter(({ person }) => person);
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload = toProfilePayload(form);
+      if (!String(payload.fullName ?? "").trim())
+        throw new Error("Họ và tên không được để trống");
+      return saveMyProfile(payload);
+    },
+    onSuccess: async () => {
+      // Tải lại trước rồi mới thoát chế độ sửa, để form không nháy về giá trị cũ.
+      for (const key of ["my-profile", "person", "trees", "tree-graph", "tree-persons"])
+        await client.invalidateQueries({ queryKey: [key] });
+      setEditing(false);
+      notice.toast(
+        linkedTrees.length
+          ? "Đã lưu hồ sơ và cập nhật các hồ sơ đã liên kết"
+          : "Đã lưu hồ sơ cá nhân",
+        "success",
+      );
+    },
+    onError: (error) => notice.alert("Không thể lưu", errorText(error)),
+  });
+
+  const changeAvatar = async (file: File) => {
+    setUploadingAvatar(true);
+    try {
+      const uploaded = await uploadProfileAvatar(file);
+      setForm((current) => ({
+        ...current,
+        avatarUrl: uploaded.url,
+        avatarPublicId: uploaded.publicId,
+      }));
+      setEditing(true);
+      notice.toast("Ảnh đại diện đã sẵn sàng, hãy bấm Lưu", "success");
+    } catch (error) {
+      notice.alert("Không thể tải ảnh", errorText(error));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   return (
     <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <PageBreadcrumbBar
         items={[{ label: "Thông tin cá nhân" }]}
         headerClassName={pageHeaderClass}
-      />
+      >
+        {details && (
+          <div className="flex gap-2">
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className={compactSecondaryButtonClass}
+                  disabled={save.isPending}
+                  onClick={() => {
+                    setForm(toProfileForm(details));
+                    setEditing(false);
+                  }}
+                >
+                  <X size={16} /> Hủy
+                </button>
+                <button
+                  type="button"
+                  className={compactPrimaryButtonClass}
+                  disabled={save.isPending}
+                  onClick={() => save.mutate()}
+                >
+                  <Save size={16} /> {save.isPending ? "Đang lưu…" : "Lưu hồ sơ"}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className={compactPrimaryButtonClass}
+                onClick={() => setEditing(true)}
+              >
+                <Edit3 size={16} /> Sửa hồ sơ
+              </button>
+            )}
+          </div>
+        )}
+      </PageBreadcrumbBar>
       <PageHeading title="Thông tin cá nhân" className="mb-5" />
       {profile.isLoading && <p>Đang tải…</p>}
       {profile.isError && (
         <p className="text-[#8d3d32]">{errorText(profile.error)}</p>
       )}
-      {profile.data && (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(280px,0.9fr)_minmax(0,1.6fr)]">
-          <div className="grid gap-5">
+      {profile.data && details && (
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
+          <aside className="grid gap-5">
             <AccountCard />
+            <section
+              className={`${surfaceCardClass} flex flex-col items-center gap-3 p-5 text-center`}
+            >
+              <div className="relative grid size-28 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-display text-3xl font-bold text-ink-soft">
+                {form.avatarUrl ? (
+                  <img
+                    src={String(form.avatarUrl)}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  String(form.fullName ?? details.fullName)[0]
+                )}
+                <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-1.5 text-white">
+                  <Camera size={16} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingAvatar}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void changeAvatar(file);
+                    }}
+                  />
+                </label>
+              </div>
+              <div>
+                <h2 className="m-0 font-display text-xl">
+                  {String(form.fullName || details.fullName)}
+                </h2>
+                <p className="m-0 text-xs text-ink-subtle">
+                  Hồ sơ cá nhân{details.saved ? "" : " (chưa lưu lần nào)"}
+                </p>
+              </div>
+              <p className="m-0 flex items-start gap-2 rounded-xl bg-[#f3f6f4] p-3 text-left text-xs text-ink-soft">
+                <Info size={15} className="mt-0.5 shrink-0" />
+                {linkedTrees.length
+                  ? `Đang liên kết với hồ sơ trong ${linkedTrees.map(({ tree }) => tree.name).join(", ")}. Sửa ở đây sẽ cập nhật cả các hồ sơ đó. Gỡ liên kết thì hồ sơ ở đây vẫn còn.`
+                  : "Chưa liên kết với hồ sơ nào trong gia phả. Khi bạn chấp nhận lời mời liên kết, thông tin ở đây sẽ ghi đè hồ sơ trong gia phả (bạn được báo trước các trường bị thay)."}
+              </p>
+            </section>
+            <ProfileAssets
+              target={{ type: "me" }}
+              assets={assets.data?.assets ?? []}
+              limits={assets.data?.limits}
+              canUpload
+              title="Ảnh và tài liệu của tôi"
+              onChanged={() =>
+                void Promise.all([
+                  client.invalidateQueries({ queryKey: ["my-assets"] }),
+                  client.invalidateQueries({ queryKey: ["person"] }),
+                  client.invalidateQueries({ queryKey: ["archive"] }),
+                  client.invalidateQueries({ queryKey: ["archive-summary"] }),
+                ])
+              }
+              hint={
+                assets.data?.visibleInTrees.length
+                  ? `Mục mới mặc định ẩn. Bật Hiện thì thành viên của ${assets.data.visibleInTrees.map((tree) => tree.name).join(", ")} xem được trong kho lưu trữ và trong hồ sơ của bạn.`
+                  : "Mục mới mặc định ẩn. Tư liệu đang hiện chỉ xuất hiện trong kho lưu trữ của gia phả mà bạn đã liên kết hồ sơ."
+              }
+            />
             {(invitations.data?.invitations.length ?? 0) > 0 && (
               <section className={`${surfaceCardClass} p-5`}>
                 <h2 className="mt-0 mb-3 font-display text-xl">
@@ -108,25 +273,14 @@ export function ProfilePage() {
                       {tree.canCreateEvent && tree.myRole !== "OWNER"
                         ? " · Được tạo sự kiện"
                         : ""}
+                      {!tree.canContributeArchive
+                        ? " · Không tải vào kho lưu trữ"
+                        : ""}
                     </span>
                   </Link>
                 ))}
               </div>
             </section>
-          </div>
-          <div className="grid gap-5">
-            {!profile.data.persons.length && (
-              <section className={`${surfaceCardClass} p-5`}>
-                <h2 className="mt-0 mb-2 font-display text-xl">
-                  Hồ sơ cá nhân
-                </h2>
-                <p className="m-0 text-sm text-ink-subtle">
-                  Tài khoản chưa liên kết với hồ sơ nào. Khi trưởng họ hoặc
-                  người quản lý nhánh mời bạn liên kết, lời mời sẽ hiện ở đây và
-                  trong thông báo.
-                </p>
-              </section>
-            )}
             {profile.data.persons.map((linked) => (
               <LinkedPersonCard
                 key={linked.person.id}
@@ -134,6 +288,27 @@ export function ProfilePage() {
                 trees={profile.data.trees}
               />
             ))}
+          </aside>
+          <div className="grid gap-5">
+            {editing && (
+              <p className="m-0 rounded-xl border border-border-default bg-[#eef6f0] p-3 text-sm">
+                Bấm nút Ẩn/Hiện cạnh từng trường để chọn thông tin nào thành viên
+                khác thấy được. Trưởng họ cũng không thấy các trường bạn ẩn.
+              </p>
+            )}
+            <ProfileSections
+              form={form}
+              setForm={setForm}
+              editing={editing}
+              hiddenFields={
+                Array.isArray(form.hiddenFields)
+                  ? (form.hiddenFields as HideablePersonField[])
+                  : []
+              }
+              onToggleHidden={(key) =>
+                void toggleHiddenField(key, form, setForm, notice.confirm, anyPublic)
+              }
+            />
           </div>
         </div>
       )}
@@ -220,12 +395,14 @@ function AccountCard() {
         </button>
       )}
       <p className="m-0 text-xs text-ink-subtle">
-        Email dùng để đăng nhập và nhận lời mời, không đổi được ở đây.
+        Tên hiển thị và email của tài khoản đăng nhập. Email dùng để đăng nhập và
+        nhận lời mời, không đổi được ở đây.
       </p>
     </section>
   );
 }
 
+/** Hồ sơ trong gia phả đang liên kết với tài khoản: xem trong gia phả, gỡ liên kết. */
 function LinkedPersonCard({
   linked,
   trees,
@@ -237,119 +414,38 @@ function LinkedPersonCard({
   const client = useQueryClient();
   const notice = useNotifications();
   const person = linked.person;
-  const [hidden, setHidden] = useState<HideablePersonField[]>(
-    person.hiddenFields ?? [],
-  );
-  useEffect(() => setHidden(person.hiddenFields ?? []), [person.hiddenFields]);
   const linkedTrees = trees.filter(({ tree }) =>
     linked.treeIds.includes(tree.id),
   );
-  const anyPublic = linkedTrees.some(({ tree }) => tree.visibility === "PUBLIC");
-  const dirty =
-    [...hidden].sort().join() !== [...(person.hiddenFields ?? [])].sort().join();
-  const save = useMutation({
-    mutationFn: () => updateMyVisibility(person.id, hidden),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["my-profile"] });
-      client.invalidateQueries({ queryKey: ["person"] });
-      notice.toast("Đã lưu cài đặt hiển thị", "success");
-    },
-    onError: (error) => notice.alert("Không thể lưu", errorText(error)),
-  });
   const unlink = useMutation({
     mutationFn: (treeId: string) => unlinkMember(treeId, user!.id),
     onSuccess: () => {
-      for (const key of ["my-profile", "trees", "tree-graph", "person"])
+      for (const key of ["my-profile", "my-assets", "trees", "tree-graph", "person", "archive"])
         client.invalidateQueries({ queryKey: [key] });
-      notice.toast("Đã gỡ liên kết hồ sơ", "success");
+      notice.toast("Đã gỡ liên kết hồ sơ. Hồ sơ cá nhân của bạn vẫn còn.", "success");
     },
     onError: (error) => notice.alert("Không thể gỡ liên kết", errorText(error)),
   });
-  const toggle = async (key: HideablePersonField) => {
-    const isHidden = hidden.includes(key);
-    if (isHidden && SENSITIVE_FIELDS.includes(key)) {
-      const accepted = await notice.confirm(
-        `Hiện ${hideableFieldLabel[key].toLowerCase()}?`,
-        `Thông tin này sẽ hiển thị cho mọi thành viên của gia phả${
-          anyPublic
-            ? ". Có gia phả đang công khai nên người chưa đăng nhập cũng sẽ thấy"
-            : ""
-        }.`,
-      );
-      if (!accepted) return;
-    }
-    setHidden((current) =>
-      isHidden ? current.filter((item) => item !== key) : [...current, key],
-    );
-  };
-  const firstTreeId = linked.treeIds[0]!;
   return (
-    <section className={`${surfaceCardClass} grid gap-4 p-5`}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="m-0 text-xs font-bold tracking-[0.13em] text-accent uppercase">
-            Hồ sơ của tôi
-          </p>
-          <h2 className="m-0 font-display text-2xl">{personLabel(person)}</h2>
-          <p className="m-0 text-sm text-ink-subtle">
-            Có trong: {linkedTrees.map(({ tree }) => tree.name).join(", ")}
-          </p>
-        </div>
-        <Link
-          to={`/trees/${firstTreeId}/persons/${person.id}`}
-          className={compactPrimaryButtonClass}
-        >
-          <Edit3 size={15} /> Sửa thông tin
-        </Link>
-      </header>
-      <div>
-        <h3 className="mt-0 mb-1 font-display text-lg">Thông tin hiển thị</h3>
-        <p className="mt-0 mb-3 text-sm text-ink-subtle">
-          Trường đang ẩn chỉ bạn thấy, kể cả trưởng họ cũng không thấy. Áp dụng
-          ở mọi gia phả có hồ sơ này, trong cuốn gia phả PDF và trong trả lời
-          của chatbot.
+    <section className={`${surfaceCardClass} grid gap-3 p-5`}>
+      <header>
+        <p className="m-0 text-xs font-bold tracking-[0.13em] text-accent uppercase">
+          Hồ sơ đã liên kết
         </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(Object.keys(hideableFieldLabel) as HideablePersonField[]).map(
-            (key) => {
-              const isHidden = hidden.includes(key);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => void toggle(key)}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm ${isHidden ? "border-[#e7c98f] bg-[#fff8e9]" : "border-border-default bg-white"}`}
-                >
-                  <span>
-                    {hideableFieldLabel[key]}
-                    {SENSITIVE_FIELDS.includes(key) && (
-                      <small className="ml-1 text-ink-subtle">(nhạy cảm)</small>
-                    )}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold">
-                    {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
-                    {isHidden ? "Ẩn" : "Hiện"}
-                  </span>
-                </button>
-              );
-            },
-          )}
+        <h2 className="m-0 font-display text-xl">{personLabel(person)}</h2>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          {linkedTrees.map(({ tree }) => (
+            <Link key={tree.id} to={`/trees/${tree.id}/persons/${person.id}`}>
+              Xem trong {tree.name}
+            </Link>
+          ))}
         </div>
-        <div className="mt-3 flex justify-end">
-          <button
-            type="button"
-            className={compactPrimaryButtonClass}
-            disabled={!dirty || save.isPending}
-            onClick={() => save.mutate()}
-          >
-            <Save size={15} /> {save.isPending ? "Đang lưu…" : "Lưu hiển thị"}
-          </button>
-        </div>
-      </div>
+      </header>
       <div className="rounded-xl border border-[#d9a49d] bg-[#fff8f6] p-3 text-sm">
         <strong>Gỡ liên kết.</strong> Sau khi gỡ, người khác có quyền sẽ sửa được
-        hồ sơ này. Nếu đây là liên kết cuối cùng của bạn với hồ sơ, dữ liệu các
-        trường đang ẩn sẽ bị xóa vĩnh viễn.
+        hồ sơ trong gia phả, tư liệu trên trang cá nhân của bạn không còn hiện ở
+        gia phả đó. Hồ sơ cá nhân ở trang này vẫn giữ nguyên. Nếu đây là liên kết
+        cuối cùng, dữ liệu các trường đang ẩn của hồ sơ trong gia phả sẽ bị xóa.
         <div className="mt-2 flex flex-wrap gap-2">
           {linkedTrees.map(({ tree }) => (
             <button
@@ -361,7 +457,7 @@ function LinkedPersonCard({
                 if (
                   await notice.confirm(
                     "Gỡ liên kết hồ sơ",
-                    `Gỡ tài khoản của bạn khỏi hồ sơ ${personLabel(person)} trong ${tree.name}? Nếu đây là liên kết cuối cùng, dữ liệu các trường đang ẩn sẽ bị xóa vĩnh viễn.`,
+                    `Gỡ tài khoản của bạn khỏi hồ sơ ${personLabel(person)} trong ${tree.name}? Hồ sơ cá nhân của bạn vẫn còn.`,
                   )
                 )
                   unlink.mutate(tree.id);

@@ -161,15 +161,3 @@ export class UpdateRelationshipDto {
   @IsEnum(DatePrecision)
   endedAtPrecision?: DatePrecision | null;
 }
-
-export class AddPersonImageDto {
-  @IsUrl({ require_protocol: true }) url!: string;
-  @IsString() publicId!: string;
-  @IsOptional() @IsString() caption?: string | null;
-  @IsOptional() @IsISO8601() takenAt?: string | null;
-  @IsOptional() @IsInt() @Min(0) width?: number | null;
-  @IsOptional() @IsInt() @Min(0) height?: number | null;
-  @IsOptional() @IsString() format?: string | null;
-  @IsOptional() @IsInt() @Min(0) bytes?: number | null;
-  @IsOptional() @IsInt() @Min(0) sortOrder?: number;
-}

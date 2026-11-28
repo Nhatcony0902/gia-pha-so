@@ -22,6 +22,7 @@ export type TreeMembership = {
   role: TreeRole;
   personId: string | null;
   canCreateEvent: boolean;
+  canContributeArchive: boolean;
 };
 
 export const forbidden = (code: string, message: string) =>
@@ -59,6 +60,10 @@ export class TreeAccess {
   }
   get canCreateEvent() {
     return this.isOwner || this.membership.canCreateEvent;
+  }
+  /** Tải tư liệu thẳng vào kho lưu trữ, tạo album. */
+  get canContributeArchive() {
+    return this.isOwner || this.membership.canContributeArchive;
   }
 
   get coverage() {
@@ -132,6 +137,7 @@ export class TreeAccess {
     return {
       isOwner: this.isOwner,
       canCreateEvent: this.canCreateEvent,
+      canContributeArchive: this.canContributeArchive,
       canManageTree: this.isOwner,
       structurePersonIds: ids.filter((id) => this.canEditAround(id)),
       addRelativePersonIds: ids.filter((id) => this.canAddRelativesTo(id)),
@@ -160,6 +166,7 @@ export class TreeAccessService {
         role: true,
         personId: true,
         canCreateEvent: true,
+        canContributeArchive: true,
       },
     });
     if (!membership)

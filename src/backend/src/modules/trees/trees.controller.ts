@@ -15,7 +15,6 @@ import type { Request } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
 import { TreesService } from "./trees.service.js";
 import {
-  AddPersonImageDto,
   CreatePersonDto,
   CreateTreeDto,
   CreateRelationshipDto,
@@ -208,36 +207,7 @@ export class TreesController {
     );
   }
 
-  @Post(":treeId/persons/:personId/images")
-  addImage(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Body() body: AddPersonImageDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.addPersonImage(
-      treeId,
-      personId,
-      request.user.userId,
-      body,
-    );
-  }
-
-  @Delete(":treeId/persons/:personId/images/:imageId")
-  deleteImage(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Param("imageId") imageId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.deletePersonImage(
-      treeId,
-      personId,
-      imageId,
-      request.user.userId,
-    );
-  }
-
+  /** Chữ ký tải ảnh đại diện. Ảnh, file trong hồ sơ: `/trees/:treeId/persons/:personId/assets`. */
   @Post(":treeId/persons/:personId/uploads/signature")
   uploadSignature(
     @Param("treeId") treeId: string,

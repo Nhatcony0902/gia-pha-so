@@ -4,34 +4,21 @@ import type {
   HideablePersonField,
   PersonCreateInput,
   PersonCreateRelation,
-  PersonSidebarDetail,
-  PersonUpdateInput,
 } from "@family-tree/shared-types";
 import {
   ArrowLeft,
   Baby,
-  Calendar,
-  CalendarDays,
-  CalendarRange,
   Camera,
   ChevronRight,
-  CircleDot,
-  CircleHelp,
   Edit3,
-  Eye,
-  EyeOff,
-  Flower2,
   Heart,
-  HeartPulse,
   Link2,
-  Mars,
   Save,
   Search,
   Trash2,
   Upload,
   UserPlus,
   UsersRound,
-  Venus,
   X,
 } from "lucide-react";
 import { Select } from "../components/ui/Select";
@@ -46,9 +33,7 @@ import {
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import {
-  addPersonImage,
   createPerson,
-  deletePersonImage,
   getPersonDetail,
   getPersonLinkCandidates,
   getTreeGraph,
@@ -67,234 +52,27 @@ import {
 } from "../features/kinship/useKinship";
 import { personLabel } from "../lib/person-label";
 import {
-  fieldVisibilityKey,
-  hideableFieldLabel,
-  SENSITIVE_FIELDS,
-} from "../features/sharing/person-fields";
+  emptyProfileForm as emptyForm,
+  ProfileSections,
+  toggleHiddenField,
+  toProfileForm as toForm,
+  toProfilePayload as toPayload,
+} from "../features/person-profile/ProfileForm";
+import { uploadAssetFile } from "../features/archive/api";
+import {
+  DEFAULT_ARCHIVE_LIMITS,
+  ProfileAssets,
+} from "../features/archive/ProfileAssets";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
   formLabelClass,
-  formTextareaClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
 
-type Field = {
-  key: keyof PersonUpdateInput;
-  label: string;
-  type?:
-    | "date"
-    | "textarea"
-    | "gender"
-    | "precision"
-    | "boolean"
-    | "aliases"
-    | "json"
-    | "number"
-    | "leap";
-  span?: boolean;
-  min?: number;
-  max?: number;
-  hint?: string;
-};
-const sections: Array<{ title: string; fields: Field[] }> = [
-  {
-    title: "Thông tin định danh",
-    fields: [
-      { key: "fullName", label: "Họ và tên" },
-      { key: "preferredName", label: "Tên thường gọi" },
-      { key: "title", label: "Danh xưng / học hàm" },
-      { key: "maidenName", label: "Tên trước hôn nhân" },
-      {
-        key: "aliases",
-        label: "Tên khác (phân cách bằng dấu phẩy)",
-        type: "aliases",
-        span: true,
-      },
-      { key: "gender", label: "Giới tính", type: "gender" },
-      { key: "identificationCode", label: "Mã định danh" },
-      { key: "bloodType", label: "Nhóm máu" },
-    ],
-  },
-  {
-    title: "Sinh – mất",
-    fields: [
-      { key: "birthDate", label: "Ngày sinh", type: "date" },
-      {
-        key: "birthDatePrecision",
-        label: "Độ chính xác ngày sinh",
-        type: "precision",
-      },
-      { key: "birthPlace", label: "Nơi sinh" },
-      { key: "isDeceased", label: "Đã mất", type: "boolean" },
-      { key: "deathDate", label: "Ngày mất", type: "date" },
-      {
-        key: "deathDatePrecision",
-        label: "Độ chính xác ngày mất",
-        type: "precision",
-      },
-      { key: "deathPlace", label: "Nơi mất" },
-      { key: "burialPlace", label: "Nơi an táng" },
-      {
-        key: "deathLunarDay",
-        label: "Ngày giỗ âm lịch – ngày",
-        type: "number",
-        min: 1,
-        max: 30,
-        hint: "Để trống thì tự tính từ ngày mất",
-      },
-      {
-        key: "deathLunarMonth",
-        label: "Ngày giỗ âm lịch – tháng",
-        type: "number",
-        min: 1,
-        max: 12,
-      },
-      { key: "deathLunarLeap", label: "Mất vào tháng nhuận", type: "leap" },
-    ],
-  },
-  {
-    title: "Quê quán và nơi cư trú",
-    fields: [
-      { key: "hometown", label: "Quê quán" },
-      { key: "currentResidence", label: "Nơi ở hiện tại" },
-      { key: "address", label: "Địa chỉ", span: true },
-      { key: "nationality", label: "Quốc tịch" },
-      { key: "ethnicity", label: "Dân tộc" },
-      { key: "religion", label: "Tôn giáo" },
-    ],
-  },
-  {
-    title: "Học tập và công việc",
-    fields: [
-      { key: "occupation", label: "Nghề nghiệp" },
-      { key: "employer", label: "Nơi công tác" },
-      { key: "education", label: "Học vấn", type: "textarea", span: true },
-    ],
-  },
-  {
-    title: "Liên hệ",
-    fields: [
-      { key: "phone", label: "Số điện thoại" },
-      { key: "email", label: "Email" },
-      {
-        key: "socialLinks",
-        label: "Liên kết mạng xã hội (JSON)",
-        type: "json",
-        span: true,
-      },
-    ],
-  },
-  {
-    title: "Tiểu sử và ghi chú",
-    fields: [
-      { key: "biography", label: "Tiểu sử", type: "textarea", span: true },
-      { key: "notes", label: "Ghi chú", type: "textarea", span: true },
-    ],
-  },
-];
-
-const toForm = (person: PersonSidebarDetail): Record<string, unknown> => ({
-  ...person,
-  birthDate: person.birthDate?.slice(0, 10) ?? "",
-  deathDate: person.deathDate?.slice(0, 10) ?? "",
-  aliases: person.aliases.join(", "),
-  socialLinks: person.socialLinks
-    ? JSON.stringify(person.socialLinks, null, 2)
-    : "",
-});
-
-const emptyForm: Record<string, unknown> = {
-  fullName: "",
-  gender: "UNKNOWN",
-  isDeceased: false,
-  deathLunarLeap: false,
-  aliases: "",
-  socialLinks: "",
-  hiddenFields: [...SENSITIVE_FIELDS],
-};
-
-const toPayload = (form: Record<string, unknown>): PersonUpdateInput => {
-  let socialLinks: Record<string, string> | null = null;
-  if (String(form.socialLinks ?? "").trim())
-    socialLinks = JSON.parse(String(form.socialLinks));
-  const payload: PersonUpdateInput = {};
-  for (const section of sections)
-    for (const field of section.fields) {
-      const value = form[field.key];
-      if (field.type === "aliases")
-        payload.aliases = String(value ?? "")
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-      else if (field.type === "json") payload.socialLinks = socialLinks;
-      else if (field.type === "number")
-        (payload as Record<string, unknown>)[field.key] =
-          value === "" || value === null || value === undefined
-            ? null
-            : Number(value);
-      else if (field.type === "leap") payload.deathLunarLeap = Boolean(value);
-      else if (field.type === "date")
-        (payload as Record<string, unknown>)[field.key] = value
-          ? new Date(`${value}T00:00:00.000Z`).toISOString()
-          : null;
-      else
-        (payload as Record<string, unknown>)[field.key] =
-          value === "" ? null : value;
-    }
-  payload.avatarUrl = (form.avatarUrl as string) || null;
-  payload.avatarPublicId = (form.avatarPublicId as string) || null;
-  if (Array.isArray(form.hiddenFields))
-    payload.hiddenFields = form.hiddenFields as HideablePersonField[];
-  return payload;
-};
-
 type RelationKind = "CHILD" | "SPOUSE" | "PARENT";
-
-/** Tên trường kèm nút ẩn/hiện cho người sửa được hồ sơ. */
-function FieldLabel({
-  field,
-  hiddenFields,
-  editing,
-  onToggle,
-}: {
-  field: Field;
-  hiddenFields: HideablePersonField[] | null;
-  editing: boolean;
-  onToggle: (key: HideablePersonField) => void;
-}) {
-  const key = fieldVisibilityKey[field.key];
-  const hidden = Boolean(key && hiddenFields?.includes(key));
-  return (
-    <span className="order-first flex items-center justify-between gap-2">
-      <span>
-        {field.label}
-        {field.key === "fullName" && " *"}
-      </span>
-      {key && hiddenFields && (
-        <button
-          type="button"
-          disabled={!editing}
-          onClick={(event) => {
-            event.preventDefault();
-            onToggle(key);
-          }}
-          title={
-            hidden
-              ? "Đang ẩn: chỉ người sửa được hồ sơ thấy. Bấm để hiện."
-              : "Đang hiện cho mọi thành viên. Bấm để ẩn."
-          }
-          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${hidden ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-[#e6efe9] text-accent-deep"}`}
-        >
-          {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
-          {hidden ? "Ẩn" : "Hiện"}
-        </button>
-      )}
-    </span>
-  );
-}
 
 export function PersonDetailPage() {
   const { treeId = "", personId = "" } = useParams();
@@ -424,24 +202,13 @@ export function PersonDetailPage() {
       }
       client.setQueryData(["person", treeId, person.id], savedPerson);
       if (isCreating && pendingImages.length) {
-        for (const [index, pendingImage] of pendingImages.entries()) {
+        for (const pendingImage of pendingImages) {
           try {
-            const image = await uploadPersonImage(
-              treeId,
-              person.id,
+            await uploadAssetFile(
+              { type: "person", treeId, personId: person.id },
               pendingImage.file,
+              DEFAULT_ARCHIVE_LIMITS,
             );
-            await addPersonImage(treeId, person.id, {
-              url: image.secure_url,
-              publicId: image.public_id,
-              caption: null,
-              takenAt: null,
-              width: image.width,
-              height: image.height,
-              format: image.format,
-              bytes: image.bytes,
-              sortOrder: index,
-            });
           } catch {
             failedImageCount += 1;
           }
@@ -554,60 +321,26 @@ export function PersonDetailPage() {
     creationTree.data?.tree.visibility ??
     query.data?.visibleTrees.find((tree) => tree.id === treeId)?.visibility;
   /** Ẩn/hiện một trường. Hiện trường nhạy cảm thì cảnh báo trước. */
-  const toggleHidden = async (key: HideablePersonField) => {
-    const current = Array.isArray(form.hiddenFields)
-      ? (form.hiddenFields as HideablePersonField[])
-      : [];
-    const hidden = current.includes(key);
-    if (hidden && SENSITIVE_FIELDS.includes(key)) {
-      const accepted = await notice.confirm(
-        `Hiện ${hideableFieldLabel[key].toLowerCase()}?`,
-        `Thông tin này sẽ hiển thị cho mọi thành viên của gia phả${
-          treeVisibility === "PUBLIC"
-            ? ". Gia phả đang công khai nên người chưa đăng nhập cũng sẽ thấy"
-            : ""
-        }.`,
-      );
-      if (!accepted) return;
-    }
-    setForm((value) => ({
-      ...value,
-      hiddenFields: hidden
-        ? current.filter((item) => item !== key)
-        : [...current, key],
-    }));
-  };
-  const upload = async (file: File, avatar: boolean) => {
+  const toggleHidden = (key: HideablePersonField) =>
+    toggleHiddenField(
+      key,
+      form,
+      setForm,
+      notice.confirm,
+      treeVisibility === "PUBLIC",
+    );
+  /** Ảnh đại diện: tải lên rồi chờ bấm Lưu. Ảnh, tài liệu khác thêm ở mục tư liệu của hồ sơ. */
+  const upload = async (file: File) => {
     setUploading(true);
     try {
       const image = await uploadPersonImage(treeId, personId, file);
-      if (avatar) {
-        setForm((current) => ({
-          ...current,
-          avatarUrl: image.secure_url,
-          avatarPublicId: image.public_id,
-        }));
-        setEditing(true);
-      } else {
-        await addPersonImage(treeId, personId, {
-          url: image.secure_url,
-          publicId: image.public_id,
-          caption: null,
-          takenAt: null,
-          width: image.width,
-          height: image.height,
-          format: image.format,
-          bytes: image.bytes,
-          sortOrder: query.data?.images.length ?? 0,
-        });
-        await client.invalidateQueries({
-          queryKey: ["person", treeId, personId],
-        });
-      }
-      notice.toast(
-        avatar ? "Ảnh đại diện đã sẵn sàng, hãy bấm Lưu" : "Đã thêm ảnh",
-        "success",
-      );
+      setForm((current) => ({
+        ...current,
+        avatarUrl: image.secure_url,
+        avatarPublicId: image.public_id,
+      }));
+      setEditing(true);
+      notice.toast("Ảnh đại diện đã sẵn sàng, hãy bấm Lưu", "success");
     } catch (error) {
       notice.alert(
         "Không thể tải ảnh",
@@ -958,7 +691,13 @@ export function PersonDetailPage() {
                 </section>
                 <section className={`${surfaceCardClass} p-5`}>
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="m-0 font-display text-xl">Thư viện ảnh</h2>
+                    <div>
+                      <h2 className="m-0 font-display text-xl">Thư viện ảnh</h2>
+                      <p className="m-0 text-xs text-ink-subtle">
+                        Tải lên sau khi lưu, mặc định ẩn. Thêm tài liệu, liên kết
+                        trong trang hồ sơ sau khi tạo.
+                      </p>
+                    </div>
                     <label
                       className={`${compactPrimaryButtonClass} cursor-pointer`}
                     >
@@ -1034,45 +773,13 @@ export function PersonDetailPage() {
                     onChange={setRelation}
                   />
                 )}
-                {sections.map((section) => (
-                  <section
-                    key={section.title}
-                    className={`${surfaceCardClass} p-5`}
-                  >
-                    <h2 className="mt-0 mb-4 font-display text-xl">
-                      {section.title}
-                    </h2>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      {section.fields.map((field) => (
-                        <label
-                          key={field.key}
-                          className={`${formLabelClass} ${field.span ? "md:col-span-2" : ""}`}
-                        >
-                          {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Ẩn/Hiện. */}
-                          <FieldInput
-                            field={field}
-                            value={form[field.key]}
-                            disabled={false}
-                            onChange={(value) =>
-                              setForm((current) => ({
-                                ...current,
-                                [field.key]: value,
-                              }))
-                            }
-                          />
-                          <FieldLabel
-                            field={field}
-                            hiddenFields={
-                              form.hiddenFields as HideablePersonField[]
-                            }
-                            editing
-                            onToggle={(key) => void toggleHidden(key)}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                <ProfileSections
+                  form={form}
+                  setForm={setForm}
+                  editing
+                  hiddenFields={form.hiddenFields as HideablePersonField[]}
+                  onToggleHidden={(key) => void toggleHidden(key)}
+                />
               </div>
             </div>
           )}
@@ -1225,7 +932,7 @@ export function PersonDetailPage() {
                       disabled={uploading}
                       onChange={(event) =>
                         event.target.files?.[0] &&
-                        upload(event.target.files[0], true)
+                        upload(event.target.files[0])
                       }
                     />
                   </label>
@@ -1332,222 +1039,44 @@ export function PersonDetailPage() {
                 </p>
               )}
             </section>
-            <section className={`${surfaceCardClass} p-5`}>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="m-0 font-display text-xl">Thư viện ảnh</h2>
-                </div>
-                {canEdit && (
-                  <label
-                    className={`${compactPrimaryButtonClass} cursor-pointer`}
-                  >
-                    <Upload size={16} /> {uploading ? "Đang tải…" : "Thêm ảnh"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      disabled={uploading}
-                      onChange={(event) =>
-                        Array.from(event.target.files ?? []).forEach(
-                          (file) => void upload(file, false),
-                        )
-                      }
-                    />
-                  </label>
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                {person.images.map((image) => (
-                  <figure
-                    key={image.id}
-                    className="group relative m-0 aspect-square overflow-hidden rounded-xl bg-[#e7ede9]"
-                  >
-                    <img
-                      src={image.url}
-                      alt={image.caption ?? "Ảnh thành viên"}
-                      className="size-full object-cover"
-                    />
-                    {canEdit && (
-                      <button
-                        type="button"
-                        aria-label="Xóa ảnh"
-                        onClick={async () => {
-                          if (
-                            await notice.confirm(
-                              "Xóa ảnh",
-                              "Ảnh sẽ bị xóa và không thể khôi phục.",
-                            )
-                          ) {
-                            await deletePersonImage(treeId, personId, image.id);
-                            await client.invalidateQueries({
-                              queryKey: ["person", treeId, personId],
-                            });
-                          }
-                        }}
-                        className="absolute top-2 right-2 grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-black/65 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </figure>
-                ))}
-                {!person.images.length && (
-                  <p className="col-span-full py-8 text-center text-ink-subtle">
-                    Chưa có ảnh liên quan.
-                  </p>
-                )}
-              </div>
-            </section>
+            <ProfileAssets
+              target={{ type: "person", treeId, personId }}
+              assets={person.assets}
+              canUpload={canEdit}
+              treeId={treeId}
+              archivePersonId={person.id}
+              onChanged={() =>
+                void Promise.all([
+                  client.invalidateQueries({ queryKey: ["person", treeId, personId] }),
+                  client.invalidateQueries({ queryKey: ["archive", treeId] }),
+                  client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
+                ])
+              }
+              hint={
+                canEdit
+                  ? person.mappedToMe
+                    ? "Ảnh, tài liệu ở đây lưu trên trang cá nhân của bạn. Mục mới mặc định ẩn; bật Hiện để mọi thành viên thấy trong kho lưu trữ."
+                    : "Mục mới mặc định ẩn, chỉ người sửa được hồ sơ thấy. Bật Hiện để mọi thành viên thấy trong kho lưu trữ."
+                  : undefined
+              }
+            />
           </aside>
           <div className="grid gap-5">
-            {sections.map((section) => (
-              <section
-                key={section.title}
-                className={`${surfaceCardClass} p-5`}
-              >
-                <h2 className="mt-0 mb-4 font-display text-xl">
-                  {section.title}
-                </h2>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {section.fields.map((field) => (
-                    <label
-                      key={field.key}
-                      className={`${formLabelClass} ${field.span ? "md:col-span-2" : ""}`}
-                    >
-                      <FieldInput
-                        field={field}
-                        value={form[field.key]}
-                        disabled={!editing}
-                        onChange={(value) =>
-                          setForm((current) => ({
-                            ...current,
-                            [field.key]: value,
-                          }))
-                        }
-                      />
-                      <FieldLabel
-                        field={field}
-                        hiddenFields={
-                          canEdit && Array.isArray(form.hiddenFields)
-                            ? (form.hiddenFields as HideablePersonField[])
-                            : null
-                        }
-                        editing={editing}
-                        onToggle={(key) => void toggleHidden(key)}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </section>
-            ))}
+            <ProfileSections
+              form={form}
+              setForm={setForm}
+              editing={editing}
+              hiddenFields={
+                canEdit && Array.isArray(form.hiddenFields)
+                  ? (form.hiddenFields as HideablePersonField[])
+                  : null
+              }
+              onToggleHidden={(key) => void toggleHidden(key)}
+            />
           </div>
         </div>
       </div>
     </main>
-  );
-}
-
-function FieldInput({
-  field,
-  value,
-  disabled,
-  onChange,
-}: {
-  field: Field;
-  value: unknown;
-  disabled: boolean;
-  onChange: (value: unknown) => void;
-}) {
-  const common = formInputClass;
-  if (field.type === "textarea" || field.type === "json")
-    return (
-      <textarea
-        rows={field.type === "json" ? 4 : 3}
-        className={formTextareaClass}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  if (field.type === "gender")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(value ?? "UNKNOWN")}
-        onChange={onChange}
-        options={[
-          { value: "MALE", label: "Nam", icon: Mars },
-          { value: "FEMALE", label: "Nữ", icon: Venus },
-          { value: "OTHER", label: "Khác", icon: CircleDot },
-          { value: "UNKNOWN", label: "Chưa rõ", icon: CircleHelp },
-        ]}
-      />
-    );
-  if (field.type === "precision")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(next) => onChange(next || null)}
-        options={[
-          { value: "", label: "Chưa xác định", icon: CircleHelp },
-          { value: "DAY", label: "Chính xác đến ngày", icon: CalendarDays },
-          { value: "MONTH", label: "Chính xác đến tháng", icon: CalendarRange },
-          { value: "YEAR", label: "Chính xác đến năm", icon: Calendar },
-        ]}
-      />
-    );
-  if (field.type === "boolean" || field.type === "leap")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(Boolean(value))}
-        onChange={(next) => onChange(next === "true")}
-        options={
-          field.type === "leap"
-            ? [
-                { value: "false", label: "Không" },
-                { value: "true", label: "Có, tháng nhuận" },
-              ]
-            : [
-                { value: "false", label: "Còn sống", icon: HeartPulse },
-                { value: "true", label: "Đã mất", icon: Flower2 },
-              ]
-        }
-      />
-    );
-  if (field.type === "number")
-    return (
-      <input
-        type="number"
-        inputMode="numeric"
-        min={field.min}
-        max={field.max}
-        placeholder={field.hint}
-        className={common}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  return (
-    <input
-      type={
-        field.type === "date"
-          ? "date"
-          : field.key === "email"
-            ? "email"
-            : "text"
-      }
-      className={common}
-      disabled={disabled}
-      value={String(value ?? "")}
-      onChange={(event) => onChange(event.target.value)}
-    />
   );
 }
 

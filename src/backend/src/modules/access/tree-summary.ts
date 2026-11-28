@@ -10,6 +10,7 @@ export const summaryInclude = (userId: string) => ({
       role: true,
       personId: true,
       canCreateEvent: true,
+      canContributeArchive: true,
       _count: { select: { grants: true } },
     },
   },
@@ -28,6 +29,7 @@ export function treeSummary(tree: {
     role: TreeRole;
     personId: string | null;
     canCreateEvent: boolean;
+    canContributeArchive: boolean;
     _count: { grants: number };
   }[];
 }): FamilyTreeSummary {
@@ -45,6 +47,7 @@ export function treeSummary(tree: {
     visibility: tree.visibility,
     myPersonId: membership?.personId ?? null,
     canCreateEvent: isOwner || Boolean(membership?.canCreateEvent),
+    canContributeArchive: isOwner || Boolean(membership?.canContributeArchive),
     canDelegate: isOwner || (membership?._count.grants ?? 0) > 0,
   };
 }

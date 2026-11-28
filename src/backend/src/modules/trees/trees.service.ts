@@ -23,7 +23,9 @@ import type {
   RelatedPerson,
 } from "@family-tree/shared-types";
 import {
+  destroyAsset,
   destroyPrivateFile,
+  optionalCloudinary,
   requireCloudinary,
 } from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -42,8 +44,15 @@ import { audit } from "../access/audit.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
 import { coverage, type Removal } from "../access/tree-graph.js";
 import { allocatePersonCode, linkedPersons } from "../access/person-code.js";
+import { personAssets } from "../archive/asset-view.js";
+import { destroyStoredFiles } from "../archive/assets.service.js";
+import {
+  assertLunarDeathDate,
+  assertProfileWrite,
+  profileWriteData,
+} from "../profile/profile-data.js";
+import { UserProfileService } from "../profile/user-profile.service.js";
 import type {
-  AddPersonImageDto,
   CreatePersonDto,
   CreateRelationshipDto,
   CreateTreeDto,
@@ -60,29 +69,41 @@ type Db = PrismaService | Prisma.TransactionClient;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
-/** Ngày giỗ âm lịch nhập tay phải có đủ cả ngày lẫn tháng, hoặc để trống cả hai. */
-function assertLunarDeathDate(
-  day: number | null | undefined,
-  month: number | null | undefined,
-) {
-  const hasDay = day !== null && day !== undefined;
-  const hasMonth = month !== null && month !== undefined;
-  if (!hasDay && !hasMonth) return;
-  const valid =
-    hasDay &&
-    hasMonth &&
-    Number.isInteger(day) &&
-    Number.isInteger(month) &&
-    day >= 1 &&
-    day <= 30 &&
-    month >= 1 &&
-    month <= 12;
-  if (!valid)
-    throw new BadRequestException({
-      code: "INVALID_LUNAR_DEATH_DATE",
-      message:
-        "Ngày giỗ âm lịch cần đủ ngày (1–30) và tháng (1–12), hoặc để trống cả hai",
-    });
+/** Các trường của một dòng danh sách thành viên (đã ẩn trường theo quyền trước khi gọi). */
+function personListFields(person: Prisma.PersonGetPayload<object>) {
+  return {
+    id: person.id,
+    fullName: person.fullName,
+    preferredName: person.preferredName,
+    gender: person.gender,
+    avatarUrl: person.avatarUrl,
+    birthDate: iso(person.birthDate),
+    birthDatePrecision: person.birthDatePrecision,
+    birthPlace: person.birthPlace,
+    deathDate: iso(person.deathDate),
+    deathDatePrecision: person.deathDatePrecision,
+    deathPlace: person.deathPlace,
+    isDeceased: person.isDeceased,
+    hometown: person.hometown,
+    currentResidence: person.currentResidence,
+    nationality: person.nationality,
+    ethnicity: person.ethnicity,
+    religion: person.religion,
+    occupation: person.occupation,
+    phone: person.phone,
+    email: person.email,
+    aliases: person.aliases,
+    title: person.title,
+    maidenName: person.maidenName,
+    education: person.education,
+    employer: person.employer,
+    address: person.address,
+    bloodType: person.bloodType,
+    burialPlace: person.burialPlace,
+    deathLunarDay: person.deathLunarDay,
+    deathLunarMonth: person.deathLunarMonth,
+    deathLunarLeap: person.deathLunarLeap,
+  };
 }
 
 const structureForbidden = () =>
@@ -122,6 +143,7 @@ export class TreesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    @Inject(UserProfileService) private readonly profiles: UserProfileService,
   ) {}
 
   private relationshipSummary(relationship: Relationship) {
@@ -260,7 +282,7 @@ export class TreesService {
 
   async deleteTree(treeId: string, userId: string) {
     const tree = await this.ownedTree(treeId, userId);
-    const [memberships, bookFiles] = await Promise.all([
+    const [memberships, bookFiles, assets] = await Promise.all([
       this.prisma.familyTreePerson.findMany({
         where: { treeId },
         select: { personId: true },
@@ -268,6 +290,11 @@ export class TreesService {
       this.prisma.familyBookFile.findMany({
         where: { treeId },
         select: { publicId: true },
+      }),
+      // Tư liệu của kho và sự kiện xóa theo gia phả. Tư liệu hồ sơ người vẫn còn nếu người đó ở gia phả khác.
+      this.prisma.asset.findMany({
+        where: { treeId },
+        select: { publicId: true, resourceType: true, isPrivate: true, url: true },
       }),
     ]);
     await this.prisma.$transaction(async (tx) => {
@@ -294,6 +321,7 @@ export class TreesService {
       } catch {
         // Cloudinary chưa cấu hình thì không có gì để dọn.
       }
+    await destroyStoredFiles(assets);
     return { success: true };
   }
 
@@ -350,30 +378,10 @@ export class TreesService {
     });
     return {
       tree: treeSummary(tree),
-      persons: memberships.map(({ person: raw, code }) => {
-        const person = redactPerson(raw, access.canEditProfile(raw.id));
-        return {
-          id: person.id,
-          code,
-          fullName: person.fullName,
-          preferredName: person.preferredName,
-          gender: person.gender,
-          avatarUrl: person.avatarUrl,
-          birthDate: iso(person.birthDate),
-          birthPlace: person.birthPlace,
-          deathDate: iso(person.deathDate),
-          deathPlace: person.deathPlace,
-          isDeceased: person.isDeceased,
-          hometown: person.hometown,
-          currentResidence: person.currentResidence,
-          nationality: person.nationality,
-          ethnicity: person.ethnicity,
-          religion: person.religion,
-          occupation: person.occupation,
-          phone: person.phone,
-          email: person.email,
-        };
-      }),
+      persons: memberships.map(({ person: raw, code }) => ({
+        ...personListFields(redactPerson(raw, access.canEditProfile(raw.id))),
+        code,
+      })),
     };
   }
 
@@ -519,24 +527,7 @@ export class TreesService {
       const mappedUser = mapped.get(raw.id);
       const person = redactPerson(raw, !mappedUser || mappedUser === userId);
       candidates.set(person.id, {
-        id: person.id,
-        fullName: person.fullName,
-        preferredName: person.preferredName,
-        gender: person.gender,
-        avatarUrl: person.avatarUrl,
-        birthDate: iso(person.birthDate),
-        birthPlace: person.birthPlace,
-        deathDate: iso(person.deathDate),
-        deathPlace: person.deathPlace,
-        isDeceased: person.isDeceased,
-        hometown: person.hometown,
-        currentResidence: person.currentResidence,
-        nationality: person.nationality,
-        ethnicity: person.ethnicity,
-        religion: person.religion,
-        occupation: person.occupation,
-        phone: person.phone,
-        email: person.email,
+        ...personListFields(person),
         sourceTrees: [tree],
       });
     }
@@ -996,10 +987,7 @@ export class TreesService {
       where: { treeId_personId: { treeId, personId } },
       include: {
         person: {
-          include: {
-            images: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
-            _count: { select: { familyTrees: true } },
-          },
+          include: { _count: { select: { familyTrees: true } } },
         },
       },
     });
@@ -1239,18 +1227,17 @@ export class TreesService {
       deathLunarDay: person.deathLunarDay,
       deathLunarMonth: person.deathLunarMonth,
       deathLunarLeap: person.deathLunarLeap,
-      images: person.images.map((image) => ({
-        id: image.id,
-        url: image.url,
-        publicId: image.publicId,
-        caption: image.caption,
-        takenAt: iso(image.takenAt),
-        width: image.width,
-        height: image.height,
-        format: image.format,
-        bytes: image.bytes,
-        sortOrder: image.sortOrder,
-      })),
+      assets: await personAssets(this.prisma, {
+        personId,
+        // Tư liệu trang cá nhân chỉ hiện ở gia phả tài khoản đó đã liên kết hồ sơ.
+        mappedUserId: access.isMappedHere(personId) ? (mappedUser ?? null) : null,
+        viewer: {
+          userId,
+          treeId,
+          isOwner: access.isOwner,
+          canEditProfile: (id) => access.canEditProfile(id),
+        },
+      }),
       visibleTrees: visibleMemberships.map(({ tree: visibleTree }) => ({
         ...treeSummary(visibleTree),
         relatives: relativesByTree.get(visibleTree.id) ?? [],
@@ -1297,16 +1284,19 @@ export class TreesService {
     userId: string,
     body: UpdatePersonDto,
   ) {
-    const { person: current } = await this.editablePerson(
+    const { access, person: current } = await this.editablePerson(
       treeId,
       personId,
       userId,
     );
-    await this.writePerson(personId, current, body);
+    // Hồ sơ của chính mình: lưu vào trang cá nhân, trang cá nhân ghi tiếp vào mọi hồ sơ đã liên kết.
+    if (access.mapped.get(personId) === userId)
+      await this.profiles.save(userId, body);
+    else await this.writePerson(personId, current, body);
     return this.person(treeId, personId, userId);
   }
 
-  /** Ghi hồ sơ, dùng chung cho trang gia phả và trang cá nhân. Quyền đã kiểm tra trước. */
+  /** Ghi hồ sơ người chưa liên kết tài khoản. Quyền đã kiểm tra trước. */
   async writePerson(
     personId: string,
     current: {
@@ -1315,42 +1305,10 @@ export class TreesService {
     },
     body: UpdatePersonDto,
   ) {
-    assertLunarDeathDate(
-      body.deathLunarDay === undefined
-        ? current.deathLunarDay
-        : body.deathLunarDay,
-      body.deathLunarMonth === undefined
-        ? current.deathLunarMonth
-        : body.deathLunarMonth,
-    );
-    if (body.fullName !== undefined && !body.fullName.trim())
-      throw new BadRequestException({
-        code: "PERSON_NAME_REQUIRED",
-        message: "Họ và tên thành viên không được để trống",
-      });
-    const { birthDate, deathDate, socialLinks, hiddenFields, ...fields } = body;
+    assertProfileWrite(body, current);
     await this.prisma.person.update({
       where: { id: personId },
-      data: {
-        ...fields,
-        ...(body.fullName !== undefined
-          ? { fullName: body.fullName.trim() }
-          : {}),
-        ...(birthDate !== undefined
-          ? { birthDate: birthDate ? new Date(birthDate) : null }
-          : {}),
-        ...(deathDate !== undefined
-          ? { deathDate: deathDate ? new Date(deathDate) : null }
-          : {}),
-        ...(socialLinks !== undefined
-          ? {
-              socialLinks: socialLinks === null ? Prisma.JsonNull : socialLinks,
-            }
-          : {}),
-        ...(hiddenFields !== undefined
-          ? { hiddenFields: normalizeHiddenFields(hiddenFields) }
-          : {}),
-      },
+      data: profileWriteData(body) as Prisma.PersonUpdateInput,
     });
   }
 
@@ -1449,42 +1407,7 @@ export class TreesService {
     });
   }
 
-  async addPersonImage(
-    treeId: string,
-    personId: string,
-    userId: string,
-    body: AddPersonImageDto,
-  ) {
-    await this.editablePerson(treeId, personId, userId);
-    return this.prisma.personImage.create({
-      data: {
-        ...body,
-        takenAt: body.takenAt ? new Date(body.takenAt) : null,
-        personId,
-      },
-    });
-  }
-
-  async deletePersonImage(
-    treeId: string,
-    personId: string,
-    imageId: string,
-    userId: string,
-  ) {
-    await this.editablePerson(treeId, personId, userId);
-    const image = await this.prisma.personImage.findFirst({
-      where: { id: imageId, personId },
-    });
-    if (!image)
-      throw new NotFoundException({
-        code: "IMAGE_NOT_FOUND",
-        message: "Không tìm thấy ảnh",
-      });
-    await this.destroyCloudinaryAsset(image.publicId);
-    await this.prisma.personImage.delete({ where: { id: imageId } });
-    return { success: true };
-  }
-
+  /** Chữ ký tải ảnh đại diện của hồ sơ. Ảnh, file trong hồ sơ dùng route tư liệu của hồ sơ. */
   async cloudinarySignature(
     treeId: string,
     personId: string,
@@ -1511,28 +1434,9 @@ export class TreesService {
     return { cloudName, apiKey, timestamp, signature, folder };
   }
 
+  /** Xóa ảnh đại diện cũ của gia phả. Cloudinary chưa cấu hình thì bỏ qua. */
   private async destroyCloudinaryAsset(publicId: string) {
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-    const apiKey = process.env.CLOUDINARY_API_KEY;
-    const secret = process.env.CLOUDINARY_API_SECRET;
-    if (!cloudName || !apiKey || !secret) return;
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signature = createHash("sha1")
-      .update(`public_id=${publicId}&timestamp=${timestamp}${secret}`)
-      .digest("hex");
-    const body = new FormData();
-    body.set("public_id", publicId);
-    body.set("timestamp", String(timestamp));
-    body.set("api_key", apiKey);
-    body.set("signature", signature);
-    const response = await fetch(
-      `https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`,
-      { method: "POST", body },
-    );
-    if (!response.ok)
-      throw new ServiceUnavailableException({
-        code: "CLOUDINARY_DELETE_FAILED",
-        message: "Không thể xóa ảnh trên Cloudinary",
-      });
+    const config = optionalCloudinary();
+    if (config) await destroyAsset(config, publicId, "image");
   }
 }

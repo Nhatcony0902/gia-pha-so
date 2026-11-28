@@ -7,6 +7,8 @@ import type {
   TreeRole,
 } from "@family-tree/shared-types";
 import {
+  Archive,
+  ArchiveX,
   CalendarDays,
   CalendarMinus,
   CalendarPlus,
@@ -78,6 +80,9 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   GRANT_REMOVED: { label: "Thu hồi quản lý nhánh", icon: GitBranch, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   EVENT_CREATE_GRANTED: { label: "Cho phép tạo sự kiện", icon: CalendarPlus, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
   EVENT_CREATE_REVOKED: { label: "Bỏ quyền tạo sự kiện", icon: CalendarMinus, tone: "bg-[#fdf0ed] text-[#a33d32]" },
+  ARCHIVE_CONTRIBUTE_GRANTED: { label: "Cho phép đóng góp kho lưu trữ", icon: Archive, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
+  ARCHIVE_CONTRIBUTE_REVOKED: { label: "Bỏ quyền đóng góp kho lưu trữ", icon: ArchiveX, tone: "bg-[#fdf0ed] text-[#a33d32]" },
+  PROFILE_SYNCED: { label: "Hồ sơ cập nhật theo trang cá nhân", icon: UserCog, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_LINKED: { label: "Liên kết hồ sơ", icon: Link2, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_JOINED: { label: "Tham gia gia phả", icon: UserPlus, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_UNLINKED: { label: "Gỡ liên kết hồ sơ", icon: Unlink, tone: "bg-[#fdf0ed] text-[#a33d32]" },
@@ -326,6 +331,11 @@ function MemberRow({
               Tạo sự kiện
             </Badge>
           )}
+          {member.role !== "OWNER" && !member.canContributeArchive && (
+            <Badge tone="muted" icon={ArchiveX}>
+              Không tải vào kho
+            </Badge>
+          )}
         </div>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-subtle">
           <Mail size={12} className="shrink-0" />
@@ -405,6 +415,9 @@ function MemberEditDialog({
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [added, setAdded] = useState<string[]>([]);
   const [canCreateEvent, setCanCreateEvent] = useState(member.canCreateEvent);
+  const [canContributeArchive, setCanContributeArchive] = useState(
+    member.canContributeArchive,
+  );
   const refresh = () => {
     for (const key of ["tree-members", "delegation", "tree-graph", "audit", "person", "trees"])
       client.invalidateQueries({ queryKey: [key] });
@@ -419,7 +432,8 @@ function MemberEditDialog({
   const dirty =
     removed.size > 0 ||
     added.length > 0 ||
-    (isOwner && canCreateEvent !== member.canCreateEvent);
+    (isOwner && canCreateEvent !== member.canCreateEvent) ||
+    (isOwner && canContributeArchive !== member.canContributeArchive);
 
   /** Chọn là thêm luôn. Nhánh con của nhánh vừa thêm bị bỏ vì đã nằm trong nhánh cha. */
   const addBranch = (personId: string) => {
@@ -446,6 +460,9 @@ function MemberEditDialog({
         addBranchIds: added,
         removeGrantIds: [...removed],
         ...(isOwner && canCreateEvent !== member.canCreateEvent ? { canCreateEvent } : {}),
+        ...(isOwner && canContributeArchive !== member.canContributeArchive
+          ? { canContributeArchive }
+          : {}),
       }),
     onSuccess: ({ cascadedCount }) => {
       refresh();
@@ -601,6 +618,21 @@ function MemberEditDialog({
               disabled={busy}
               onChange={setCanCreateEvent}
               label="Được tạo sự kiện"
+            />
+          </section>
+        )}
+
+        {isOwner && (
+          <section className="grid gap-3">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg">
+              <Archive size={18} className="text-accent-deep" /> Kho lưu trữ
+            </h3>
+            <Switch
+              checked={canContributeArchive}
+              disabled={busy}
+              onChange={setCanContributeArchive}
+              label="Được đóng góp kho lưu trữ"
+              description="Tải ảnh, video, tài liệu, liên kết thẳng vào kho và tạo album. Tắt thì vẫn tải được ảnh hồ sơ của mình và ảnh sự kiện (nếu có quyền); các ảnh đó vẫn hiện trong kho."
             />
           </section>
         )}

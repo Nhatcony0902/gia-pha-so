@@ -1,26 +1,27 @@
-import type {
-  FamilyTreeGraph,
-  MarriageStatus,
-  PersonNode,
-  PrimitiveRelationship,
-} from "@family-tree/shared-types";
+import type { MarriageStatus, PersonNode } from "@family-tree/shared-types";
 import type { Edge } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import type { FamilyJunctionFlowNode } from "./FamilyJunctionNode";
 import type { FamilyFlowNode } from "./FamilyPersonNode";
+import {
+  buildUnions,
+  calculateGenerations,
+  type FamilyUnion,
+  type GraphData,
+} from "./model";
 
 const elk = new ELK();
-const PERSON_NODE_WIDTH = 200;
-const PERSON_NODE_HEIGHT = 80;
-const NODE_WIDTH = PERSON_NODE_WIDTH;
-const NODE_HEIGHT = PERSON_NODE_HEIGHT;
 const JUNCTION_SIZE = 1;
 const PARTNER_GAP = 104;
 const FAMILY_GAP = 32;
 const FAMILY_GROUP_GAP = 80;
-const GENERATION_GAP = 190;
+/** Khoảng trống dọc giữa hai đời (từ đáy thẻ đời trên tới đỉnh thẻ đời dưới). */
+const GENERATION_SPACING = 110;
 const LOWERED_PAIR_TOP_GAP = 22;
 const LOWERED_PAIR_LANE_GAP = 18;
+
+export type CardSize = { width: number; height: number };
+export const DEFAULT_CARD_SIZE: CardSize = { width: 200, height: 80 };
 
 export type FamilyTreeFlowNode = FamilyFlowNode | FamilyJunctionFlowNode;
 export type FamilyEdgeData = {
@@ -30,23 +31,14 @@ export type FamilyEdgeData = {
   routeY?: number;
 };
 type FamilyEdge = Edge<FamilyEdgeData>;
-type FamilyUnion = {
-  key: string;
-  firstPersonId: string;
-  secondPersonId: string;
-  relationship?: PrimitiveRelationship;
-  childIds: Set<string>;
-};
-
-const pairKey = (first: string, second: string) =>
-  [first, second].sort().join("::");
 
 const junctionPosition = (centerX: number, centerY: number) => ({
   x: centerX - JUNCTION_SIZE / 2,
   y: centerY - JUNCTION_SIZE / 2,
 });
 
-function relationshipPresentation(status?: MarriageStatus) {
+/** Màu, nét và nhãn của đường nối vợ chồng theo tình trạng hôn nhân (dùng chung các sơ đồ). */
+export function relationshipPresentation(status?: MarriageStatus) {
   switch (status) {
     case "DIVORCED":
       return {
@@ -84,82 +76,6 @@ function relationshipPresentation(status?: MarriageStatus) {
         className: "co-parents",
       };
   }
-}
-
-function buildUnions(graph: FamilyTreeGraph) {
-  const unions = new Map<string, FamilyUnion>();
-  const parentsByChild = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (edge.type !== "PARENT_CHILD") continue;
-    const parents = parentsByChild.get(edge.toPersonId) ?? [];
-    if (!parents.includes(edge.fromPersonId)) parents.push(edge.fromPersonId);
-    parentsByChild.set(edge.toPersonId, parents);
-  }
-  for (const relationship of graph.edges.filter(
-    (edge) => edge.type === "SPOUSE",
-  )) {
-    const pair = [relationship.fromPersonId, relationship.toPersonId].sort();
-    const firstPersonId = pair[0]!;
-    const secondPersonId = pair[1]!;
-    const key = pairKey(firstPersonId, secondPersonId);
-    unions.set(key, {
-      key,
-      firstPersonId,
-      secondPersonId,
-      relationship,
-      childIds: new Set(),
-    });
-  }
-  for (const [childId, parents] of parentsByChild) {
-    if (parents.length < 2) continue;
-    const pair = parents.slice(0, 2).sort();
-    const firstPersonId = pair[0]!;
-    const secondPersonId = pair[1]!;
-    const key = pairKey(firstPersonId, secondPersonId);
-    const union = unions.get(key) ?? {
-      key,
-      firstPersonId,
-      secondPersonId,
-      childIds: new Set<string>(),
-    };
-    union.childIds.add(childId);
-    unions.set(key, union);
-  }
-  return { unions, parentsByChild };
-}
-
-function calculateGenerations(
-  graph: FamilyTreeGraph,
-  unions: Map<string, FamilyUnion>,
-) {
-  const generation = new Map(graph.nodes.map((person) => [person.id, 0]));
-  for (let pass = 0; pass < graph.nodes.length; pass++) {
-    let changed = false;
-    for (const edge of graph.edges) {
-      if (edge.type !== "PARENT_CHILD") continue;
-      const next = (generation.get(edge.fromPersonId) ?? 0) + 1;
-      if (next > (generation.get(edge.toPersonId) ?? 0)) {
-        generation.set(edge.toPersonId, next);
-        changed = true;
-      }
-    }
-    for (const union of unions.values()) {
-      const shared = Math.max(
-        generation.get(union.firstPersonId) ?? 0,
-        generation.get(union.secondPersonId) ?? 0,
-      );
-      if (generation.get(union.firstPersonId) !== shared) {
-        generation.set(union.firstPersonId, shared);
-        changed = true;
-      }
-      if (generation.get(union.secondPersonId) !== shared) {
-        generation.set(union.secondPersonId, shared);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  return generation;
 }
 
 function orderGeneration(
@@ -230,9 +146,6 @@ type PositionedComponent = {
   elkCenter: number;
 };
 
-const componentWidth = (personIds: string[]) =>
-  personIds.length * NODE_WIDTH + (personIds.length - 1) * PARTNER_GAP;
-
 /**
  * Finds the closest non-overlapping starts to the requested starts while
  * preserving component order. This is a one-dimensional isotonic regression:
@@ -288,7 +201,23 @@ function packComponents(components: PositionedComponent[], gaps: number[]) {
   return starts;
 }
 
-export async function layoutGraph(graph: FamilyTreeGraph) {
+/**
+ * Bố cục cây theo đời. Mọi thẻ cùng kích thước `card` nên đổi cỡ thẻ thì tính lại toàn bộ.
+ * Trả thêm `generation` (đời tính từ 0) và `rowY` (tọa độ đỉnh của từng đời) cho dải nền đời.
+ */
+export async function layoutGraph(
+  graph: GraphData,
+  card: CardSize = DEFAULT_CARD_SIZE,
+  /** Đời tính sẵn trên cả cây, để thu gọn nhánh không làm đổi đời của người còn hiện. */
+  knownGenerations?: ReadonlyMap<string, number>,
+) {
+  const PERSON_NODE_WIDTH = card.width;
+  const PERSON_NODE_HEIGHT = card.height;
+  const NODE_WIDTH = PERSON_NODE_WIDTH;
+  const NODE_HEIGHT = PERSON_NODE_HEIGHT;
+  const GENERATION_GAP = PERSON_NODE_HEIGHT + GENERATION_SPACING;
+  const componentWidth = (personIds: string[]) =>
+    personIds.length * NODE_WIDTH + (personIds.length - 1) * PARTNER_GAP;
   const { unions, parentsByChild } = buildUnions(graph);
   const singleParentChildren = new Map<string, string[]>();
   for (const [childId, parentIds] of parentsByChild) {
@@ -315,7 +244,14 @@ export async function layoutGraph(graph: FamilyTreeGraph) {
       ),
     );
   }
-  const generation = calculateGenerations(graph, unions);
+  const generation = knownGenerations
+    ? new Map(
+        graph.nodes.map((person) => [
+          person.id,
+          knownGenerations.get(person.id) ?? 0,
+        ]),
+      )
+    : calculateGenerations(graph, unions);
   const elkResult = await elk.layout({
     id: "root",
     layoutOptions: { "elk.algorithm": "layered", "elk.direction": "DOWN" },
@@ -630,7 +566,11 @@ export async function layoutGraph(graph: FamilyTreeGraph) {
     id: person.id,
     type: "person",
     position: positions.get(person.id) ?? { x: 0, y: 0 },
-    data: { ...people.get(person.id)!, selectedPerson: false },
+    data: {
+      ...people.get(person.id)!,
+      selectedPerson: false,
+      generation: generation.get(person.id) ?? 0,
+    },
   }));
   const edges: FamilyEdge[] = [];
   const pairedChildren = new Set<string>();
@@ -834,5 +774,8 @@ export async function layoutGraph(graph: FamilyTreeGraph) {
       });
     }
   }
-  return { nodes, edges };
+  const rowY = new Map(
+    orderedGenerations.map(([row]) => [row, row * GENERATION_GAP]),
+  );
+  return { nodes, edges, generation, rowY, rowHeight: GENERATION_GAP };
 }

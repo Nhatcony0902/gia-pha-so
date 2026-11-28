@@ -27,6 +27,7 @@ import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
 import { BookPage } from "../pages/BookPage";
 import { TreeOverviewPage } from "../pages/TreeOverviewPage";
+import { ArchivePage } from "../pages/ArchivePage";
 
 function LegacyTreeRedirect() {
   const { treeId } = useParams();
@@ -176,6 +177,14 @@ export function App() {
                     element={
                       <ProtectedRoute>
                         <BookPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/archive"
+                    element={
+                      <ProtectedRoute>
+                        <ArchivePage />
                       </ProtectedRoute>
                     }
                   />

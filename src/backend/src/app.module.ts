@@ -14,6 +14,9 @@ import { BookModule } from "./modules/book/book.module.js";
 import { OverviewModule } from "./modules/overview/overview.module.js";
 import { PublicModule } from "./modules/public/public.module.js";
 import { KinshipModule } from "./modules/kinship/kinship.module.js";
+import { PreferencesModule } from "./modules/preferences/preferences.module.js";
+import { ArchiveModule } from "./modules/archive/archive.module.js";
+import { ProfileSyncModule } from "./modules/profile/profile-sync.module.js";
 
 @Module({
   imports: [
@@ -30,6 +33,9 @@ import { KinshipModule } from "./modules/kinship/kinship.module.js";
     OverviewModule,
     PublicModule,
     KinshipModule,
+    PreferencesModule,
+    ProfileSyncModule,
+    ArchiveModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

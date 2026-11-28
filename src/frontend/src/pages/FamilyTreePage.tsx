@@ -4,17 +4,8 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
 } from "@family-tree/shared-types";
-import {
-  Background,
-  Controls,
-  MiniMap,
-  ReactFlow,
-  useEdgesState,
-  useNodesState,
-  type Edge,
-} from "@xyflow/react";
 import { Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -34,16 +25,7 @@ import {
   canEditRelationship,
   permissionSets,
 } from "../features/family-tree/permissions";
-import {
-  FamilyPersonNode,
-  type FamilyFlowNode,
-} from "../features/family-tree/FamilyPersonNode";
-import { FamilyJunctionNode } from "../features/family-tree/FamilyJunctionNode";
-import { FamilyRelationshipEdge } from "../features/family-tree/FamilyRelationshipEdge";
-import {
-  layoutGraph,
-  type FamilyTreeFlowNode,
-} from "../features/family-tree/layout";
+import { FamilyDiagram } from "../features/family-tree/FamilyDiagram";
 import {
   PersonSidebar,
   RelationshipSidebar,
@@ -61,11 +43,8 @@ import {
   compactSecondaryButtonClass,
 } from "../lib/ui-classes";
 
-const nodeTypes = { person: FamilyPersonNode, junction: FamilyJunctionNode };
-const edgeTypes = { "relationship-route": FamilyRelationshipEdge };
 const routeStateClass =
   "grid min-h-[calc(100vh-var(--app-header-h))] place-content-center justify-items-center gap-[0.8rem] bg-surface-page p-4 text-center text-ink-muted [&>h1]:m-0 [&>h1]:font-display [&>h1]:text-xl [&>h1]:text-ink [&>p]:m-0 [&>a]:font-bold [&>a]:text-accent-deep";
-const legendLineClass = "h-0 w-8 border-t-2 border-focus";
 
 export function FamilyTreePage({
   view,
@@ -80,11 +59,6 @@ export function FamilyTreePage({
   const selectedId = searchParams.get("person");
   const relationshipKey = searchParams.get("relationship");
   const activeTab = view;
-  const [nodes, setNodes, onNodesChange] = useNodesState<FamilyTreeFlowNode>(
-    [],
-  );
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
-  const [layoutReady, setLayoutReady] = useState(false);
   const [personChoiceOpen, setPersonChoiceOpen] = useState(false);
   const [relationshipEditor, setRelationshipEditor] = useState<
     PrimitiveRelationship | "new" | null
@@ -124,22 +98,6 @@ export function FamilyTreePage({
       ? deletion.deletingTarget.id
       : undefined;
 
-  useEffect(() => {
-    if (!graph.data) return;
-    let active = true;
-    setLayoutReady(false);
-    layoutGraph(graph.data).then((layout) => {
-      if (!active) return;
-      setNodes(layout.nodes);
-      setEdges(layout.edges);
-      setLayoutReady(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [graph.data, setEdges, setNodes]);
-
-  // Nhãn "tôi gọi là…" trên từng ô. Chạy lại khi dựng lại sơ đồ hoặc đổi bộ xưng hô.
   const { callOf, meId } = myKinship;
   const memberKinshipOf = useMemo(
     () =>
@@ -152,49 +110,6 @@ export function FamilyTreePage({
         : undefined,
     [callOf, meId, myKinship.linked],
   );
-  useEffect(() => {
-    if (!layoutReady) return;
-    setNodes((current) =>
-      current.map((node): FamilyTreeFlowNode => {
-        if (node.type !== "person") return node;
-        return {
-          ...(node as FamilyFlowNode),
-          data: { ...node.data, kinshipCall: callOf(node.id), isMe: node.id === meId },
-        };
-      }),
-    );
-  }, [callOf, layoutReady, meId, setNodes]);
-
-  useEffect(() => {
-    setNodes((current) =>
-      current.map((node): FamilyTreeFlowNode => {
-        if (node.type !== "person") return node;
-        return {
-          ...(node as FamilyFlowNode),
-          data: { ...node.data, selectedPerson: node.id === selectedId },
-        };
-      }),
-    );
-    setEdges((current) =>
-      current.map((edge) => {
-        const personIds = (edge.data?.personIds as string[] | undefined) ?? [];
-        const connected = Boolean(
-          (selectedId && personIds.includes(selectedId)) ||
-          (relationshipKey && edge.data?.relationshipKey === relationshipKey),
-        );
-        const baseWidth = edge.data?.kind === "pair" ? 2.5 : 2;
-        return {
-          ...edge,
-          animated: connected,
-          style: {
-            ...edge.style,
-            strokeWidth: connected ? baseWidth + 1 : baseWidth,
-          },
-        };
-      }),
-    );
-  }, [relationshipKey, selectedId, setEdges, setNodes]);
-
   const closeSidebar = () => setSearchParams({}, { replace: true });
   const selectPerson = (personId: string) =>
     setSearchParams({ person: personId }, { replace: true });
@@ -305,17 +220,6 @@ export function FamilyTreePage({
         "thành viên này",
     });
   const selectedOpen = Boolean(selectedId || selectedRelationship);
-  const minimapColor = useMemo(
-    () => (node: FamilyTreeFlowNode) =>
-      node.type !== "person"
-        ? "transparent"
-        : node.data.gender === "MALE"
-          ? "#77a7bd"
-          : node.data.gender === "FEMALE"
-            ? "#c98da4"
-            : "#9ca9a3",
-    [],
-  );
 
   if (graph.isLoading)
     return (
@@ -417,70 +321,19 @@ export function FamilyTreePage({
             className={`relative min-h-0 min-w-0 transition-[margin-right] duration-250 ${selectedOpen ? "min-[801px]:mr-92" : ""}`}
             aria-label="Sơ đồ gia phả tương tác"
           >
-            {!layoutReady && (
-              <div className="absolute inset-0 z-4 grid place-items-center bg-surface-page text-outline">
-                Đang sắp xếp các thế hệ…
-              </div>
-            )}
-            <ReactFlow<FamilyTreeFlowNode, Edge>
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              onNodeClick={(_, node) => selectPerson(node.id)}
-              onEdgeClick={(_, edge) => {
-                if (!edge.data?.relationshipKey) return;
-                setSearchParams(
-                  { relationship: String(edge.data.relationshipKey) },
-                  { replace: true },
-                );
-              }}
-              fitView
-              fitViewOptions={{ padding: 0.22 }}
-              minZoom={0.15}
-              maxZoom={2}
-              nodesConnectable={false}
-              nodesDraggable={false}
-              proOptions={{ hideAttribution: true }}
-            >
-              <details className="absolute bottom-[0.8rem] left-[4.5rem] z-8 w-[min(14rem,calc(100%-1.6rem))] rounded-[0.6rem] border border-[#bdccc4] bg-[rgba(249,251,250,0.96)] text-ink-strong">
-                <summary className="cursor-pointer p-[0.65rem_0.8rem] text-[0.78rem] font-bold [list-style-position:inside]">
-                  Chú thích quan hệ
-                </summary>
-                <div className="grid gap-[0.55rem] px-[0.8rem] pb-[0.8rem]">
-                  <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i className={legendLineClass} /> {terms.typeLabel("PARENT_CHILD")}
-                  </span>
-                  <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i className={`${legendLineClass} border-[#a96f25]`} /> Kết
-                    hôn
-                  </span>
-                  <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i
-                      className={`${legendLineClass} border-dashed border-[#b85b4b]`}
-                    />{" "}
-                    Ly hôn
-                  </span>
-                  <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i
-                      className={`${legendLineClass} border-dotted border-[#c1842f]`}
-                    />{" "}
-                    Ly thân
-                  </span>
-                  <span className="flex items-center gap-[0.55rem] text-[0.74rem]">
-                    <i
-                      className={`${legendLineClass} border-dotted border-[#788982]`}
-                    />{" "}
-                    Có con chung
-                  </span>
-                </div>
-              </details>
-              <Background color="#365b51" gap={24} size={1} />
-              <Controls showInteractive={false} />
-              <MiniMap nodeColor={minimapColor} pannable zoomable />
-            </ReactFlow>
+            <FamilyDiagram
+              key={treeId}
+              treeId={treeId}
+              graph={graph.data}
+              selectedId={selectedId}
+              relationshipKey={relationshipKey}
+              onSelectPerson={selectPerson}
+              onSelectRelationship={(key) =>
+                setSearchParams({ relationship: key }, { replace: true })
+              }
+              kinship={myKinship}
+              terms={terms}
+            />
           </section>
         ) : activeTab === "members" ? (
           <MemberList

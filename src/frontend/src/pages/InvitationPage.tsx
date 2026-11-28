@@ -125,6 +125,22 @@ export function InvitationPage() {
             {data.canCreateEvent && <li>Tạo sự kiện của dòng họ</li>}
           </ul>
         )}
+        {!data.canContributeArchive && (
+          <p className="m-0 text-sm text-ink-muted">
+            Bạn chưa được tải tư liệu thẳng lên kho lưu trữ của gia phả này. Ảnh,
+            tài liệu trong hồ sơ của bạn vẫn hiện trong kho nếu bạn bật hiện.
+          </p>
+        )}
+        {data.person && data.profileOverwrites.length > 0 && pending && (
+          <div className="rounded-xl border border-[#e7c98f] bg-[#fff8e9] p-3 text-sm text-[#7a571e]">
+            <strong>Hồ sơ trong gia phả sẽ được cập nhật theo trang cá nhân.</strong>{" "}
+            Khi chấp nhận, các thông tin sau của hồ sơ{" "}
+            {personLabel(data.person)} sẽ được thay bằng thông tin trên trang cá
+            nhân của bạn: {data.profileOverwrites.join(", ")}. Các trường bạn
+            để trống trên trang cá nhân sẽ lấy theo hồ sơ.{" "}
+            <Link to="/profile">Xem trang cá nhân</Link>
+          </div>
+        )}
         {pending ? (
           <div className="flex flex-wrap gap-3">
             <button

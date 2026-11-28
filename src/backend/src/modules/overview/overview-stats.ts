@@ -37,10 +37,28 @@ export function treeStats(
 ): TreeStats {
   const graph = graphOf(snapshot);
   const { persons } = snapshot;
-  const byGeneration = new Map<number, number>();
+  const byGeneration = new Map<number, TreeStats["generations"][number]>();
+  const byDecade = new Map<number, number>();
   for (const person of persons) {
     const generation = graph.generation(person.id);
-    byGeneration.set(generation, (byGeneration.get(generation) ?? 0) + 1);
+    const row = byGeneration.get(generation) ?? {
+      generation,
+      count: 0,
+      maleCount: 0,
+      femaleCount: 0,
+      otherGenderCount: 0,
+      livingCount: 0,
+    };
+    row.count++;
+    if (person.gender === "MALE") row.maleCount++;
+    else if (person.gender === "FEMALE") row.femaleCount++;
+    else row.otherGenderCount++;
+    if (!isDeceased(person)) row.livingCount++;
+    byGeneration.set(generation, row);
+    if (person.birthDate) {
+      const decade = Math.floor(person.birthDate.getUTCFullYear() / 10) * 10;
+      byDecade.set(decade, (byDecade.get(decade) ?? 0) + 1);
+    }
   }
   const lifespans = persons
     .filter((p) => isDeceased(p) && p.birthDate && p.deathDate)
@@ -66,9 +84,10 @@ export function treeStats(
     coupleCount: snapshot.relationships.filter((r) => r.typeCode === "SPOUSE")
       .length,
     accountCount,
-    generations: [...byGeneration]
+    generations: [...byGeneration.values()].sort((a, b) => a.generation - b.generation),
+    birthDecades: [...byDecade]
       .sort(([a], [b]) => a - b)
-      .map(([generation, count]) => ({ generation, count })),
+      .map(([decade, count]) => ({ decade, count })),
     averageLifespan: lifespans.length
       ? {
           years: Math.round(

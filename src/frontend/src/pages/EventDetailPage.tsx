@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import { useNotifications } from "../app/providers/NotificationProvider";
@@ -892,7 +892,13 @@ export function EventDetailPage() {
                 <div>
                   <h2 className="m-0 font-display text-lg">Ảnh & tài liệu</h2>
                   <p className="mt-1 mb-0 text-xs text-ink-subtle">
-                    Lưu trữ trên Cloudinary; nhấn vào tư liệu để xem.
+                    Nhấn vào tư liệu để xem. Tư liệu sự kiện cũng hiện trong{" "}
+                    <Link
+                      to={`/trees/${treeId}/archive?view=events&eventId=${detail.id}`}
+                    >
+                      kho lưu trữ
+                    </Link>
+                    .
                   </p>
                 </div>
                 {detail.canManage && (

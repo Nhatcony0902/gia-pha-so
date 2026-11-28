@@ -35,6 +35,7 @@ import {
 import { audit } from "../access/audit.js";
 import { hiddenColumns } from "../access/person-privacy.js";
 import { linkedPersons, personLabel } from "../access/person-code.js";
+import { UserProfileService } from "../profile/user-profile.service.js";
 import type {
   CreateInvitationDto,
   GrantDto,
@@ -109,6 +110,7 @@ export class MembershipsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MailService) private readonly mail: MailService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    @Inject(UserProfileService) private readonly profiles: UserProfileService,
   ) {}
 
   /** Tên kèm mã số của người trong lời mời, theo từng gia phả của lời mời. */
@@ -137,6 +139,7 @@ export class MembershipsService {
           .map((id) => inTree.get(id))
           .filter((person): person is LinkedPerson => Boolean(person)),
         canCreateEvent: row.canCreateEvent,
+        canContributeArchive: row.canContributeArchive,
         expiresAt: row.expiresAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
         lastSentAt: row.lastSentAt.toISOString(),
@@ -155,6 +158,7 @@ export class MembershipsService {
       joinedAt: Date;
       personId: string | null;
       canCreateEvent: boolean;
+      canContributeArchive: boolean;
       grants: GrantRow[];
     }>,
     names: Map<string, LinkedPerson>,
@@ -169,6 +173,7 @@ export class MembershipsService {
       joinedAt: row.joinedAt.toISOString(),
       person: row.personId ? (names.get(row.personId) ?? null) : null,
       canCreateEvent: row.role === "OWNER" || row.canCreateEvent,
+      canContributeArchive: row.role === "OWNER" || row.canContributeArchive,
       grants: row.grants.flatMap((grant) => {
         const { visible, canRevoke } = grantFilter(grant);
         if (!visible) return [];
@@ -356,6 +361,7 @@ export class MembershipsService {
       addBranchIds?: string[];
       removeGrantIds?: string[];
       canCreateEvent?: boolean;
+      canContributeArchive?: boolean;
     },
   ) {
     const access = await this.access.load(treeId, userId);
@@ -370,7 +376,10 @@ export class MembershipsService {
     const changeEvent =
       body.canCreateEvent !== undefined &&
       body.canCreateEvent !== target.canCreateEvent;
-    if (changeEvent && !access.isOwner)
+    const changeArchive =
+      body.canContributeArchive !== undefined &&
+      body.canContributeArchive !== target.canContributeArchive;
+    if ((changeEvent || changeArchive) && !access.isOwner)
       throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
 
     const current = await this.prisma.treeGrant.findMany({
@@ -433,7 +442,7 @@ export class MembershipsService {
         }
       }
     }
-    if (!addIds.length && !removeIds.length && !changeEvent)
+    if (!addIds.length && !removeIds.length && !changeEvent && !changeArchive)
       return { success: true, cascadedCount: 0 };
 
     const cascaded = await this.prisma.$transaction(async (tx) => {
@@ -482,6 +491,22 @@ export class MembershipsService {
           entityId: targetUserId,
         });
       }
+      if (changeArchive) {
+        await tx.membership.update({
+          where: { treeId_userId: { treeId, userId: targetUserId } },
+          data: { canContributeArchive: body.canContributeArchive },
+        });
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          targetUserId,
+          action: body.canContributeArchive
+            ? "ARCHIVE_CONTRIBUTE_GRANTED"
+            : "ARCHIVE_CONTRIBUTE_REVOKED",
+          entityType: "MEMBERSHIP",
+          entityId: targetUserId,
+        });
+      }
       return removing.length ? this.access.pruneGrants(treeId, tx) : [];
     });
 
@@ -501,6 +526,10 @@ export class MembershipsService {
         (body.canCreateEvent
           ? "Bạn được tạo sự kiện của dòng họ."
           : "Bạn không còn được tạo sự kiện mới."),
+      changeArchive &&
+        (body.canContributeArchive
+          ? "Bạn được tải tư liệu lên kho lưu trữ."
+          : "Bạn không còn tải tư liệu thẳng lên kho lưu trữ được. Ảnh hồ sơ và ảnh sự kiện vẫn tải được như cũ."),
     ].filter(Boolean);
     await this.notifyAccessChanged(treeId, userId, targetUserId, lines.join(" "));
     return { success: true, cascadedCount: cascaded.length };
@@ -546,6 +575,7 @@ export class MembershipsService {
   ) {
     return this.updateAccess(treeId, targetUserId, userId, {
       canCreateEvent: body.canCreateEvent,
+      canContributeArchive: body.canContributeArchive,
     });
   }
 
@@ -737,7 +767,10 @@ export class MembershipsService {
     const email = body.email.trim().toLowerCase();
     const personId = body.personId || null;
     const branchGrantIds = [...new Set(body.branchGrantIds ?? [])];
-    if (body.canCreateEvent && !access.isOwner)
+    if (
+      (body.canCreateEvent || body.canContributeArchive === false) &&
+      !access.isOwner
+    )
       throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
     if (!personId && !branchGrantIds.length && !access.isOwner)
       throw forbidden(
@@ -795,6 +828,7 @@ export class MembershipsService {
           personId,
           branchGrantIds,
           canCreateEvent: Boolean(body.canCreateEvent),
+          canContributeArchive: body.canContributeArchive ?? true,
           expiresAt: new Date(
             Date.now() +
               (body.expiresInDays ?? DEFAULT_EXPIRES_IN_DAYS) * DAY_MS,
@@ -1009,6 +1043,13 @@ export class MembershipsService {
       select: { treeId: true },
     });
     const memberOf = new Set(memberships.map((row) => row.treeId));
+    const overwrites = await Promise.all(
+      rows.map((row) =>
+        row.personId && invitationStatus(row) === "PENDING"
+          ? this.profiles.previewOverwrites(userId, row.personId)
+          : Promise.resolve([]),
+      ),
+    );
     return rows.map((row, index) => ({
       id: row.id,
       status: views[index]!.status,
@@ -1023,9 +1064,11 @@ export class MembershipsService {
       person: views[index]!.person,
       branchGrants: views[index]!.branchGrants,
       canCreateEvent: row.canCreateEvent,
+      canContributeArchive: row.canContributeArchive,
       expiresAt: row.expiresAt.toISOString(),
       createdAt: row.createdAt.toISOString(),
       alreadyMember: memberOf.has(row.treeId),
+      profileOverwrites: overwrites[index]!,
     }));
   }
 
@@ -1172,8 +1215,23 @@ export class MembershipsService {
           role,
           personId,
           canCreateEvent: invitation.canCreateEvent,
+          canContributeArchive: invitation.canContributeArchive,
         },
       });
+      // Trang cá nhân ghi đè hồ sơ vừa liên kết (chưa có trang cá nhân thì tạo từ hồ sơ).
+      const overwritten = personId
+        ? await this.profiles.mergeOnMap(tx, userId, personId)
+        : [];
+      if (overwritten.length)
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          targetUserId: userId,
+          action: "PROFILE_SYNCED",
+          entityType: "PERSON",
+          entityId: personId,
+          details: { fieldCount: overwritten.length },
+        });
       if (personId) {
         // Đã liên kết: tài khoản quản lý nhánh của chính mình (con cháu, vợ/chồng).
         if (role !== "OWNER")
@@ -1237,6 +1295,18 @@ export class MembershipsService {
           actionUrl: `/trees/${treeId}/permissions`,
         },
       });
+      if (overwritten.length && personId)
+        await tx.notification.create({
+          data: {
+            userId,
+            type: "PROFILE_SYNCED",
+            sourceType: "FAMILY_TREE",
+            sourceName: invitation.tree.name,
+            title: "Hồ sơ trong gia phả đã cập nhật theo trang cá nhân",
+            message: `Các thông tin sau của hồ sơ ${invitation.person?.fullName ?? ""} đã được thay bằng thông tin trên trang cá nhân của bạn: ${overwritten.join(", ")}.`,
+            actionUrl: `/trees/${treeId}/persons/${personId}`,
+          },
+        });
       return { treeId, role, alreadyMember: Boolean(existing) };
     });
     return result;

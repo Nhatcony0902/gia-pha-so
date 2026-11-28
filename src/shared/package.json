@@ -11,6 +11,10 @@
     "./kinship": {
       "types": "./src/kinship/index.ts",
       "default": "./src/kinship/index.ts"
+    },
+    "./diagram": {
+      "types": "./src/diagram/index.ts",
+      "default": "./src/diagram/index.ts"
     }
   },
   "scripts": {

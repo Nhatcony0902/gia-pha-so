@@ -13,6 +13,7 @@ import type {
   MyInvitationListResponse,
   MyProfileResponse,
   PersonSidebarDetail,
+  PersonUpdateInput,
   PublicPersonDetail,
   PublicTreeGraph,
   TreeInvitation,
@@ -22,6 +23,7 @@ import type {
   TreeRole,
   TreeVisibility,
   FamilyTreeSummary,
+  UserProfileDetail,
 } from "@family-tree/shared-types";
 import {
   apiDelete,
@@ -85,7 +87,12 @@ export const getAuditLog = (
 export const updateMemberAccess = (
   treeId: string,
   userId: string,
-  body: { addBranchIds?: string[]; removeGrantIds?: string[]; canCreateEvent?: boolean },
+  body: {
+    addBranchIds?: string[];
+    removeGrantIds?: string[];
+    canCreateEvent?: boolean;
+    canContributeArchive?: boolean;
+  },
 ) =>
   apiRequest<{ success: true; cascadedCount: number }>(
     `/trees/${treeId}/members/${userId}/access`,
@@ -124,6 +131,9 @@ export const declineInvitation = (invitationId: string) =>
 export const getMyProfile = () => apiGet<MyProfileResponse>("/me/profile");
 export const updateMyAccount = (body: MyAccountUpdateInput) =>
   apiPatch<AuthUser>("/me/account", body);
+/** Lưu trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
+export const saveMyProfile = (body: PersonUpdateInput) =>
+  apiPatch<UserProfileDetail>("/me/profile", body);
 export const updateMyVisibility = (
   personId: string,
   hiddenFields: HideablePersonField[],

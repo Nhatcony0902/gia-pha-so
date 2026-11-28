@@ -4,7 +4,6 @@ import type {
   PersonSidebarDetail,
   PersonListResponse,
   PersonUpdateInput,
-  PersonImage,
   CloudinarySignature,
   FamilyTreeInput,
   FamilyTreeSummary,
@@ -62,20 +61,7 @@ export const getUploadSignature = (treeId: string, personId: string) =>
   apiPost<CloudinarySignature>(
     `/trees/${treeId}/persons/${personId}/uploads/signature`,
   );
-export const addPersonImage = (
-  treeId: string,
-  personId: string,
-  body: Omit<PersonImage, "id">,
-) => apiPost<PersonImage>(`/trees/${treeId}/persons/${personId}/images`, body);
-export const deletePersonImage = (
-  treeId: string,
-  personId: string,
-  imageId: string,
-) =>
-  apiDelete<{ success: true }>(
-    `/trees/${treeId}/persons/${personId}/images/${imageId}`,
-  );
-
+/** Tải ảnh đại diện của hồ sơ. Ảnh, tài liệu khác của hồ sơ dùng `uploadAssetFile`. */
 export async function uploadPersonImage(
   treeId: string,
   personId: string,

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArchiveX,
   Ban,
   CalendarPlus,
   CheckCircle2,
@@ -87,6 +88,7 @@ export function ShareDialog({
   const [email, setEmail] = useState(initialEmail ?? "");
   const [personId, setPersonId] = useState(initialPersonId ?? "");
   const [canCreateEvent, setCanCreateEvent] = useState(false);
+  const [canContributeArchive, setCanContributeArchive] = useState(true);
   const graph = useQuery({
     queryKey: ["tree-graph", treeId],
     queryFn: () => getTreeGraph(treeId),
@@ -113,11 +115,13 @@ export function ShareDialog({
         email: email.trim(),
         personId: personId || null,
         ...(isOwner && canCreateEvent ? { canCreateEvent: true } : {}),
+        ...(isOwner && !canContributeArchive ? { canContributeArchive: false } : {}),
       }),
     onSuccess: (invitation) => {
       setEmail("");
       setPersonId("");
       setCanCreateEvent(false);
+      setCanContributeArchive(true);
       refresh();
       notice.toast(`Đã gửi lời mời tới ${invitation.email}`, "success");
     },
@@ -202,6 +206,14 @@ export function ShareDialog({
                 description="Người nhận toàn quyền với các sự kiện mình tạo."
               />
             )}
+            {isOwner && (
+              <Switch
+                checked={canContributeArchive}
+                onChange={setCanContributeArchive}
+                label="Cho phép đóng góp kho lưu trữ"
+                description="Tải ảnh, tài liệu, liên kết thẳng vào kho và tạo album."
+              />
+            )}
             {!isOwner && (
               <p className="m-0 text-xs text-ink-subtle">
                 Bạn chỉ mời được người chưa liên kết trong nhánh của mình. Trưởng
@@ -277,6 +289,11 @@ export function ShareDialog({
                       {invitation.canCreateEvent && (
                         <Badge tone="info" icon={CalendarPlus}>
                           Tạo sự kiện
+                        </Badge>
+                      )}
+                      {!invitation.canContributeArchive && (
+                        <Badge tone="muted" icon={ArchiveX}>
+                          Không tải vào kho
                         </Badge>
                       )}
                     </span>

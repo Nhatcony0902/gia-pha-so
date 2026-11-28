@@ -75,7 +75,9 @@ export async function authorizedFetch(
   canRetry = true,
 ): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("Content-Type", "application/json");
+  // FormData tự đặt multipart kèm boundary, không được ghi đè.
+  if (init.body && !(init.body instanceof FormData))
+    headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const response = await fetch(`${apiUrl}${path}`, {
     ...init,
@@ -127,4 +129,8 @@ export function apiPatch<T>(path: string, body: unknown): Promise<T> {
 }
 export function apiDelete<T>(path: string): Promise<T> {
   return apiRequest<T>(path, { method: "DELETE" });
+}
+/** Gửi multipart (tải tệp lên máy chủ). */
+export function apiUpload<T>(path: string, body: FormData): Promise<T> {
+  return apiRequest<T>(path, { method: "POST", body });
 }

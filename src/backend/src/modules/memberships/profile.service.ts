@@ -11,8 +11,9 @@ import type {
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
 import { TreesService } from "../trees/trees.service.js";
-import { normalizeHiddenFields } from "../access/person-privacy.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
+import { UserProfileService } from "../profile/user-profile.service.js";
+import type { UpdatePersonDto } from "../trees/trees.dto.js";
 import type { AccountUpdateDto, VisibilityDto } from "./memberships.dto.js";
 
 /** Trang cá nhân: tài khoản, các gia phả đã tham gia và hồ sơ đã liên kết. */
@@ -21,7 +22,13 @@ export class ProfileService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreesService) private readonly trees: TreesService,
+    @Inject(UserProfileService) private readonly profiles: UserProfileService,
   ) {}
+
+  /** Lưu trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
+  saveDetails(userId: string, body: UpdatePersonDto) {
+    return this.profiles.save(userId, body);
+  }
 
   private authUser(user: {
     id: string;
@@ -98,6 +105,7 @@ export class ProfileService {
         })
       : 0;
     return {
+      details: await this.profiles.detail(userId),
       user: this.authUser(user),
       trees: memberships.map((membership) => ({
         tree: treeSummary(membership.tree),
@@ -144,10 +152,7 @@ export class ProfileService {
         code: "PERSON_NOT_LINKED",
         message: "Hồ sơ này không liên kết với tài khoản của bạn",
       });
-    await this.prisma.person.update({
-      where: { id: personId },
-      data: { hiddenFields: normalizeHiddenFields(body.hiddenFields) },
-    });
+    await this.profiles.save(userId, { hiddenFields: body.hiddenFields });
     return this.trees.person(linked.treeId, personId, userId);
   }
 }

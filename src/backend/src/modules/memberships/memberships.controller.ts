@@ -11,10 +11,12 @@ import {
   Query,
   Req,
   UseGuards,
+  ValidationPipe,
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Request } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { UpdatePersonDto } from "../trees/trees.dto.js";
 import { MembershipsService } from "./memberships.service.js";
 import { ProfileService } from "./profile.service.js";
 import {
@@ -242,6 +244,22 @@ export class MeController {
   @Get("profile")
   get(@Req() request: AuthenticatedRequest) {
     return this.profile.profile(request.user.userId);
+  }
+
+  /** Lưu các trường của trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
+  @Patch("profile")
+  saveProfile(
+    @Body(
+      new ValidationPipe({
+        expectedType: UpdatePersonDto,
+        whitelist: true,
+        transform: true,
+      }),
+    )
+    body: UpdatePersonDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profile.saveDetails(request.user.userId, body);
   }
 
   @Patch("account")

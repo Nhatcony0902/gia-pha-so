@@ -379,7 +379,7 @@ export function TreesPage() {
                       onClick={() => setTab(value)}
                       className={`cursor-pointer rounded-md border-0 px-3 py-1.5 text-sm font-semibold ${tab === value ? "bg-white text-ink shadow-sm" : "bg-transparent text-ink-muted hover:text-ink"}`}
                     >
-                      {label} <span className="text-ink-subtle">{counts[value]}</span>
+                      {label} <span className="text-ink-subtle">({counts[value]})</span>
                     </button>
                   ))}
                 </div>

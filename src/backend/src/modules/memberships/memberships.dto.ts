@@ -26,6 +26,8 @@ export class CreateInvitationDto {
   @IsString({ each: true })
   branchGrantIds?: string[];
   @IsOptional() @IsBoolean() canCreateEvent?: boolean;
+  /** Mặc định có. Chỉ OWNER tắt được. */
+  @IsOptional() @IsBoolean() canContributeArchive?: boolean;
 }
 
 /** Giao quản lý nhánh có gốc là `personId`. */
@@ -34,7 +36,8 @@ export class GrantDto {
 }
 
 export class MemberPermissionsDto {
-  @IsBoolean() canCreateEvent!: boolean;
+  @IsOptional() @IsBoolean() canCreateEvent?: boolean;
+  @IsOptional() @IsBoolean() canContributeArchive?: boolean;
 }
 
 export class MemberAccessDto {
@@ -49,6 +52,7 @@ export class MemberAccessDto {
   @IsString({ each: true })
   removeGrantIds?: string[];
   @IsOptional() @IsBoolean() canCreateEvent?: boolean;
+  @IsOptional() @IsBoolean() canContributeArchive?: boolean;
 }
 
 export class AuditRangeQuery {

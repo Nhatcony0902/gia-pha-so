@@ -8,32 +8,39 @@ datasource db {
 }
 
 model User {
-  id              String               @id @default(cuid())
-  email           String               @unique
-  name            String
-  passwordHash    String?
-  googleSubject   String?              @unique
-  emailVerifiedAt DateTime?
-  avatarUrl       String?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
-  refreshSessions RefreshSession[]
-  resetTokens     PasswordResetToken[]
-  familyTrees     FamilyTree[]
-  memberships     Membership[]
-  invitations     Invitation[]
-  createdEvents   FamilyEvent[]        @relation("EventCreator")
-  eventGuests     EventGuest[]
-  notifications   Notification[]
-  bookFiles       FamilyBookFile[]
-  grantsGiven     TreeGrant[]          @relation("GrantGrantedBy")
-  auditLogs       AuditLog[]           @relation("AuditActor")
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  name                String
+  passwordHash        String?
+  googleSubject       String?              @unique
+  emailVerifiedAt     DateTime?
+  avatarUrl           String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  refreshSessions     RefreshSession[]
+  resetTokens         PasswordResetToken[]
+  familyTrees         FamilyTree[]
+  memberships         Membership[]
+  invitations         Invitation[]
+  createdEvents       FamilyEvent[]        @relation("EventCreator")
+  eventGuests         EventGuest[]
+  notifications       Notification[]
+  bookFiles           FamilyBookFile[]
+  grantsGiven         TreeGrant[]          @relation("GrantGrantedBy")
+  auditLogs           AuditLog[]           @relation("AuditActor")
+  profile             UserProfile?
+  ownedAssets         Asset[]              @relation("AssetOwner")
+  uploadedAssets      Asset[]              @relation("AssetUploader")
+  albums              Album[]
   /// Bộ xưng hô có sẵn đang dùng (BO_ME, BA_MA), khi không chọn bộ tự tạo.
-  kinshipPreset       String        @default("BO_ME")
+  kinshipPreset       String               @default("BO_ME")
   /// Bộ xưng hô tự tạo đang dùng. Có giá trị thì được ưu tiên hơn kinshipPreset.
   activeKinshipRuleId String?
-  activeKinshipRule   KinshipRule?  @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
-  kinshipRules        KinshipRule[] @relation("KinshipRuleOwner")
+  activeKinshipRule   KinshipRule?         @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
+  kinshipRules        KinshipRule[]        @relation("KinshipRuleOwner")
+  /// Cài đặt sơ đồ gia phả (trường trên thẻ, cỡ thẻ, kiểu sơ đồ, bảng màu). Null là dùng mặc định.
+  /// Cấu trúc: DiagramPreferences trong @family-tree/shared-types/diagram.
+  diagramPreferences  Json?
 }
 
 /// Bộ xưng hô người dùng tự tạo. Chỉ lưu các từ khác chuẩn (miền Bắc), khóa theo KinshipKey.
@@ -103,6 +110,8 @@ model FamilyTree {
   events         FamilyEvent[]
   bookFiles      FamilyBookFile[]
   grants         TreeGrant[]
+  assets         Asset[]
+  albums         Album[]
   auditLogs      AuditLog[]
 
   @@index([createdById, updatedAt])
@@ -144,9 +153,126 @@ enum EventCategory {
   OTHER
 }
 
-enum EventMediaType {
+enum AssetKind {
   IMAGE
+  VIDEO
   DOCUMENT
+  LINK
+}
+
+enum AssetSource {
+  /// Tải thẳng vào kho lưu trữ của gia phả
+  ARCHIVE
+  /// Ảnh, tài liệu của một sự kiện
+  EVENT
+  /// Ảnh, file trong hồ sơ người hoặc trang cá nhân của tài khoản
+  PROFILE
+}
+
+/// Một tư liệu của dòng họ: ảnh, video, tài liệu hoặc liên kết.
+/// - ARCHIVE: treeId. EVENT: treeId và eventId.
+/// - PROFILE: personId (hồ sơ người chưa map, người quản lý nhánh tải lên) hoặc ownerUserId
+///   (trang cá nhân của tài khoản). Không gắn với gia phả nào: hiện ở mọi gia phả chứa người đó,
+///   hoặc mọi gia phả tài khoản đó đã liên kết hồ sơ (không tính khách), khi isVisible.
+model Asset {
+  id           String        @id @default(cuid())
+  kind         AssetKind
+  source       AssetSource
+  treeId       String?
+  eventId      String?
+  personId     String?
+  ownerUserId  String?
+  uploadedById String?
+  title        String?
+  description  String?
+  /// Liên kết gốc với LINK. File riêng tư thì là URL không có chữ ký, phải tải qua API.
+  url          String
+  /// Null với liên kết.
+  publicId     String?       @unique
+  /// image | video | raw trên Cloudinary, để xóa đúng loại.
+  resourceType String?
+  /// File riêng tư (type "private"): chỉ tải được qua API sau khi kiểm tra quyền.
+  isPrivate    Boolean       @default(false)
+  mimeType     String?
+  format       String?
+  bytes        Int?
+  width        Int?
+  height       Int?
+  /// Ngày của tư liệu (ngày chụp, ngày ban hành). Null thì dùng ngày tải lên.
+  takenAt      DateTime?
+  /// takenAt hoặc createdAt: sắp xếp và lọc theo ngày.
+  sortDate     DateTime      @default(now())
+  /// Chỉ dùng với PROFILE. Ẩn thì chỉ chủ hồ sơ thấy.
+  isVisible    Boolean       @default(true)
+  sortOrder    Int           @default(0)
+  linkSiteName String?
+  linkImageUrl String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  tree         FamilyTree?   @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  event        FamilyEvent?  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  person       Person?       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  owner        User?         @relation("AssetOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  uploadedBy   User?         @relation("AssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  people       AssetPerson[]
+  events       AssetEvent[]
+  albums       AlbumAsset[]
+  coverOf      Album[]       @relation("AlbumCover")
+
+  @@index([treeId, sortDate])
+  @@index([eventId, createdAt])
+  @@index([personId, sortOrder])
+  @@index([ownerUserId, sortDate])
+}
+
+/// Người được gắn với một tư liệu của kho (ai có trong ảnh, tài liệu nói về ai).
+model AssetPerson {
+  assetId  String
+  personId String
+  asset    Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, personId])
+  @@index([personId])
+}
+
+/// Sự kiện được gắn với một tư liệu của kho.
+model AssetEvent {
+  assetId String
+  eventId String
+  asset   Asset       @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  event   FamilyEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, eventId])
+  @@index([eventId])
+}
+
+model Album {
+  id           String       @id @default(cuid())
+  treeId       String
+  name         String
+  description  String?
+  coverAssetId String?
+  createdById  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  tree         FamilyTree   @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  cover        Asset?       @relation("AlbumCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  assets       AlbumAsset[]
+
+  @@index([treeId, createdAt])
+}
+
+model AlbumAsset {
+  albumId String
+  assetId String
+  addedAt DateTime @default(now())
+  album   Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  asset   Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, assetId])
+  @@index([assetId])
 }
 
 model FamilyEvent {
@@ -168,7 +294,8 @@ model FamilyEvent {
   tree            FamilyTree    @relation(fields: [treeId], references: [id], onDelete: Cascade)
   createdBy       User          @relation("EventCreator", fields: [createdById], references: [id], onDelete: Restrict)
   guests          EventGuest[]
-  media           EventMedia[]
+  media           Asset[]
+  taggedAssets    AssetEvent[]
 
   @@index([treeId, startAt])
   @@index([notifiedAt, startAt])
@@ -188,24 +315,6 @@ model EventGuest {
 
   @@unique([eventId, email])
   @@index([userId])
-}
-
-model EventMedia {
-  id           String         @id @default(cuid())
-  eventId      String
-  url          String
-  publicId     String         @unique
-  type         EventMediaType
-  originalName String
-  mimeType     String?
-  format       String?
-  bytes        Int?
-  width        Int?
-  height       Int?
-  createdAt    DateTime       @default(now())
-  event        FamilyEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-
-  @@index([eventId, createdAt])
 }
 
 model Notification {
@@ -235,18 +344,20 @@ enum TreeRole {
 }
 
 model Membership {
-  treeId         String
-  userId         String
-  role           TreeRole
+  treeId               String
+  userId               String
+  role                 TreeRole
   /// Person của chính user trong gia phả này. MEMBER luôn có, GUEST thì null.
-  personId       String?
+  personId             String?
   /// Quyền tạo sự kiện. Người tạo toàn quyền với sự kiện của mình.
-  canCreateEvent Boolean     @default(false)
-  joinedAt       DateTime    @default(now())
-  tree           FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  person         Person?     @relation(fields: [personId], references: [id], onDelete: SetNull)
-  grants         TreeGrant[]
+  canCreateEvent       Boolean     @default(false)
+  /// Quyền tải tư liệu thẳng vào kho lưu trữ. Không có vẫn tải được ảnh hồ sơ, ảnh sự kiện.
+  canContributeArchive Boolean     @default(true)
+  joinedAt             DateTime    @default(now())
+  tree                 FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  person               Person?     @relation(fields: [personId], references: [id], onDelete: SetNull)
+  grants               TreeGrant[]
 
   @@id([treeId, userId])
   @@unique([treeId, personId])
@@ -291,25 +402,27 @@ enum InvitationStatus {
 /// Lời mời đích danh qua email. Link trong email chỉ là địa chỉ trang, không chứa bí mật:
 /// người nhận phải đăng nhập bằng đúng email đã xác thực rồi bấm chấp nhận.
 model Invitation {
-  id             String           @id @default(cuid())
-  treeId         String
-  email          String
+  id                   String           @id @default(cuid())
+  treeId               String
+  email                String
   /// Map tài khoản người nhận vào Person này khi chấp nhận. Null: mời làm người xem/cộng tác viên.
-  personId       String?
-  status         InvitationStatus @default(PENDING)
+  personId             String?
+  status               InvitationStatus @default(PENDING)
   /// Nhánh được giao quản lý khi chấp nhận (trong phạm vi của người mời)
-  branchGrantIds String[]         @default([])
+  branchGrantIds       String[]         @default([])
   /// Quyền tạo sự kiện, chỉ OWNER cấp
-  canCreateEvent Boolean          @default(false)
-  inviteeUserId  String?
-  respondedAt    DateTime?
-  lastSentAt     DateTime         @default(now())
-  expiresAt      DateTime
-  createdById    String
-  createdAt      DateTime         @default(now())
-  tree           FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  createdBy      User             @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  person         Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
+  canCreateEvent       Boolean          @default(false)
+  /// Quyền đóng góp kho lưu trữ, chỉ OWNER tắt được
+  canContributeArchive Boolean          @default(true)
+  inviteeUserId        String?
+  respondedAt          DateTime?
+  lastSentAt           DateTime         @default(now())
+  expiresAt            DateTime
+  createdById          String
+  createdAt            DateTime         @default(now())
+  tree                 FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  createdBy            User             @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  person               Person?          @relation(fields: [personId], references: [id], onDelete: SetNull)
 
   @@index([treeId, createdAt])
   @@index([email, status])
@@ -377,7 +490,8 @@ model Person {
   familyTrees        FamilyTreePerson[]
   relationshipsFrom  Relationship[]     @relation("RelationshipFrom")
   relationshipsTo    Relationship[]     @relation("RelationshipTo")
-  images             PersonImage[]
+  assets             Asset[]
+  taggedAssets       AssetPerson[]
   memberships        Membership[]
   invitations        Invitation[]
   embedding          PersonEmbedding?
@@ -399,22 +513,50 @@ model PersonEmbedding {
   person      Person                     @relation(fields: [personId], references: [id], onDelete: Cascade)
 }
 
-model PersonImage {
-  id        String    @id @default(cuid())
-  personId  String
-  url       String
-  publicId  String    @unique
-  caption   String?
-  takenAt   DateTime?
-  width     Int?
-  height    Int?
-  format    String?
-  bytes     Int?
-  sortOrder Int       @default(0)
-  createdAt DateTime  @default(now())
-  person    Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
-
-  @@index([personId, sortOrder])
+/// Hồ sơ cá nhân của tài khoản, cùng các trường với Person. Khi tài khoản đã liên kết hồ sơ,
+/// sửa ở đây thì ghi luôn vào các Person đó; gỡ liên kết thì bản này vẫn còn. Liên kết hồ sơ mới
+/// thì giá trị có ở đây ghi đè lên Person. Chỉ tạo khi người dùng lưu lần đầu hoặc khi liên kết.
+model UserProfile {
+  userId             String         @id
+  fullName           String
+  preferredName      String?
+  aliases            String[]       @default([])
+  gender             Gender         @default(UNKNOWN)
+  birthDate          DateTime?
+  birthDatePrecision DatePrecision?
+  birthPlace         String?
+  deathDate          DateTime?
+  deathDatePrecision DatePrecision?
+  deathPlace         String?
+  isDeceased         Boolean        @default(false)
+  hometown           String?
+  currentResidence   String?
+  nationality        String?
+  ethnicity          String?
+  religion           String?
+  occupation         String?
+  title              String?
+  maidenName         String?
+  education          String?
+  employer           String?
+  phone              String?
+  email              String?
+  address            String?
+  bloodType          String?
+  identificationCode String?
+  socialLinks        Json?
+  biography          String?
+  notes              String?
+  burialPlace        String?
+  deathLunarDay      Int?
+  deathLunarMonth    Int?
+  deathLunarLeap     Boolean        @default(false)
+  avatarUrl          String?
+  avatarPublicId     String?
+  hiddenFields       String[]       @default([])
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model FamilyTreePerson {

@@ -30,6 +30,7 @@ import {
   updateTreeProfile,
   uploadTreeCover,
 } from "../features/overview/api";
+import { StatsCharts } from "../features/overview/StatsCharts";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
@@ -259,7 +260,6 @@ export function TreeOverviewPage() {
   const { profile, stats } = data;
   const canEdit = data.myRole === "OWNER";
   const editing = form !== null;
-  const maxGeneration = Math.max(1, ...stats.generations.map((g) => g.count));
   const submit = () => {
     if (!form) return;
     if (!form.name.trim()) {
@@ -481,34 +481,7 @@ export function TreeOverviewPage() {
                   }
                 />
               </div>
-              {stats.generations.length > 0 && (
-                <div className="mt-5">
-                  <h3 className="mt-0 mb-3 text-sm font-bold text-ink-label">
-                    Thành viên theo đời
-                  </h3>
-                  <ol className="m-0 grid list-none gap-2 p-0">
-                    {stats.generations.map((row) => (
-                      <li
-                        key={row.generation}
-                        className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-sm"
-                      >
-                        <span className="text-ink-subtle">
-                          Đời {row.generation}
-                        </span>
-                        <span className="h-2.5 overflow-hidden rounded-pill bg-surface-raised">
-                          <span
-                            className="block h-full rounded-pill bg-focus"
-                            style={{
-                              width: `${(row.count / maxGeneration) * 100}%`,
-                            }}
-                          />
-                        </span>
-                        <strong className="text-right">{row.count}</strong>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              )}
+              <StatsCharts stats={stats} />
               <p className={`${hintClass} mt-4`}>
                 {stats.accountCount} tài khoản đang xem gia phả này.
               </p>
