@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "ai:chat": "tsx src/modules/ai/cli/chat.ts",
-    "ai:eval": "tsx src/modules/ai/cli/eval.ts"
+    "ai:eval": "tsx src/modules/ai/cli/eval.ts",
+    "ai:biography-eval": "tsx src/modules/ai/cli/biography-eval.ts"
   },
   "dependencies": {
     "@family-tree/shared-types": "*",

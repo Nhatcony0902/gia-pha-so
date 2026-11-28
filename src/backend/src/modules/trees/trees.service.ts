@@ -795,6 +795,7 @@ export class TreesService {
       identificationCode: person.identificationCode,
       socialLinks: person.socialLinks as Record<string, string> | null,
       biography: person.biography,
+      biographyAiGenerated: person.biographyAiGenerated,
       notes: person.notes,
       burialPlace: person.burialPlace,
       images: person.images.map((image) => ({
@@ -865,6 +866,10 @@ export class TreesService {
           ? {
               socialLinks: socialLinks === null ? Prisma.JsonNull : socialLinks,
             }
+          : {}),
+        // Xóa trắng tiểu sử thì không còn phần nào do AI viết (LMS-015).
+        ...(body.biography !== undefined && !body.biography?.trim()
+          ? { biographyAiGenerated: false }
           : {}),
       },
     });

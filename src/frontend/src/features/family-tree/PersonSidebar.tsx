@@ -314,7 +314,17 @@ export function PersonSidebar({
             />
             {person.biography && (
               <section className={sectionClass}>
-                <h3>Tiểu sử</h3>
+                <h3>
+                  Tiểu sử
+                  {person.biographyAiGenerated && (
+                    <span
+                      className="ml-2 rounded-full bg-[#fff8e9] px-2 py-0.5 align-middle text-[0.7rem] font-bold text-accent-deep"
+                      title="Tiểu sử có phần do AI viết, chưa được trưởng họ xác nhận"
+                    >
+                      AI tạo
+                    </span>
+                  )}
+                </h3>
                 <p>{person.biography}</p>
               </section>
             )}

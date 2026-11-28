@@ -15,7 +15,7 @@
 
 1. **AI tắt theo mặc định cho từng gia phả.** Admin bật trên trang Hỏi đáp AI sau khi đọc dữ liệu nào được gửi. Lưu `FamilyTree.aiEnabledAt` và `aiEnabledById` làm bằng chứng đồng ý. Gia phả chưa bật thì mọi API AI trả `403 AI_CONSENT_REQUIRED` **trước khi** tải dữ liệu hay gọi Gemini, và không trừ hạn mức.
 2. **Ẩn chi tiết người còn sống theo mặc định** (`aiShareLivingDetails = false`). Với người chưa mất, trước khi dữ liệu vào bất kỳ tool nào:
-   - bỏ nghề nghiệp, nơi ở hiện tại, tiểu sử;
+   - bỏ nghề nghiệp, nơi ở hiện tại, tiểu sử; cả nơi sinh, chức danh, học vấn (thêm vào snapshot cho tiểu sử AI, LMS-015);
    - rút ngày sinh về năm (`birthDatePrecision = YEAR`);
    - giữ tên, giới tính, năm sinh, quê quán và quan hệ, đủ cho câu hỏi quan hệ, xưng hô và thống kê.
 

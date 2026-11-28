@@ -71,6 +71,8 @@ export class UpdatePersonDto {
   @IsOptional() @IsString() identificationCode?: string | null;
   @IsOptional() @IsObject() socialLinks?: Record<string, string> | null;
   @IsOptional() @IsString() biography?: string | null;
+  /** Lưu bản nháp AI thì true; Admin xác nhận đã kiểm tra thì false (LMS-015). */
+  @IsOptional() @IsBoolean() biographyAiGenerated?: boolean;
   @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsString() burialPlace?: string | null;
   @IsOptional() @IsUrl({ require_protocol: true }) avatarUrl?: string | null;

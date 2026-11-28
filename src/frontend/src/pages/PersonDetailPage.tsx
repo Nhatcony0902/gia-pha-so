@@ -39,6 +39,10 @@ import {
   updatePerson,
   uploadPersonImage,
 } from "../features/family-tree/api";
+import {
+  AiGeneratedBadge,
+  BiographyAiButton,
+} from "../features/biography/BiographyAi";
 import { PersonSidebar } from "../features/family-tree/PersonSidebar";
 import { ShareDialog } from "../features/sharing/ShareDialog";
 import {
@@ -1200,9 +1204,30 @@ export function PersonDetailPage() {
                 key={section.title}
                 className={`${surfaceCardClass} p-5`}
               >
-                <h2 className="mt-0 mb-4 font-display text-xl">
-                  {section.title}
-                </h2>
+                {section.fields.some((f) => f.key === "biography") ? (
+                  // AI viết tiểu sử và nhãn "AI tạo" (LMS-015)
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="m-0 font-display text-xl">
+                        {section.title}
+                      </h2>
+                      {person.biographyAiGenerated && (
+                        <AiGeneratedBadge
+                          treeId={treeId}
+                          personId={person.id}
+                          canConfirm={canEdit && !editing}
+                        />
+                      )}
+                    </div>
+                    {canEdit && !editing && (
+                      <BiographyAiButton treeId={treeId} person={person} />
+                    )}
+                  </div>
+                ) : (
+                  <h2 className="mt-0 mb-4 font-display text-xl">
+                    {section.title}
+                  </h2>
+                )}
                 <div className="grid gap-4 md:grid-cols-2">
                   {section.fields.map((field) => (
                     <label

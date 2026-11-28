@@ -28,6 +28,10 @@ describe("snapshotForAi (LMS-023)", () => {
       assert.equal(person.occupation, null);
       assert.equal(person.currentResidence, null);
       assert.equal(person.biography, null);
+      // trường thêm cho tiểu sử AI (LMS-015)
+      assert.equal(person.birthPlace, null);
+      assert.equal(person.title, null);
+      assert.equal(person.education, null);
       assert.equal(person.fullName, original.fullName);
       assert.equal(person.hometown, original.hometown);
       if (original.birthDate) {
