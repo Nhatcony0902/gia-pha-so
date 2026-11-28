@@ -20,6 +20,7 @@ import {
   Globe,
   History,
   Link2,
+  ListChecks,
   Lock,
   Mail,
   Pencil,
@@ -37,6 +38,13 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import {
+  isConfigurableRule,
+  RULE_PARAM_META,
+  RULES,
+  readRuleLevel,
+  ruleLevelLabel,
+} from "@family-tree/shared-types/rules";
 import { useAuth } from "../app/providers/AuthProvider";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
@@ -68,8 +76,8 @@ import {
 } from "../lib/ui-classes";
 
 const pageHeaderClass =
-  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8";
-const cardTitleClass = "m-0 flex items-center gap-2 font-display text-xl";
+  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8";
+const cardTitleClass = "m-0 flex items-center gap-2 font-display text-xl font-semibold";
 
 type NodeMap = Map<string, PersonNode>;
 type Descendants = (rootId: string) => Set<string>;
@@ -92,8 +100,23 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   PERSON_DELETED: { label: "Xóa thành viên", icon: Trash2, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   RELATIONSHIP_DELETED: { label: "Xóa quan hệ", icon: Trash2, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   TREE_VISIBILITY_CHANGED: { label: "Đổi chế độ xem", icon: Globe, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
+  TREE_RULES_CHANGED: { label: "Đổi cài đặt quy tắc", icon: ListChecks, tone: "bg-[#fff4e0] text-[#7a571e]" },
 };
 const fallbackAction = { label: "", icon: History, tone: "bg-[#f1f5f3] text-ink-soft" };
+
+/** Một dòng thay đổi cài đặt quy tắc: "Tên quy tắc: Cảnh báo → Áp dụng" hoặc "Tuổi thọ tối đa: 120 → 110". */
+function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
+  const level = (value: unknown) => {
+    const known = readRuleLevel(value);
+    return known ? ruleLevelLabel[known] : String(value);
+  };
+  if (isConfigurableRule(change.key))
+    return `${RULES[change.key].label}: ${level(change.from)} → ${level(change.to)}`;
+  const meta = RULE_PARAM_META[change.key as keyof typeof RULE_PARAM_META];
+  return meta
+    ? `${meta.label}: ${String(change.from)} → ${String(change.to)} ${meta.unit}`
+    : `${change.key}: ${String(change.from)} → ${String(change.to)}`;
+}
 const reasonLabel: Record<string, string> = {
   GRANTOR_LOST_SCOPE: "Tự thu hồi vì người giao không còn quản lý nhánh này",
 };
@@ -514,7 +537,7 @@ function MemberEditDialog({
         <Avatar
           name={person.fullName}
           src={node?.avatarUrl}
-          gender={node?.gender ?? "UNKNOWN"}
+          {...(node ? { gender: node.gender } : {})}
           size="md"
         />
         <span className="min-w-0 flex-1">
@@ -550,7 +573,7 @@ function MemberEditDialog({
           <Avatar name={member.name} src={member.avatarUrl} size="xl" />
           <div className="grid min-w-0 gap-1.5">
             <div>
-              <h3 className="m-0 truncate font-display text-lg">{member.name}</h3>
+              <h3 className="m-0 truncate font-display text-lg font-semibold">{member.name}</h3>
               <p className="m-0 truncate text-sm text-ink-subtle">{member.email}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -568,7 +591,7 @@ function MemberEditDialog({
         </section>
 
         <section className="grid gap-3">
-          <h3 className="m-0 flex items-center gap-2 font-display text-lg">
+          <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
             <GitBranch size={18} className="text-accent-deep" /> Quản lý nhánh
           </h3>
           {visibleGrants.length + added.length > 0 ? (
@@ -610,7 +633,7 @@ function MemberEditDialog({
 
         {isOwner && (
           <section className="grid gap-3">
-            <h3 className="m-0 flex items-center gap-2 font-display text-lg">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
               <CalendarPlus size={18} className="text-accent-deep" /> Sự kiện
             </h3>
             <Switch
@@ -624,7 +647,7 @@ function MemberEditDialog({
 
         {isOwner && (
           <section className="grid gap-3">
-            <h3 className="m-0 flex items-center gap-2 font-display text-lg">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
               <Archive size={18} className="text-accent-deep" /> Kho lưu trữ
             </h3>
             <Switch
@@ -639,7 +662,7 @@ function MemberEditDialog({
 
         {isOwner && (
           <section className="grid gap-3">
-            <h3 className="m-0 flex items-center gap-2 font-display text-lg">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
               <UserCog size={18} className="text-accent-deep" /> Tài khoản
             </h3>
             <div className={`grid gap-2 ${member.person ? "sm:grid-cols-2" : ""}`}>
@@ -653,7 +676,7 @@ function MemberEditDialog({
                     if (
                       await notice.confirm(
                         "Gỡ liên kết hồ sơ",
-                        `${member.name} sẽ không còn là chủ hồ sơ ${personLabel(member.person!)} và mất quyền quản lý nhánh mặc định. Nếu đây là liên kết cuối cùng của hồ sơ, dữ liệu các trường đang ẩn sẽ bị xóa vĩnh viễn.`,
+                        `${member.name} sẽ không còn là chủ hồ sơ ${personLabel(member.person!)} và mất quyền quản lý nhánh mặc định. Nếu đây là liên kết cuối cùng của hồ sơ, dữ liệu các trường Riêng tư sẽ bị xóa vĩnh viễn.`,
                       )
                     )
                       unlink.mutate();
@@ -767,7 +790,7 @@ function VisibilityCard({
       value === "PUBLIC"
         ? await notice.confirm(
             "Công khai gia phả?",
-            "Ai có đường dẫn cũng xem được cây và các trường hồ sơ chưa ẩn, kể cả người chưa đăng nhập. Sự kiện, cuốn gia phả và chatbot vẫn chỉ dành cho thành viên.",
+            "Ai có đường dẫn cũng xem được cây và các trường hồ sơ Công khai, kể cả người chưa đăng nhập. Sự kiện, cuốn gia phả và chatbot vẫn chỉ dành cho thành viên.",
           )
         : await notice.confirm(
             "Chuyển về riêng tư?",
@@ -964,7 +987,7 @@ function AuditCard({ treeId, nodesById }: { treeId: string; nodesById: NodeMap }
         {auditLog.isLoading && <p className="m-0 text-sm text-ink-subtle">Đang tải…</p>}
         {groups.map((group) => (
           <div key={group.day}>
-            <p className="mt-0 mb-2 text-xs font-bold tracking-[0.08em] text-ink-subtle uppercase">
+            <p className="mt-0 mb-2 text-xs font-bold text-ink-subtle">
               {group.day}
             </p>
             <ol className="m-0 grid list-none gap-0 p-0">
@@ -1046,6 +1069,15 @@ function AuditRow({
           </span>
         )}
         {reason && <span className="text-[0.8rem] text-ink-subtle italic">{reason}</span>}
+        {entry.action === "TREE_RULES_CHANGED" && Array.isArray(details.changes) && (
+          <ul className="m-0 grid gap-0.5 p-0 text-[0.8rem] text-ink-muted">
+            {(details.changes as Array<{ key: string; from: unknown; to: unknown }>).map((change) => (
+              <li key={change.key} className="list-none">
+                {ruleChangeText(change)}
+              </li>
+            ))}
+          </ul>
+        )}
         <span className="flex items-center gap-1.5 text-[0.78rem] text-ink-subtle">
           {entry.actor ? (
             <>

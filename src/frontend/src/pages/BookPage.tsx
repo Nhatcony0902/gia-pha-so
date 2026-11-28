@@ -508,7 +508,7 @@ export function BookPage() {
             { label: data.treeName, to: `/trees/${treeId}/overview` },
             { label: "Xuất gia phả" },
           ]}
-          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
           {canManage && data.defaultRoot && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">

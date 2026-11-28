@@ -6,7 +6,7 @@ import type {
   DeletionImpact,
   DeletionMode,
   GrantInput,
-  HideablePersonField,
+  PersonPrivacyField,
   MemberPermissionsInput,
   MyAccountUpdateInput,
   MyInvitation,
@@ -136,11 +136,11 @@ export const saveMyProfile = (body: PersonUpdateInput) =>
   apiPatch<UserProfileDetail>("/me/profile", body);
 export const updateMyVisibility = (
   personId: string,
-  hiddenFields: HideablePersonField[],
+  privateFields: PersonPrivacyField[],
 ) =>
   apiRequest<PersonSidebarDetail>(`/me/persons/${personId}/visibility`, {
     method: "PUT",
-    body: JSON.stringify({ hiddenFields }),
+    body: JSON.stringify({ privateFields }),
   });
 
 // ── Xóa và node mồ côi ──────────────────────────────────────────────────

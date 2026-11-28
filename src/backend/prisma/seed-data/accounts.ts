@@ -41,6 +41,8 @@ export async function seedLinkedAccount(
       personId: input.personId,
     },
   });
+  // Hồ sơ đã liên kết dùng email đăng ký tài khoản.
+  await prisma.person.update({ where: { id: input.personId }, data: { email: input.email } });
   await prisma.treeGrant.upsert({
     where: {
       treeId_userId_personId: {

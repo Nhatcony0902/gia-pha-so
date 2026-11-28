@@ -102,7 +102,7 @@ export function TermTable({
             <section key={group.id} aria-labelledby={`kinship-group-${group.id}`}>
               <h3
                 id={`kinship-group-${group.id}`}
-                className="m-0 border-b border-border-default bg-surface-raised px-4 py-2 text-xs font-bold tracking-[0.08em] text-ink-label uppercase"
+                className="m-0 border-b border-border-default bg-surface-raised px-4 py-2 text-xs font-bold text-ink-label"
               >
                 {group.label}
               </h3>

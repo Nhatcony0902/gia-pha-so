@@ -15,8 +15,6 @@ export type PanZoomHandle = {
   /** Đưa điểm (x, y) của nội dung vào giữa khung nhìn. */
   centerOn: (x: number, y: number, minScale?: number) => void;
   fit: () => void;
-  /** Phần nội dung đang nằm trong khung nhìn, theo tọa độ nội dung. */
-  visibleArea: () => DiagramArea | null;
 };
 
 type Transform = { x: number; y: number; k: number };
@@ -80,17 +78,8 @@ export const SvgPanZoom = forwardRef<
           return { k, x: size.width / 2 - x * k, y: size.height / 2 - y * k };
         }),
       fit: () => setTransform(fitTransform()),
-      visibleArea: () =>
-        transform && size.width && size.height
-          ? {
-              minX: -transform.x / transform.k,
-              minY: -transform.y / transform.k,
-              width: size.width / transform.k,
-              height: size.height / transform.k,
-            }
-          : null,
     }),
-    [size.width, size.height, fitTransform, transform],
+    [size.width, size.height, fitTransform],
   );
 
   const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
@@ -186,7 +175,14 @@ export const SvgPanZoom = forwardRef<
   );
 });
 
-/** Bản vẽ tĩnh của cùng nội dung SVG để xuất ảnh: phóng 100%, không nút bấm, không lớp phủ. */
+/** Lề quanh nội dung khi cắt ảnh sát nội dung (chừa nét viền, viền chữ). */
+const EXPORT_MARGIN = 16;
+
+/**
+ * Bản vẽ tĩnh của cùng nội dung SVG để xuất ảnh: phóng 100%, không nút bấm, không lớp phủ.
+ * Khung ảnh cắt sát phần đã vẽ (đo bằng getBBox), không theo khung dự trù `bounds`, để ảnh
+ * không thừa khoảng trống.
+ */
 export function SvgExportFrame({
   bounds,
   exportMode,
@@ -199,12 +195,34 @@ export function SvgExportFrame({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const frame = exportMode.area ?? bounds;
-  const { minX, minY, width, height } = frame;
+  const contentRef = useRef<SVGGElement>(null);
+  const [frame, setFrame] = useState<DiagramArea | null>(null);
+  useLayoutEffect(() => {
+    const box = contentRef.current?.getBBox();
+    const next =
+      box && box.width > 0 && box.height > 0
+        ? {
+            minX: Math.floor(box.x - EXPORT_MARGIN),
+            minY: Math.floor(box.y - EXPORT_MARGIN),
+            width: Math.ceil(box.width + 2 * EXPORT_MARGIN),
+            height: Math.ceil(box.height + 2 * EXPORT_MARGIN),
+          }
+        : bounds;
+    setFrame((current) =>
+      current &&
+      current.minX === next.minX &&
+      current.minY === next.minY &&
+      current.width === next.width &&
+      current.height === next.height
+        ? current
+        : next,
+    );
+  });
+  const { minX, minY, width, height } = frame ?? bounds;
   const { onReady } = exportMode;
   useEffect(() => {
-    if (ref.current) onReady(ref.current, { minX, minY, width, height });
-  }, [onReady, minX, minY, width, height]);
+    if (frame && ref.current) onReady(ref.current, frame);
+  }, [onReady, frame]);
   return (
     <div ref={ref} className="relative" style={{ width, height }}>
       <svg
@@ -216,7 +234,7 @@ export function SvgExportFrame({
         className="block"
         fontFamily="DM Sans, sans-serif"
       >
-        {children}
+        <g ref={contentRef}>{children}</g>
       </svg>
     </div>
   );

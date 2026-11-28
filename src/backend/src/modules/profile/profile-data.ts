@@ -1,282 +1,337 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type {
-  HideablePersonField,
+  DeathDate,
+  Gender,
+  GeoPoint,
+  PartialDate,
+  PersonPrivacyField,
   UserProfileDetail,
 } from "@family-tree/shared-types";
 import {
-  HIDEABLE_FIELDS,
-  normalizeHiddenFields,
+  deathDateError,
+  deathDateFromParts,
+  deathDateParts,
+  partialDateError,
+  partialDateFromParts,
+  privacyFieldLabel,
+  toDeathDate,
+  toPartialDate,
+  type DeathCalendar,
+} from "@family-tree/shared-types/person";
+import {
+  PRIVACY_COLUMNS,
+  normalizePrivateFields,
 } from "../access/person-privacy.js";
 
-/** Các trường hồ sơ có ở cả Person và UserProfile. */
+/** Các cột hồ sơ có ở cả Person và UserProfile. */
 export const PROFILE_COLUMNS = [
   "fullName",
   "preferredName",
-  "aliases",
   "gender",
-  "birthDate",
-  "birthDatePrecision",
+  "birthYear",
+  "birthMonth",
+  "birthDay",
   "birthPlace",
-  "deathDate",
-  "deathDatePrecision",
-  "deathPlace",
   "isDeceased",
+  "deathCalendar",
+  "deathYear",
+  "deathMonth",
+  "deathDay",
+  "deathLeap",
+  "deathPlace",
   "hometown",
-  "currentResidence",
-  "nationality",
-  "ethnicity",
-  "religion",
   "occupation",
   "title",
-  "maidenName",
-  "education",
-  "employer",
   "phone",
   "email",
   "address",
-  "bloodType",
-  "identificationCode",
-  "socialLinks",
+  "addressLatitude",
+  "addressLongitude",
   "biography",
   "notes",
   "burialPlace",
-  "deathLunarDay",
-  "deathLunarMonth",
-  "deathLunarLeap",
   "avatarUrl",
   "avatarPublicId",
 ] as const;
 
 export type ProfileColumn = (typeof PROFILE_COLUMNS)[number];
 
+/** Vị trí địa chỉ của một dòng Person/UserProfile; có cả hai tọa độ hoặc không có. */
+export const addressLocationOf = (row: {
+  addressLatitude?: unknown;
+  addressLongitude?: unknown;
+}): GeoPoint | null =>
+  typeof row.addressLatitude === "number" && typeof row.addressLongitude === "number"
+    ? { latitude: row.addressLatitude, longitude: row.addressLongitude }
+    : null;
+
+/** Cột thông tin về mất: chỉ có giá trị khi người đó đã mất. */
+export const DEATH_COLUMNS = [
+  "deathCalendar",
+  "deathYear",
+  "deathMonth",
+  "deathDay",
+  "deathLeap",
+  "deathPlace",
+  "burialPlace",
+] as const;
+
+const emptyDeathColumn = (column: (typeof DEATH_COLUMNS)[number]) =>
+  column === "deathLeap" ? false : null;
+
 /** Giá trị hồ sơ đọc từ Person hoặc UserProfile. */
 export type ProfileValues = Record<ProfileColumn, unknown> & {
-  hiddenFields: string[];
+  privateFields: string[];
 };
+
+/** Ngày sinh (dương lịch) của một dòng Person/UserProfile. */
+export const birthDateOf = (row: {
+  birthYear: number | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+}): PartialDate | null => partialDateFromParts(row.birthYear, row.birthMonth, row.birthDay);
+
+/** Ngày mất (theo lịch đã nhập) của một dòng Person/UserProfile. */
+export const deathDateOf = (row: {
+  deathCalendar: DeathCalendar | null;
+  deathYear: number | null;
+  deathMonth: number | null;
+  deathDay: number | null;
+  deathLeap: boolean;
+}): DeathDate | null =>
+  deathDateFromParts(row.deathCalendar, row.deathYear, row.deathMonth, row.deathDay, row.deathLeap);
+
+const STRING_FIELDS = [
+  "preferredName",
+  "birthPlace",
+  "deathPlace",
+  "hometown",
+  "occupation",
+  "title",
+  "phone",
+  "email",
+  "address",
+  "biography",
+  "notes",
+  "burialPlace",
+  "avatarUrl",
+  "avatarPublicId",
+] as const;
 
 /** Phần body sửa hồ sơ, dùng chung cho Person và trang cá nhân. */
 export type ProfileWriteInput = Partial<
-  Record<Exclude<ProfileColumn, "birthDate" | "deathDate" | "socialLinks">, unknown>
-> & {
-  birthDate?: string | null;
-  deathDate?: string | null;
-  socialLinks?: Record<string, string> | null;
-  hiddenFields?: HideablePersonField[];
+  Record<(typeof STRING_FIELDS)[number], string | null> & {
+    fullName: string;
+    gender: Gender;
+    birthDate: PartialDate | null;
+    isDeceased: boolean;
+    deathDate: DeathDate | null;
+    /** null là bỏ ghim vị trí của địa chỉ. */
+    addressLocation: GeoPoint | null;
+    privateFields: PersonPrivacyField[];
+  }
+>;
+
+const validCoordinate = (value: unknown, limit: number) =>
+  typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+
+const GENDERS: readonly Gender[] = ["MALE", "FEMALE", "OTHER"];
+
+const invalid = (code: string, message: string) =>
+  new BadRequestException({ code, message });
+
+const trimmed = (value: unknown) => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text ? text : null;
 };
 
-/** Ngày giỗ âm lịch nhập tay phải có đủ cả ngày lẫn tháng, hoặc để trống cả hai. */
-export function assertLunarDeathDate(
-  day: number | null | undefined,
-  month: number | null | undefined,
-) {
-  const hasDay = day !== null && day !== undefined;
-  const hasMonth = month !== null && month !== undefined;
-  if (!hasDay && !hasMonth) return;
-  const valid =
-    hasDay &&
-    hasMonth &&
-    Number.isInteger(day) &&
-    Number.isInteger(month) &&
-    day >= 1 &&
-    day <= 30 &&
-    month >= 1 &&
-    month <= 12;
-  if (!valid)
-    throw new BadRequestException({
-      code: "INVALID_LUNAR_DEATH_DATE",
-      message:
-        "Ngày giỗ âm lịch cần đủ ngày (1–30) và tháng (1–12), hoặc để trống cả hai",
-    });
-}
+/** Có gửi thông tin về mất khác rỗng không. */
+const sendsDeathInfo = (body: ProfileWriteInput) =>
+  Boolean(body.deathDate || trimmed(body.deathPlace) || trimmed(body.burialPlace));
 
-/** Kiểm tra trước khi ghi: họ tên không trống, ngày giỗ âm lịch đủ cặp (tính cả giá trị đang có). */
+/**
+ * Kiểm tra trước khi ghi (tính cả giá trị đang có): họ tên không trống, giới tính hợp lệ,
+ * ngày đúng dạng năm/tháng/ngày (ngày mất âm lịch phải có thật), người còn sống không có thông
+ * tin về mất. `current` là null khi tạo mới: khi đó giới tính bắt buộc.
+ */
 export function assertProfileWrite(
   body: ProfileWriteInput,
-  current: { deathLunarDay: number | null; deathLunarMonth: number | null },
+  current: { isDeceased: boolean } | null,
 ) {
-  assertLunarDeathDate(
-    body.deathLunarDay === undefined
-      ? current.deathLunarDay
-      : (body.deathLunarDay as number | null),
-    body.deathLunarMonth === undefined
-      ? current.deathLunarMonth
-      : (body.deathLunarMonth as number | null),
-  );
   if (body.fullName !== undefined && !String(body.fullName ?? "").trim())
-    throw new BadRequestException({
-      code: "PERSON_NAME_REQUIRED",
-      message: "Họ và tên không được để trống",
-    });
+    throw invalid("PERSON_NAME_REQUIRED", "Họ và tên không được để trống");
+  if (
+    (current === null || body.gender !== undefined) &&
+    !GENDERS.includes(body.gender as Gender)
+  )
+    throw invalid("PERSON_GENDER_REQUIRED", "Hãy chọn giới tính: Nam, Nữ hoặc Khác");
+  const birthError = partialDateError(body.birthDate, "Ngày sinh");
+  if (birthError) throw invalid("INVALID_PARTIAL_DATE", birthError);
+  const deathError = deathDateError(body.deathDate, "Ngày mất");
+  if (deathError) throw invalid("INVALID_PARTIAL_DATE", deathError);
+  const point = body.addressLocation;
+  if (
+    point !== undefined &&
+    point !== null &&
+    (typeof point !== "object" ||
+      !validCoordinate(point.latitude, 90) ||
+      !validCoordinate(point.longitude, 180))
+  )
+    throw invalid("INVALID_LOCATION", "Vị trí của địa chỉ không hợp lệ");
+  const isDeceased = body.isDeceased ?? current?.isDeceased ?? false;
+  if (!isDeceased && sendsDeathInfo(body))
+    throw invalid(
+      "PERSON_ALIVE_HAS_DEATH_INFO",
+      "Người còn sống không có ngày mất, nơi mất hay nơi an táng. Hãy chọn trạng thái Đã mất trước",
+    );
 }
 
-/** Dữ liệu ghi vào Person hoặc UserProfile từ body sửa hồ sơ (chỉ các trường có gửi). */
+/**
+ * Dữ liệu ghi vào Person hoặc UserProfile từ body sửa hồ sơ (chỉ các trường có gửi).
+ * Gửi `isDeceased: false` thì xóa luôn mọi thông tin về mất.
+ */
 export function profileWriteData(body: ProfileWriteInput) {
   const data: Record<string, unknown> = {};
-  for (const column of PROFILE_COLUMNS) {
-    const value = (body as Record<string, unknown>)[column];
-    if (value === undefined) continue;
-    if (column === "fullName") data.fullName = String(value).trim();
-    else if (column === "birthDate" || column === "deathDate")
-      data[column] = value ? new Date(String(value)) : null;
-    else if (column === "socialLinks")
-      data.socialLinks = value === null ? Prisma.JsonNull : value;
-    else data[column] = value;
+  if (body.fullName !== undefined) data.fullName = String(body.fullName).trim();
+  if (body.gender !== undefined) data.gender = body.gender;
+  for (const key of STRING_FIELDS)
+    if (body[key] !== undefined)
+      data[key] =
+        key === "avatarUrl" || key === "avatarPublicId" ? body[key] || null : trimmed(body[key]);
+  if (body.birthDate !== undefined) {
+    const date = toPartialDate(body.birthDate);
+    data.birthYear = date?.year ?? null;
+    data.birthMonth = date?.month ?? null;
+    data.birthDay = date?.day ?? null;
   }
-  if (body.hiddenFields !== undefined)
-    data.hiddenFields = normalizeHiddenFields(body.hiddenFields);
+  if (body.deathDate !== undefined) Object.assign(data, deathDateParts(toDeathDate(body.deathDate)));
+  if (body.addressLocation !== undefined) {
+    data.addressLatitude = body.addressLocation?.latitude ?? null;
+    data.addressLongitude = body.addressLocation?.longitude ?? null;
+  }
+  if (body.isDeceased !== undefined) data.isDeceased = body.isDeceased;
+  if (body.isDeceased === false)
+    for (const column of DEATH_COLUMNS) data[column] = emptyDeathColumn(column);
+  if (body.privateFields !== undefined)
+    data.privateFields = normalizePrivateFields(body.privateFields);
   return data;
 }
 
 /** Sao chép các trường hồ sơ (để tạo UserProfile từ Person đã liên kết). */
 export function copyProfile(source: ProfileValues) {
   const data: Record<string, unknown> = {};
-  for (const column of PROFILE_COLUMNS)
-    data[column] =
-      column === "socialLinks" && source.socialLinks === null
-        ? Prisma.JsonNull
-        : source[column];
-  data.hiddenFields = normalizeHiddenFields(source.hiddenFields);
+  for (const column of PROFILE_COLUMNS) data[column] = source[column];
+  data.privateFields = normalizePrivateFields(source.privateFields);
   return data as Prisma.UserProfileUncheckedCreateInput & { fullName: string };
 }
 
-const isEmpty = (column: ProfileColumn, value: unknown) => {
+/**
+ * Các nhóm cột gộp và ghi đè cùng nhau khi liên kết tài khoản, để không ghép năm của bên này
+ * với tháng của bên kia. Cột đầu tiên quyết định nhóm có giá trị hay không.
+ */
+const MERGE_GROUPS: Array<{ columns: readonly ProfileColumn[]; label: string }> = [
+  { columns: ["fullName"], label: "Họ và tên" },
+  { columns: ["preferredName"], label: "Tên thường gọi" },
+  { columns: ["gender"], label: "Giới tính" },
+  { columns: ["isDeceased"], label: "Trạng thái" },
+  { columns: ["avatarUrl", "avatarPublicId"], label: "Ảnh đại diện" },
+  ...(Object.entries(PRIVACY_COLUMNS) as Array<[PersonPrivacyField, readonly string[]]>).map(
+    ([key, columns]) => ({
+      columns: columns as readonly ProfileColumn[],
+      label: privacyFieldLabel[key],
+    }),
+  ),
+];
+
+const isEmpty = (value: unknown) => {
   if (value === null || value === undefined || value === "") return true;
   if (Array.isArray(value)) return value.length === 0;
   if (typeof value === "boolean") return !value;
-  if (column === "gender") return value === "UNKNOWN";
-  if (column === "socialLinks")
-    return typeof value === "object" && !Object.keys(value as object).length;
+  if (typeof value === "object") return !Object.keys(value as object).length;
   return false;
 };
 
 const comparable = (value: unknown) =>
   value instanceof Date ? value.getTime() : JSON.stringify(value);
 
-const COLUMN_LABEL: Partial<Record<ProfileColumn, string>> = {
-  fullName: "Họ và tên",
-  gender: "Giới tính",
-  isDeceased: "Đã mất",
-  avatarUrl: "Ảnh đại diện",
-};
-
-const HIDEABLE_LABEL: Record<HideablePersonField, string> = {
-  preferredName: "Tên thường gọi",
-  aliases: "Tên khác",
-  title: "Danh xưng",
-  maidenName: "Tên thời con gái",
-  birthDate: "Ngày sinh",
-  birthPlace: "Nơi sinh",
-  deathDate: "Ngày mất",
-  deathPlace: "Nơi mất",
-  burialPlace: "Nơi an táng",
-  deathLunar: "Ngày giỗ âm lịch",
-  hometown: "Quê quán",
-  currentResidence: "Nơi ở hiện tại",
-  address: "Địa chỉ",
-  nationality: "Quốc tịch",
-  ethnicity: "Dân tộc",
-  religion: "Tôn giáo",
-  occupation: "Nghề nghiệp",
-  employer: "Nơi làm việc",
-  education: "Học vấn",
-  phone: "Số điện thoại",
-  email: "Email",
-  socialLinks: "Mạng xã hội",
-  bloodType: "Nhóm máu",
-  identificationCode: "Số giấy tờ tùy thân",
-  biography: "Tiểu sử",
-  notes: "Ghi chú",
-};
-
-function labelOf(column: ProfileColumn) {
-  const direct = COLUMN_LABEL[column];
-  if (direct) return direct;
-  const key = (Object.keys(HIDEABLE_FIELDS) as HideablePersonField[]).find((field) =>
-    HIDEABLE_FIELDS[field].includes(column),
-  );
-  return key ? HIDEABLE_LABEL[key] : column;
-}
-
-export const HIDDEN_FIELDS_LABEL = "Cài đặt ẩn/hiện";
+export const PRIVATE_FIELDS_LABEL = "Cài đặt Công khai/Riêng tư";
 
 /**
- * Gộp khi liên kết tài khoản với một hồ sơ: trang cá nhân thắng. Trường có giá trị trên trang cá
- * nhân ghi đè Person; trường trống trên trang cá nhân lấy giá trị từ Person. Cài đặt ẩn/hiện lấy
- * theo trang cá nhân. `labels` là các trường của Person bị thay (để báo cho người dùng).
+ * Gộp khi liên kết tài khoản với một hồ sơ: trang cá nhân thắng. Nhóm có giá trị trên trang cá
+ * nhân ghi đè Person; nhóm trống trên trang cá nhân lấy giá trị từ Person. Cài đặt Công khai/Riêng
+ * tư lấy theo trang cá nhân. `labels` là các trường của Person bị thay (để báo cho người dùng).
  */
 export function mergePlan(profile: ProfileValues, person: ProfileValues) {
   const toPerson: Record<string, unknown> = {};
   const toProfile: Record<string, unknown> = {};
   const labels = new Set<string>();
-  for (const column of PROFILE_COLUMNS) {
-    if (column === "avatarPublicId") continue;
-    const mine = profile[column];
-    const theirs = person[column];
-    if (!isEmpty(column, mine)) {
-      if (comparable(mine) === comparable(theirs)) continue;
-      toPerson[column] = mine;
-      if (column === "avatarUrl") toPerson.avatarPublicId = profile.avatarPublicId;
-      if (!isEmpty(column, theirs)) labels.add(labelOf(column));
-    } else if (!isEmpty(column, theirs)) {
-      toProfile[column] = theirs;
-      if (column === "avatarUrl") toProfile.avatarPublicId = person.avatarPublicId;
-    }
+  for (const { columns, label } of MERGE_GROUPS) {
+    const [lead] = columns;
+    const mine = profile[lead!];
+    const theirs = person[lead!];
+    const copy = (from: ProfileValues, to: Record<string, unknown>) => {
+      for (const column of columns) to[column] = from[column];
+    };
+    if (!isEmpty(mine)) {
+      if (columns.every((column) => comparable(profile[column]) === comparable(person[column])))
+        continue;
+      copy(profile, toPerson);
+      if (!isEmpty(theirs)) labels.add(label);
+    } else if (!isEmpty(theirs)) copy(person, toProfile);
   }
-  const mineHidden = normalizeHiddenFields(profile.hiddenFields);
-  if (mineHidden.join() !== normalizeHiddenFields(person.hiddenFields).join()) {
-    toPerson.hiddenFields = mineHidden;
-    labels.add(HIDDEN_FIELDS_LABEL);
+  // Hồ sơ sau khi gộp là người còn sống thì không giữ thông tin về mất.
+  const deceased = (toPerson.isDeceased ?? person.isDeceased) as boolean;
+  if (!deceased)
+    for (const column of DEATH_COLUMNS) {
+      const empty = emptyDeathColumn(column);
+      if (!isEmpty(toPerson[column] ?? person[column])) toPerson[column] = empty;
+      if (!isEmpty(toProfile[column] ?? profile[column])) toProfile[column] = empty;
+    }
+  const mine = normalizePrivateFields(profile.privateFields);
+  if (mine.join() !== normalizePrivateFields(person.privateFields).join()) {
+    toPerson.privateFields = mine;
+    labels.add(PRIVATE_FIELDS_LABEL);
   }
   return { toPerson, toProfile, labels: [...labels] };
 }
 
-const iso = (value: unknown) =>
-  value instanceof Date ? value.toISOString() : null;
+const text = (value: unknown) => (value as string | null | undefined) ?? null;
+const num = (value: unknown) => (value as number | null | undefined) ?? null;
 
 export function toProfileDetail(
-  values: ProfileValues,
+  values: Partial<ProfileValues> & { fullName: unknown },
   saved: boolean,
 ): UserProfileDetail {
   return {
     fullName: String(values.fullName ?? ""),
-    preferredName: (values.preferredName as string | null) ?? null,
-    aliases: (values.aliases as string[] | null) ?? [],
-    gender: (values.gender as UserProfileDetail["gender"]) ?? "UNKNOWN",
-    birthDate: iso(values.birthDate),
-    birthDatePrecision:
-      (values.birthDatePrecision as UserProfileDetail["birthDatePrecision"]) ?? null,
-    birthPlace: (values.birthPlace as string | null) ?? null,
-    deathDate: iso(values.deathDate),
-    deathDatePrecision:
-      (values.deathDatePrecision as UserProfileDetail["deathDatePrecision"]) ?? null,
-    deathPlace: (values.deathPlace as string | null) ?? null,
+    preferredName: text(values.preferredName),
+    gender: (values.gender as UserProfileDetail["gender"]) ?? null,
+    birthDate: partialDateFromParts(num(values.birthYear), num(values.birthMonth), num(values.birthDay)),
+    birthPlace: text(values.birthPlace),
     isDeceased: Boolean(values.isDeceased),
-    hometown: (values.hometown as string | null) ?? null,
-    currentResidence: (values.currentResidence as string | null) ?? null,
-    nationality: (values.nationality as string | null) ?? null,
-    ethnicity: (values.ethnicity as string | null) ?? null,
-    religion: (values.religion as string | null) ?? null,
-    occupation: (values.occupation as string | null) ?? null,
-    title: (values.title as string | null) ?? null,
-    maidenName: (values.maidenName as string | null) ?? null,
-    education: (values.education as string | null) ?? null,
-    employer: (values.employer as string | null) ?? null,
-    phone: (values.phone as string | null) ?? null,
-    email: (values.email as string | null) ?? null,
-    address: (values.address as string | null) ?? null,
-    bloodType: (values.bloodType as string | null) ?? null,
-    identificationCode: (values.identificationCode as string | null) ?? null,
-    socialLinks: (values.socialLinks as Record<string, string> | null) ?? null,
-    biography: (values.biography as string | null) ?? null,
-    notes: (values.notes as string | null) ?? null,
-    burialPlace: (values.burialPlace as string | null) ?? null,
-    deathLunarDay: (values.deathLunarDay as number | null) ?? null,
-    deathLunarMonth: (values.deathLunarMonth as number | null) ?? null,
-    deathLunarLeap: Boolean(values.deathLunarLeap),
-    avatarUrl: (values.avatarUrl as string | null) ?? null,
-    avatarPublicId: (values.avatarPublicId as string | null) ?? null,
-    hiddenFields: normalizeHiddenFields(values.hiddenFields),
+    deathDate: deathDateFromParts(
+      values.deathCalendar as DeathCalendar | null | undefined,
+      num(values.deathYear),
+      num(values.deathMonth),
+      num(values.deathDay),
+      Boolean(values.deathLeap),
+    ),
+    deathPlace: text(values.deathPlace),
+    hometown: text(values.hometown),
+    occupation: text(values.occupation),
+    title: text(values.title),
+    phone: text(values.phone),
+    email: text(values.email),
+    address: text(values.address),
+    addressLocation: addressLocationOf(values),
+    biography: text(values.biography),
+    notes: text(values.notes),
+    burialPlace: text(values.burialPlace),
+    avatarUrl: text(values.avatarUrl),
+    avatarPublicId: text(values.avatarPublicId),
+    privateFields: normalizePrivateFields(values.privateFields),
     saved,
   };
 }

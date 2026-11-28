@@ -1,25 +1,10 @@
 import type { PersonNode } from "@family-tree/shared-types";
 import { capitalize } from "@family-tree/shared-types/kinship";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { Minus, Plus } from "lucide-react";
 import { memo } from "react";
-import {
-  DETAIL_ROW_HEIGHT,
-  ageText,
-  detailFieldLabel,
-  detailValue,
-  lifespanText,
-} from "./card-layout";
+import { CARD, cardContent } from "./card-layout";
 import { useDiagramContext } from "./diagram-context";
-import {
-  DECEASED_MARK,
-  genderColor,
-  genderLabel,
-  genderSymbol,
-  generationColor,
-  readableText,
-  tint,
-} from "./person-style";
+import { genderColor, genderLabel, genderSymbol, tint } from "./person-style";
 
 export type FamilyPersonNodeData = PersonNode & {
   selectedPerson: boolean;
@@ -30,12 +15,8 @@ export type FamilyPersonNodeData = PersonNode & {
   isMe?: boolean;
   /** Không khớp tìm kiếm, bộ lọc hoặc chế độ tập trung. */
   dimmed?: boolean;
-  /** Khớp ô tìm kiếm. */
-  matched?: boolean;
   /** Thuộc huyết thống trực hệ của tôi (tổ tiên hoặc con cháu). */
   lineage?: boolean;
-  /** Nút thu gọn/mở con cháu. Null nếu người này không giữ nút. */
-  branch?: { collapsed: boolean; hiddenCount: number } | null;
 } & Record<string, unknown>;
 export type FamilyFlowNode = Node<FamilyPersonNodeData, "person">;
 
@@ -47,68 +28,51 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
-function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
-  const { preferences, metrics, details, showKinship, onToggleBranch } =
-    useDiagramContext();
-  const { colors, cardSize } = preferences;
+/** Chữ dài thì xuống dòng (kể cả giữa từ), không bao giờ bị cắt. */
+const wrapClass = "[overflow-wrap:anywhere]";
+
+function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyFlowNode>) {
+  const { preferences, details, showKinship, interactive } = useDiagramContext();
   const fields = new Set(preferences.fields);
-  const compact = cardSize === "compact";
-  const sexColor = genderColor(colors, person.gender);
-  const rowColor = generationColor(colors, person.generation);
+  const content = cardContent(person, details.get(person.id), fields);
+  const sexColor = genderColor(preferences.colors, person.gender);
   const deceased = person.isDeceased;
-  const meta = [
-    fields.has("gender") ? genderLabel[person.gender] : null,
-    fields.has("lifespan") ? lifespanText(person) : null,
-    fields.has("age") ? ageText(person) : null,
-  ].filter(Boolean);
-  const detail = details.get(person.id);
-  const rows = metrics.detailFields
-    .flatMap((field) => {
-      const value = detailValue(detail, field);
-      return value ? [{ field, value }] : [];
-    })
-    .slice(0, metrics.detailRows);
   const call =
     showKinship && person.isMe
       ? "Bạn"
       : showKinship && person.kinshipCall
         ? capitalize(person.kinshipCall)
         : null;
-  const avatarSize = compact ? 34 : 42;
-  const borderClass = person.isMe
-    ? "border-[#c8913f]"
-    : showKinship && person.lineage
-      ? "border-[#d9b26a]"
-      : deceased
-        ? "border-[#8f9c96]"
-        : "border-[#a9bcb3]";
-  const ringClass = person.selectedPerson
-    ? "ring-[3px] ring-[#52796e]/55"
-    : person.matched
-      ? "ring-[3px] ring-[#e08a1e]/80"
-      : "";
+  const borderClass = person.selectedPerson
+    ? "border-[#2f6d5f]"
+    : person.isMe
+      ? "border-[#c8913f]"
+      : showKinship && person.lineage
+        ? "border-[#d9b26a]"
+        : deceased
+          ? "border-[#9aa69f]"
+          : "border-[#b5c6bd]";
+  const shadowClass = person.selectedPerson
+    ? "shadow-[0_10px_24px_-8px_rgba(24,51,46,0.45)] -translate-y-0.5"
+    : "shadow-[0_1px_3px_rgba(24,51,46,0.1)]";
+  const hoverClass = interactive
+    ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(24,51,46,0.4)]"
+    : "";
 
   return (
     <article
-      className={`family-node relative flex flex-col rounded-[0.7rem] border-2 text-ink shadow-[0_1px_2px_rgba(24,51,46,0.08)] transition-[opacity,box-shadow] duration-200 ${deceased ? "border-dashed bg-[#f5f6f4]" : "bg-white"} ${borderClass} ${ringClass} ${person.dimmed ? "opacity-25" : ""}`}
-      style={{ width: metrics.width, height: metrics.height }}
-      aria-label={`#${person.code} ${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ""}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}`}
+      className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-[#e9eceb] text-[#46524c]" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : ""}`}
+      style={{ width, minHeight: height }}
+      aria-label={`#${person.code} ${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}`}
     >
       <span
         aria-hidden="true"
-        className="absolute top-0 bottom-0 left-0 w-[6px] rounded-l-[0.55rem]"
-        style={{ background: sexColor }}
+        className="absolute top-0 bottom-0 left-0 w-[6px] rounded-l-[8px]"
+        style={{ background: deceased ? tint(sexColor, 0.35) : sexColor }}
       />
-      <span
-        className="absolute -top-2.5 left-3 rounded-full px-1.5 py-px text-[0.6rem] leading-[1.15rem] font-bold"
-        style={{ background: rowColor, color: readableText(rowColor) }}
-        title={`Đời ${person.generation + 1}`}
-      >
-        Đời {person.generation + 1}
-      </span>
       {call && (
         <span
-          className={`absolute -top-2.5 right-2 max-w-[9rem] truncate rounded-full border px-2 py-px text-[0.62rem] font-bold ${person.isMe ? "border-[#c8913f] bg-[#c8913f] text-white" : "border-[#e3c48f] bg-[#fff4e0] text-[#7a571e]"}`}
+          className={`absolute -top-2.5 right-2 max-w-[calc(100%-1.5rem)] truncate rounded-full border px-2 py-px text-[11px] font-bold ${person.isMe ? "border-[#c8913f] bg-[#c8913f] text-white" : "border-[#e3c48f] bg-[#fff4e0] text-[#7a571e]"}`}
           title={person.isMe ? "Đây là bạn" : `Bạn gọi là ${call}`}
         >
           {call}
@@ -128,18 +92,20 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
         className="family-horizontal-handle"
       />
       <div
-        className="flex shrink-0 items-center gap-2.5 pr-2.5 pl-4"
-        style={{ height: metrics.headerHeight }}
+        className="flex items-center"
+        style={{
+          gap: CARD.avatarGap,
+          padding: `${CARD.padY}px ${CARD.padRight}px ${CARD.padY}px ${CARD.padLeft}px`,
+        }}
       >
-        {fields.has("avatar") && (
+        {content.avatar && (
           <div
-            className="grid shrink-0 place-items-center overflow-hidden rounded-full text-[0.8rem] font-bold [&_img]:size-full [&_img]:object-cover"
+            className={`grid shrink-0 place-items-center overflow-hidden rounded-full text-[13px] font-bold [&_img]:size-full [&_img]:object-cover ${deceased ? "grayscale-[0.85]" : ""}`}
             style={{
-              width: avatarSize,
-              height: avatarSize,
+              width: CARD.avatar,
+              height: CARD.avatar,
               background: tint(sexColor, 0.82),
               color: sexColor,
-              boxShadow: `0 0 0 2px ${sexColor}`,
             }}
           >
             {person.avatarUrl ? (
@@ -149,57 +115,88 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
             )}
           </div>
         )}
-        <div className="grid min-w-0 flex-1 gap-[0.15rem]">
+        <div className="grid min-w-0 flex-1" style={{ rowGap: CARD.rowGap }}>
           <strong
-            className="truncate text-[0.86rem] leading-tight"
-            title={person.fullName}
+            className={`font-bold ${wrapClass} ${deceased ? "text-[#3f4a45]" : "text-ink"}`}
+            style={{ fontSize: CARD.name.size, lineHeight: `${CARD.name.line}px` }}
           >
-            {fields.has("code") && (
-              <small className="mr-1 text-[0.66rem] font-normal text-ink-subtle">
-                #{person.code}
-              </small>
-            )}
-            {person.fullName}
-            {deceased && (
-              <span className="ml-1 text-ink-muted" aria-hidden="true">
-                {DECEASED_MARK}
+            {content.name}
+          </strong>
+          <span className="flex min-w-0 items-start" style={{ gap: CARD.metaGap }}>
+            {content.code && (
+              <span
+                className={`shrink-0 rounded-[5px] font-semibold ${deceased ? "bg-[#d6dcd9] text-[#34403a]" : "bg-[#e4ece8] text-ink-strong"}`}
+                style={{
+                  fontSize: CARD.chip.size,
+                  lineHeight: `${CARD.chip.height}px`,
+                  padding: `0 ${CARD.chip.padX}px`,
+                }}
+              >
+                {content.code}
               </span>
             )}
-          </strong>
-          <span className="flex min-w-0 items-center gap-1 text-[0.72rem] text-ink-muted">
             <span
-              className="shrink-0 text-[0.85rem] leading-none font-bold"
-              style={{ color: sexColor }}
+              className="shrink-0 text-center font-bold"
+              style={{
+                width: CARD.symbolWidth,
+                fontSize: 14,
+                lineHeight: `${CARD.meta.line}px`,
+                color: sexColor,
+              }}
               aria-hidden="true"
               title={genderLabel[person.gender]}
             >
               {genderSymbol[person.gender]}
             </span>
-            <span className="truncate">{meta.join(" · ")}</span>
+            {content.meta && (
+              <span
+                className={`min-w-0 flex-1 ${wrapClass} ${deceased ? "text-[#4f5b55]" : "text-ink-muted"}`}
+                style={{ fontSize: CARD.meta.size, lineHeight: `${CARD.meta.line}px` }}
+              >
+                {content.meta}
+              </span>
+            )}
           </span>
-          {fields.has("status") && !compact && (
+          {content.status && (
             <small
-              className={`w-fit rounded-2xl px-[0.4rem] py-[0.08rem] text-[0.62rem] font-bold ${deceased ? "bg-[#dfe3e1] text-[#4d5c55]" : "bg-[#e1f3e8] text-[#2f7a50]"}`}
+              className={`w-fit rounded-full font-bold ${deceased ? "bg-[#56615b] text-white" : "bg-[#dcf2e4] text-[#1f6e45]"}`}
+              style={{
+                fontSize: CARD.status.size,
+                lineHeight: `${CARD.status.height}px`,
+                padding: `0 ${CARD.status.padX}px`,
+              }}
             >
-              {deceased ? "Đã mất" : "Còn sống"}
+              {content.status}
             </small>
           )}
         </div>
       </div>
-      {metrics.detailRows > 0 && (
+      {content.rows.length > 0 && (
         <dl
-          className="mx-2.5 mt-0 mb-0 ml-4 grid content-start border-t border-[#e3ebe7] pt-1"
-          style={{ height: metrics.detailRows * DETAIL_ROW_HEIGHT + 6 }}
+          className={`m-0 grid content-start border-t ${deceased ? "border-[#d3d9d6]" : "border-[#e3ebe7]"}`}
+          style={{
+            marginLeft: CARD.padLeft,
+            marginRight: CARD.padRight,
+            paddingTop: CARD.detailTop,
+            paddingBottom: CARD.detailBottom,
+          }}
         >
-          {rows.map(({ field, value }) => (
+          {content.rows.map(({ field, label, value }) => (
             <div
               key={field}
-              className="flex min-w-0 gap-1 text-[0.7rem]"
-              style={{ height: DETAIL_ROW_HEIGHT, lineHeight: `${DETAIL_ROW_HEIGHT}px` }}
-              title={`${detailFieldLabel(field)}: ${value}`}
+              className="flex min-w-0 items-start"
+              style={{
+                gap: CARD.detailGap,
+                fontSize: CARD.detail.size,
+                lineHeight: `${CARD.detail.line}px`,
+              }}
             >
-              <dt className="shrink-0 text-ink-subtle">{detailFieldLabel(field)}:</dt>
-              <dd className="m-0 min-w-0 truncate text-ink-strong">{value}</dd>
+              <dt className={`shrink-0 ${deceased ? "text-[#5c6862]" : "text-ink-subtle"}`}>
+                {label}
+              </dt>
+              <dd className={`m-0 min-w-0 flex-1 ${wrapClass} ${deceased ? "text-[#34403a]" : "text-ink-strong"}`}>
+                {value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -217,36 +214,6 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
         className="family-horizontal-handle"
       />
       <Handle id="parent-source" type="source" position={Position.Bottom} />
-      {person.branch && (
-        <button
-          type="button"
-          className="nodrag nopan absolute -bottom-3 left-1/2 z-10 flex h-6 min-w-6 -translate-x-1/2 cursor-pointer items-center justify-center gap-0.5 rounded-full border-2 border-focus bg-white px-1 text-[0.68rem] font-bold text-focus hover:bg-[#eef5f1]"
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleBranch(person.id);
-          }}
-          aria-expanded={!person.branch.collapsed}
-          aria-label={
-            person.branch.collapsed
-              ? `Mở nhánh của ${person.fullName} (${person.branch.hiddenCount} người đang ẩn)`
-              : `Thu gọn nhánh của ${person.fullName}`
-          }
-          title={
-            person.branch.collapsed
-              ? `Mở nhánh: ${person.branch.hiddenCount} người đang ẩn`
-              : `Thu gọn nhánh (${person.branch.hiddenCount} người)`
-          }
-        >
-          {person.branch.collapsed ? (
-            <>
-              <Plus size={12} strokeWidth={3} />
-              {person.branch.hiddenCount}
-            </>
-          ) : (
-            <Minus size={12} strokeWidth={3} />
-          )}
-        </button>
-      )}
     </article>
   );
 }

@@ -1,9 +1,17 @@
 import type { DiagramChart } from "@family-tree/shared-types/diagram";
-import { AlertTriangle, FileImage, FileText, ImageDown, LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { AlertTriangle, Check, FileCode2, FileImage, ImageDown, LoaderCircle } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { useNotifications } from "../../app/providers/NotificationProvider";
-import { Select } from "../../components/ui/Select";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -11,60 +19,70 @@ import {
   formLabelClass,
 } from "../../lib/ui-classes";
 import type { ChartExportMode, DiagramArea, SunburstView } from "./chart-types";
-import { canvasToFile, captureCanvas, releaseCanvas, saveFile } from "./diagram-capture";
 import {
-  DIAGRAM_BACKGROUND,
+  canvasToFile,
+  captureCanvas,
+  captureSvg,
+  releaseCanvas,
+  saveFile,
+} from "./diagram-capture";
+import {
+  DEFAULT_BACKGROUND,
   EXPORT_SCALES,
   FILE_EXTENSION,
-  PAPER_MM,
   backgroundColor,
+  exportDateText,
   loadExportOptions,
   outputScale,
   outputSize,
-  pdfLayout,
-  printDpi,
   safeFileName,
   saveExportOptions,
-  type ExportBackground,
   type ExportFormat,
   type ExportOptions,
-  type ExportScope,
-  type PaperOrientation,
-  type PaperSize,
 } from "./diagram-export";
 import { chartOptions } from "./DiagramToolbar";
 import { DialogShell } from "./ManagementDialogs";
 
 /** Ảnh xem trước tối đa (px CSS), chụp gấp đôi cho nét trên màn hình mật độ cao. */
 const PREVIEW_WIDTH = 520;
-const PREVIEW_HEIGHT = 300;
+const PREVIEW_HEIGHT = 340;
+/** Lề quanh sơ đồ trong ảnh. */
+const STAGE_PADDING = 32;
 
-const hintClass = "m-0 text-xs leading-5 text-ink-subtle";
 const number = (value: number) => value.toLocaleString("vi-VN");
 const sameArea = (a: DiagramArea, b: DiagramArea) =>
   a.minX === b.minX && a.minY === b.minY && a.width === b.width && a.height === b.height;
+/** Ô caro chỉ dùng làm biểu tượng của lựa chọn nền Trong suốt. */
+const checkerboard: CSSProperties = {
+  backgroundColor: "#fff",
+  backgroundImage: "repeating-conic-gradient(#e6ebe8 0% 25%, transparent 0% 50%)",
+  backgroundSize: "16px 16px",
+};
 
-type Option<T extends string> = { value: T; label: string; hint?: string; disabled?: boolean };
+type Size = { width: number; height: number };
+type Option<T extends string> = { value: T; label: string; icon?: ReactNode; disabled?: boolean };
 
-/** Nhóm thẻ chọn một trong nhiều, có thể kèm dòng giải thích dưới mỗi lựa chọn. */
+/** Nhóm nút chọn một trong nhiều. */
 function OptionCards<T extends string>({
   label,
   value,
   options,
   onChange,
-  columns = 3,
 }: {
   label: string;
   value: T;
   options: Option<T>[];
   onChange: (value: T) => void;
-  columns?: 2 | 3 | 4;
 }) {
-  const grid = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" }[columns];
   return (
     <fieldset className="m-0 grid gap-1.5 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">{label}</legend>
-      <div role="radiogroup" aria-label={label} className={`grid gap-2 ${grid}`}>
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className="grid gap-2"
+        style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      >
         {options.map((option) => {
           const selected = option.value === value;
           return (
@@ -75,10 +93,10 @@ function OptionCards<T extends string>({
               aria-checked={selected}
               disabled={option.disabled}
               onClick={() => onChange(option.value)}
-              className={`flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-accent-deep bg-[#fff8ec]" : "border-border-control bg-white hover:not-disabled:bg-surface-hover"}`}
+              className={`flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-bold text-ink transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-accent-deep bg-[#fff8ec]" : "border-border-control bg-white hover:not-disabled:bg-surface-hover"}`}
             >
-              <strong className="text-sm">{option.label}</strong>
-              {option.hint && <small className="text-xs leading-5 text-ink-subtle">{option.hint}</small>}
+              {option.icon}
+              {option.label}
             </button>
           );
         })}
@@ -87,29 +105,78 @@ function OptionCards<T extends string>({
   );
 }
 
-const formatOptions: Option<ExportFormat>[] = [
-  { value: "png", label: "PNG", hint: "Nét, có thể để nền trong suốt" },
-  { value: "jpg", label: "JPG", hint: "File nhẹ hơn, nền luôn đặc" },
-  { value: "pdf", label: "PDF", hint: "Đặt sơ đồ lên trang giấy để in" },
-];
-
-const paperOptions: Array<{ value: PaperSize; label: string; description: string }> = [
-  { value: "fit", label: "Vừa sơ đồ", description: "Trang đúng bằng sơ đồ, không thu nhỏ" },
-  ...(Object.entries(PAPER_MM) as Array<[Exclude<PaperSize, "fit">, readonly [number, number]]>).map(
-    ([value, [short, long]]) => ({ value, label: value, description: `${short} × ${long} mm` }),
-  ),
-];
-
-const chartNote: Record<DiagramChart, string> = {
-  tree: "Ảnh giữ nguyên cỡ thẻ, các trường đang hiện, màu và các nhánh đang thu gọn.",
-  radial: "Ảnh giữ nguyên màu và các nhánh đang thu gọn.",
-  sunburst: "Ảnh giữ nguyên màu, người ở tâm và số đời đang hiện.",
-};
+/** Chọn nền: mặc định (như màn hình), trong suốt (trừ JPG), hoặc màu tùy chỉnh. */
+function BackgroundPicker({
+  value,
+  format,
+  onChange,
+}: {
+  value: string;
+  format: ExportFormat;
+  onChange: (value: string) => void;
+}) {
+  const transparentAllowed = format !== "jpg";
+  const shown = value === "transparent" && !transparentAllowed ? DEFAULT_BACKGROUND : value;
+  const isDefault = shown.toLowerCase() === DEFAULT_BACKGROUND;
+  const custom = shown !== "transparent" && !isDefault;
+  const itemClass = (selected: boolean) =>
+    `inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors ${selected ? "border-accent-deep bg-[#fff8ec]" : "border-border-control bg-white hover:bg-surface-hover"}`;
+  const dot = "relative grid size-5 shrink-0 place-items-center rounded-full border border-[#c8d5ce]";
+  return (
+    <fieldset className="m-0 grid gap-1.5 border-0 p-0">
+      <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">Nền</legend>
+      <div role="radiogroup" aria-label="Nền" className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={isDefault}
+          title="Cùng màu nền sơ đồ trên màn hình"
+          className={itemClass(isDefault)}
+          onClick={() => onChange(DEFAULT_BACKGROUND)}
+        >
+          <span className={dot} style={{ background: DEFAULT_BACKGROUND }}>
+            {isDefault && <Check size={12} strokeWidth={3} className="text-ink" />}
+          </span>
+          Mặc định
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={shown === "transparent"}
+          disabled={!transparentAllowed}
+          title={transparentAllowed ? undefined : "JPG không có nền trong suốt"}
+          className={`${itemClass(shown === "transparent")} disabled:cursor-not-allowed disabled:opacity-50`}
+          onClick={() => onChange("transparent")}
+        >
+          <span className={dot} style={checkerboard} />
+          Trong suốt
+        </button>
+        <label className={itemClass(custom)} title="Chọn màu nền bất kỳ">
+          <span
+            className={dot}
+            style={
+              custom
+                ? { background: shown }
+                : { background: "conic-gradient(#e0605a, #e2b874, #7fb8a8, #3a8fb7, #9a5fb0, #e0605a)" }
+            }
+          />
+          Tùy chỉnh
+          <input
+            type="color"
+            className="sr-only"
+            aria-label="Màu nền tùy chỉnh"
+            value={custom ? shown : "#f3efe6"}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </label>
+      </div>
+    </fieldset>
+  );
+}
 
 export function ExportDialog({
   treeName,
   chart,
-  visibleArea,
   sunburst,
   preparing,
   renderChart,
@@ -117,8 +184,6 @@ export function ExportDialog({
 }: {
   treeName: string;
   chart: DiagramChart;
-  /** Phần đang xem lúc mở hộp thoại; null nếu sơ đồ chưa vẽ xong. */
-  visibleArea: DiagramArea | null;
   sunburst?: SunburstView;
   /** Còn đang tải thông tin hồ sơ để hiện trên thẻ. */
   preparing: boolean;
@@ -133,83 +198,115 @@ export function ExportDialog({
     setOptions((current) => ({ ...current, ...change }));
   const chartLabel = chartOptions.find((option) => option.value === chart)?.label ?? "Sơ đồ";
   const [fileName, setFileName] = useState(() => `${treeName} - ${chartLabel}`);
-  const scope: ExportScope = visibleArea ? options.scope : "all";
+  const [date] = useState(() => exportDateText());
 
-  // Bản vẽ ngoài màn hình báo sẵn sàng (vẽ xong) thì mới chụp được.
-  const [stage, setStage] = useState<{ element: HTMLElement; area: DiagramArea } | null>(null);
+  // Bản vẽ ngoài màn hình báo sẵn sàng (vẽ xong) thì mới đo và chụp được.
+  const [chartArea, setChartArea] = useState<DiagramArea | null>(null);
   const onReady = useCallback(
-    (element: HTMLElement, area: DiagramArea) =>
-      setStage((current) =>
-        current && current.element === element && sameArea(current.area, area)
-          ? current
-          : { element, area },
-      ),
+    (_element: HTMLElement, area: DiagramArea) =>
+      setChartArea((current) => (current && sameArea(current, area) ? current : area)),
     [],
   );
   const mode = useMemo<ChartExportMode>(
-    () => ({ area: scope === "visible" ? visibleArea : null, onReady, ...(sunburst ? { sunburst } : {}) }),
-    [scope, visibleArea, sunburst, onReady],
+    () => ({ onReady, ...(sunburst ? { sunburst } : {}) }),
+    [sunburst, onReady],
   );
-  const changeScope = (value: ExportScope) => {
-    if (value === scope) return;
-    setStage(null);
-    update({ scope: value });
-  };
 
+  // Ảnh gồm tiêu đề (tên gia phả, ngày xuất) và toàn bộ sơ đồ, nên tỉ lệ ảnh theo đúng
+  // tỉ lệ sơ đồ (sơ đồ dài ngang thì ảnh dài ngang).
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageSize, setStageSize] = useState<Size | null>(null);
+  useLayoutEffect(() => {
+    const element = stageRef.current;
+    if (!chartArea || !element) {
+      setStageSize(null);
+      return;
+    }
+    const next = { width: Math.ceil(element.offsetWidth), height: Math.ceil(element.offsetHeight) };
+    setStageSize((current) =>
+      current && current.width === next.width && current.height === next.height ? current : next,
+    );
+  }, [chartArea]);
+
+  const background = backgroundColor(options);
+  const ready = Boolean(stageSize) && !preparing;
+
+  // Xem trước chụp nền trong suốt; màu nền hiện bằng CSS phía sau nên đổi nền không phải chụp lại.
   const [preview, setPreview] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   useEffect(() => {
     setPreview(null);
     setPreviewFailed(false);
-    if (!stage || preparing) return;
+    const element = stageRef.current;
+    if (!stageSize || preparing || !element) return;
     let cancelled = false;
-    const { element, area } = stage;
-    const scale = Math.min(2, (2 * PREVIEW_WIDTH) / area.width, (2 * PREVIEW_HEIGHT) / area.height);
-    captureCanvas(element, area, { scale, background: null })
-      .then((canvas) => {
-        if (!cancelled) setPreview(canvas.toDataURL("image/png"));
-        releaseCanvas(canvas);
-      })
-      .catch(() => {
-        if (!cancelled) setPreviewFailed(true);
-      });
+    // Chờ một nhịp để hộp thoại vẽ xong và vẫn bấm đóng được ngay.
+    const timer = window.setTimeout(() => {
+      const scale = Math.min(
+        2,
+        (2 * PREVIEW_WIDTH) / stageSize.width,
+        (2 * PREVIEW_HEIGHT) / stageSize.height,
+      );
+      captureCanvas(element, stageSize, { scale, background: null })
+        .then((canvas) => {
+          if (!cancelled) setPreview(canvas.toDataURL("image/png"));
+          releaseCanvas(canvas);
+        })
+        .catch(() => {
+          if (!cancelled) setPreviewFailed(true);
+        });
+    }, 150);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [stage, preparing]);
+  }, [stageSize, preparing]);
 
+  // Mỗi lần xuất có một số thứ tự; đóng hộp thoại là bỏ kết quả của lần đang chạy.
+  const runId = useRef(0);
+  useEffect(
+    () => () => {
+      runId.current++;
+    },
+    [],
+  );
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const close = () => {
-    if (!busy) onClose();
+    runId.current++;
+    onClose();
   };
 
-  const area = stage?.area ?? null;
-  const scale = area ? outputScale(area, options.scale) : options.scale;
-  const size = area ? outputSize(area, scale) : null;
-  const reduced = scale < options.scale - 1e-6;
-  const background = backgroundColor(options);
-  const layout = area && options.format === "pdf" ? pdfLayout(options, area) : null;
+  const svg = options.format === "svg";
+  const scale = svg ? 1 : stageSize ? outputScale(stageSize, options.scale) : options.scale;
+  const size = stageSize ? outputSize(stageSize, scale) : null;
+  const reduced = !svg && scale < options.scale - 1e-6;
   const extension = FILE_EXTENSION[options.format];
-  const ready = Boolean(stage) && !preparing;
 
   const run = async () => {
-    if (!stage || busy) return;
+    const element = stageRef.current;
+    if (!stageSize || !element || busy) return;
+    const id = ++runId.current;
     setBusy(true);
     setProgress(null);
     let canvas: HTMLCanvasElement | null = null;
+    const onProgress = (done: number, total: number) => {
+      if (runId.current === id) setProgress({ done, total });
+    };
     try {
-      canvas = await captureCanvas(stage.element, stage.area, {
-        scale,
-        background,
-        onProgress: (done, total) => setProgress({ done, total }),
-      });
-      const name = safeFileName(fileName);
-      const blob = await canvasToFile(canvas, options, stage.area);
-      saveFile(blob, `${name}.${extension}`);
+      let blob: Blob;
+      if (options.format === "svg") {
+        blob = await captureSvg(element, stageSize, { background, onProgress });
+      } else {
+        canvas = await captureCanvas(element, stageSize, { scale, background, onProgress });
+        blob = await canvasToFile(canvas, options.format);
+      }
+      if (runId.current !== id) return;
+      saveFile(blob, `${safeFileName(fileName)}.${extension}`);
       notice.toast(`Đã xuất ${options.format.toUpperCase()} sơ đồ gia phả`, "success");
       onClose();
     } catch (error) {
+      if (runId.current !== id) return;
       notice.alert(
         "Không xuất được ảnh",
         error instanceof Error && error.message
@@ -219,21 +316,19 @@ export function ExportDialog({
       );
     } finally {
       if (canvas) releaseCanvas(canvas);
-      setBusy(false);
+      if (runId.current === id) setBusy(false);
     }
   };
 
-  const backgroundOptions: Option<ExportBackground>[] = [
-    { value: "white", label: "Trắng" },
-    { value: "diagram", label: "Như màn hình" },
-    { value: "transparent", label: "Trong suốt", disabled: options.format !== "png" },
+  const formatOptions: Option<ExportFormat>[] = [
+    { value: "png", label: "PNG", icon: <ImageDown size={15} /> },
+    { value: "jpg", label: "JPG", icon: <FileImage size={15} /> },
+    { value: "svg", label: "SVG", icon: <FileCode2 size={15} /> },
   ];
-  const shownBackground =
-    options.background === "transparent" && options.format !== "png" ? "white" : options.background;
 
   return (
     <DialogShell title="Xuất ảnh sơ đồ" onClose={close} wide>
-      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid gap-5 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="grid content-start gap-4">
           <OptionCards
             label="Kiểu file"
@@ -241,61 +336,19 @@ export function ExportDialog({
             options={formatOptions}
             onChange={(format) => update({ format })}
           />
-          <OptionCards<ExportScope>
-            label="Phạm vi"
-            value={scope}
-            columns={2}
-            onChange={changeScope}
-            options={[
-              { value: "all", label: "Toàn bộ sơ đồ", hint: "Mọi người đang hiện trên sơ đồ" },
-              {
-                value: "visible",
-                label: "Phần đang xem",
-                hint: "Đúng khung đang thấy trên màn hình",
-                disabled: !visibleArea,
-              },
-            ]}
-          />
-          <OptionCards<string>
-            label="Độ phân giải"
-            value={String(options.scale)}
-            columns={4}
-            onChange={(value) => update({ scale: Number(value) })}
-            options={EXPORT_SCALES.map((value) => ({ value: String(value), label: `${value}×` }))}
-          />
-          <OptionCards
-            label="Nền"
-            value={shownBackground}
-            onChange={(value) => update({ background: value })}
-            options={backgroundOptions}
-          />
-          {options.format === "pdf" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className={formLabelClass}>
-                Khổ giấy
-                <Select<PaperSize>
-                  label="Khổ giấy"
-                  value={options.paper}
-                  onChange={(paper) => update({ paper })}
-                  options={paperOptions}
-                />
-              </div>
-              <div className={formLabelClass}>
-                Hướng giấy
-                <Select<PaperOrientation>
-                  label="Hướng giấy"
-                  value={options.orientation}
-                  disabled={options.paper === "fit"}
-                  onChange={(orientation) => update({ orientation })}
-                  options={[
-                    { value: "auto", label: "Tự động", description: "Ngang nếu sơ đồ rộng hơn cao" },
-                    { value: "portrait", label: "Dọc" },
-                    { value: "landscape", label: "Ngang" },
-                  ]}
-                />
-              </div>
-            </div>
+          {!svg && (
+            <OptionCards<string>
+              label="Độ phân giải"
+              value={String(options.scale)}
+              onChange={(value) => update({ scale: Number(value) })}
+              options={EXPORT_SCALES.map((value) => ({ value: String(value), label: `${value}×` }))}
+            />
           )}
+          <BackgroundPicker
+            value={options.background}
+            format={options.format}
+            onChange={(value) => update({ background: value })}
+          />
           <label className={formLabelClass}>
             Tên file
             <span className="flex items-center gap-2">
@@ -311,23 +364,16 @@ export function ExportDialog({
         </div>
 
         <div className="grid content-start gap-3">
-          <div
-            className="grid h-[19rem] place-items-center overflow-hidden rounded-xl border border-border-control p-3"
-            style={
-              background
-                ? { background }
-                : {
-                    backgroundColor: "#fff",
-                    backgroundImage:
-                      "repeating-conic-gradient(#e6ebe8 0% 25%, transparent 0% 50%)",
-                    backgroundSize: "16px 16px",
-                  }
-            }
-          >
+          <div className="grid min-h-[15rem] place-items-center overflow-hidden rounded-xl border border-border-control bg-surface-soft p-3">
             {preview ? (
-              <img src={preview} alt="Ảnh xem trước" className="max-h-full max-w-full object-contain" />
+              <img
+                src={preview}
+                alt="Ảnh xem trước"
+                className="max-h-[22rem] max-w-full object-contain shadow-[0_1px_4px_rgba(24,51,46,0.18)]"
+                style={{ background: background ?? "transparent" }}
+              />
             ) : (
-              <span className="flex items-center gap-2 text-sm text-ink-subtle">
+              <span className="flex items-center gap-2 rounded-lg bg-white/90 px-3 py-2 text-sm text-ink-subtle">
                 {previewFailed ? (
                   "Không tạo được ảnh xem trước, vẫn có thể xuất."
                 ) : (
@@ -338,43 +384,20 @@ export function ExportDialog({
               </span>
             )}
           </div>
-          <dl className="m-0 grid gap-1.5 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-subtle">Kích thước ảnh</dt>
-              <dd className="m-0 font-bold">
-                {size ? `${number(size.width)} × ${number(size.height)} px` : "…"}
-              </dd>
-            </div>
-            {layout && size && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-ink-subtle">Trang PDF</dt>
-                <dd className="m-0 text-right font-bold">
-                  {options.paper === "fit" ? "Vừa sơ đồ" : options.paper}{" "}
-                  {number(Math.round(layout.pageWidth))} × {number(Math.round(layout.pageHeight))} mm
-                  <span className="block text-xs font-normal text-ink-subtle">
-                    in khoảng {number(printDpi(layout, size.width))} điểm ảnh mỗi inch
-                  </span>
-                </dd>
-              </div>
-            )}
-          </dl>
+          <p className="m-0 flex justify-between gap-3 text-sm">
+            <span className="text-ink-subtle">Kích thước ảnh</span>
+            <strong>{size ? `${number(size.width)} × ${number(size.height)} px` : "…"}</strong>
+          </p>
           {reduced && size && (
             <p className="m-0 flex gap-2 rounded-lg border border-[#e7c98f] bg-[#fff8ec] p-2.5 text-xs leading-5 text-[#6b4c16]">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
               <span>
-                Sơ đồ quá lớn nên ảnh chỉ đạt {scale.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}× thay
-                vì {options.scale}× (giới hạn của trình duyệt).
-                {scale < 1 &&
-                  " Chữ có thể nhỏ khó đọc. Hãy thu gọn bớt nhánh hoặc chọn Phần đang xem."}
+                Sơ đồ quá lớn nên ảnh chỉ đạt{" "}
+                {scale.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}× thay vì{" "}
+                {options.scale}× (giới hạn của trình duyệt).
+                {scale < 1 && " Chữ có thể nhỏ khó đọc: hãy thu gọn bớt nhánh hoặc xuất SVG."}
               </span>
             </p>
-          )}
-          <p className={hintClass}>
-            {chartNote[chart]} Người đang chọn, kết quả tìm kiếm, bộ lọc và các nút bấm không có
-            trong ảnh. Ảnh được tạo ngay trên máy của bạn, chỉ gồm thông tin bạn đang được xem.
-          </p>
-          {background === DIAGRAM_BACKGROUND && options.format === "pdf" && (
-            <p className={hintClass}>Lề trang PDF vẫn là màu trắng.</p>
           )}
         </div>
       </div>
@@ -382,11 +405,11 @@ export function ExportDialog({
         {busy && (
           <span className="mr-auto flex items-center gap-2 text-sm text-ink-subtle">
             <LoaderCircle size={16} className="animate-spin" />
-            Đang tạo {options.format === "pdf" ? "file PDF" : "ảnh"}
+            Đang tạo ảnh
             {progress && progress.total > 0 ? ` (${progress.done}/${progress.total} tài nguyên)` : "…"}
           </span>
         )}
-        <button type="button" className={compactSecondaryButtonClass} onClick={close} disabled={busy}>
+        <button type="button" className={compactSecondaryButtonClass} onClick={close}>
           Hủy
         </button>
         <button
@@ -395,7 +418,7 @@ export function ExportDialog({
           onClick={() => void run()}
           disabled={!ready || busy}
         >
-          {options.format === "pdf" ? <FileText size={16} /> : options.format === "jpg" ? <FileImage size={16} /> : <ImageDown size={16} />}
+          {svg ? <FileCode2 size={16} /> : <ImageDown size={16} />}
           Xuất {options.format.toUpperCase()}
         </button>
       </footer>
@@ -404,7 +427,20 @@ export function ExportDialog({
           aria-hidden="true"
           className="pointer-events-none fixed top-0 left-0 -z-10 size-px overflow-hidden opacity-0"
         >
-          <div key={scope} className="w-max">
+          <div
+            ref={stageRef}
+            className="flex w-max flex-col items-center font-sans text-ink"
+            style={{ padding: STAGE_PADDING, gap: 20 }}
+          >
+            {/* Tên gia phả luôn ở trên cùng, chính giữa; ngày xuất ngay bên dưới. */}
+            <header className="flex w-full max-w-full flex-col items-center gap-1 text-center">
+              <h1 className="m-0 font-display text-[30px] leading-tight font-bold text-ink">
+                {treeName}
+              </h1>
+              <span className="text-[14px] whitespace-nowrap text-ink-muted">
+                Ngày xuất: {date}
+              </span>
+            </header>
             {renderChart(mode)}
           </div>
         </div>,

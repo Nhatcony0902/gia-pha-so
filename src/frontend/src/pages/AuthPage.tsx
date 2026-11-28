@@ -3,9 +3,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { GoogleLogin } from "@react-oauth/google";
 import {
   ArrowLeft,
+  BookOpen,
+  CalendarHeart,
   Eye,
   EyeOff,
-  MessagesSquare,
   Network,
   Sparkles,
   type LucideIcon,
@@ -25,6 +26,7 @@ import { useNotifications } from "../app/providers/NotificationProvider";
 import logo from "../assets/images/logo.svg";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { ApiError, publicApi } from "../lib/api/client";
+import { formInputClass } from "../lib/ui-classes";
 
 type Mode = "login" | "register" | "forgot-password";
 const defaultAuthenticatedPath = "/";
@@ -66,20 +68,21 @@ type OtpInput = z.infer<typeof otpSchema>;
 type ResetInput = z.infer<typeof resetSchema>;
 
 const linkButtonClass =
-  "cursor-pointer border-0 bg-transparent p-0 text-sm font-bold text-accent-deep hover:text-[#70470d] disabled:cursor-not-allowed disabled:text-ink-subtle";
-/** Ô nhập gọn hơn ô chung của app: thấp hơn, chữ nhỏ, viền sáng lên khi focus. */
-const inputClass =
-  "w-full min-h-11 rounded-lg border border-border-control bg-surface-soft px-3.5 py-2 text-sm font-normal text-ink outline-none transition-[border-color,box-shadow,background-color] placeholder:text-ink-subtle hover:border-[#adc0b6] focus:border-focus focus:bg-white focus:ring-3 focus:ring-focus/15";
+  "cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-accent-deep hover:text-[#70470d] hover:underline underline-offset-4 disabled:cursor-not-allowed disabled:text-ink-subtle disabled:no-underline";
+/** Khoảng cách dọc giữa các ô trong form. */
+const formClass = "grid gap-4";
+/** Cùng kiểu ô nhập (viền, focus) với các form khác của ứng dụng. */
+const inputClass = `${formInputClass} text-[0.95rem]`;
 const submitClass =
-  "mt-1 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#c99a4f] bg-accent px-4 text-sm font-bold text-[#182b27] shadow-[0_6px_16px_rgba(160,110,43,0.22)] transition-colors hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-55";
+  "mt-1 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-accent bg-accent px-4 text-[0.95rem] font-bold text-[#182b27] transition-colors hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-55";
 
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <header className="mb-6 grid gap-1.5">
-      <h1 id="auth-title" className="m-0 font-display text-[2rem] leading-tight font-semibold">
+      <h1 id="auth-title" className="m-0 font-display text-[1.75rem] leading-tight font-semibold tracking-[-0.01em]">
         {title}
       </h1>
-      {children && <p className="m-0 text-sm leading-6 text-ink-muted">{children}</p>}
+      {children && <p className="m-0 text-[0.95rem] leading-6 text-ink-muted">{children}</p>}
     </header>
   );
 }
@@ -89,9 +92,9 @@ function BackButton({ onClick, children }: { onClick: () => void; children: Reac
     <button
       type="button"
       onClick={onClick}
-      className="mb-4 inline-flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-sm font-semibold text-ink-muted hover:text-ink"
+      className="mb-5 inline-flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-sm font-semibold text-ink-muted hover:text-ink"
     >
-      <ArrowLeft size={15} /> {children}
+      <ArrowLeft size={16} /> {children}
     </button>
   );
 }
@@ -110,7 +113,7 @@ function Field({
 }) {
   return (
     <div className="grid gap-1">
-      <label className="grid gap-1.5 text-[0.8rem] font-semibold text-ink-label">
+      <label className="grid gap-1.5 text-sm font-semibold text-ink-strong">
         <span className="flex items-center justify-between gap-3">
           {label}
           {aside}
@@ -118,7 +121,7 @@ function Field({
         {children}
       </label>
       {error && (
-        <small className="text-xs font-medium text-[#b43b2d]" role="alert">
+        <small className="text-[0.8rem] font-medium text-[#b43b2d]" role="alert">
           {error}
         </small>
       )}
@@ -132,7 +135,7 @@ const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInput
     const [visible, setVisible] = useState(false);
     return (
       <span className="relative block">
-        <input {...props} ref={ref} type={visible ? "text" : "password"} className={`${inputClass} pr-10`} />
+        <input {...props} ref={ref} type={visible ? "text" : "password"} className={`${inputClass} pr-11`} />
         <button
           type="button"
           onClick={() => setVisible((value) => !value)}
@@ -162,7 +165,11 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
     ["register", "Đăng ký"],
   ];
   return (
-    <div role="tablist" aria-label="Chọn đăng nhập hoặc đăng ký" className="mb-8 grid grid-cols-2 rounded-xl bg-surface-raised p-1">
+    <div
+      role="tablist"
+      aria-label="Chọn đăng nhập hoặc đăng ký"
+      className="mb-6 grid grid-cols-2 border-b border-border-default"
+    >
       {items.map(([value, label]) => (
         <button
           key={value}
@@ -170,7 +177,7 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
           role="tab"
           aria-selected={mode === value}
           onClick={() => onChange(value)}
-          className={`cursor-pointer rounded-md border-0 py-2 text-sm font-semibold transition-colors ${mode === value ? "bg-white text-ink shadow-sm" : "bg-transparent text-ink-muted hover:text-ink"}`}
+          className={`-mb-px cursor-pointer border-0 border-b-2 bg-transparent px-2 pt-1 pb-2.5 text-center text-[0.95rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${mode === value ? "border-accent-deep text-ink" : "border-transparent text-ink-subtle hover:border-border-control hover:text-ink-soft"}`}
         >
           {label}
         </button>
@@ -179,21 +186,39 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
   );
 }
 
+/** Bốn việc chính của ứng dụng: dựng cây, lưu giữ ngày giỗ và tư liệu, hỏi đáp AI, in cuốn gia phả. */
 const features: Array<[LucideIcon, string, string]> = [
-  [Network, "Cây gia phả trực quan", "Nhiều đời, nhiều nhánh, vợ chồng và con nuôi trên cùng một sơ đồ."],
-  [MessagesSquare, "Xưng hô theo cách bạn gọi", "Bác, chú, cô, cậu… tính sẵn theo vị trí của bạn trong dòng họ."],
-  [Sparkles, "Hỏi đáp về dòng họ", "Hỏi bằng lời thường như “ông nội tôi là ai?” và nhận câu trả lời có dẫn hồ sơ."],
+  [
+    Network,
+    "Cây gia phả cùng nhau xây dựng",
+    "Vẽ nhiều đời, nhiều nhánh trên một sơ đồ. Mời người thân cùng cập nhật và giao quyền theo từng nhánh.",
+  ],
+  [
+    CalendarHeart,
+    "Ngày giỗ, sự kiện và tư liệu",
+    "Theo dõi ngày giỗ âm lịch, hẹn lịch họp họ, lưu ảnh và giấy tờ gắn với từng người.",
+  ],
+  [
+    Sparkles,
+    "Trợ lý AI hiểu dòng họ",
+    "Hỏi như nói chuyện, chẳng hạn “ông cố tôi quê ở đâu?”, và nhận câu trả lời kèm hồ sơ liên quan.",
+  ],
+  [
+    BookOpen,
+    "In thành cuốn gia phả",
+    "Xuất bản PDF có sơ đồ từng đời, tiểu sử và danh sách ngày giỗ, sẵn sàng để in.",
+  ],
 ];
 
 function Brand({ tone = "dark" }: { tone?: "dark" | "light" }) {
   return (
     <div
-      className={`flex items-center gap-3 font-display text-xl font-bold tracking-[-0.01em] ${tone === "light" ? "text-white" : "text-ink"}`}
+      className={`flex items-center gap-3.5 font-display text-[1.6rem] font-bold tracking-[-0.015em] lg:text-[1.75rem] ${tone === "light" ? "text-white" : "text-ink"}`}
     >
       <span
-        className={`grid size-12 shrink-0 place-items-center overflow-hidden rounded-full ${tone === "light" ? "bg-white/95 ring-4 ring-white/10" : "bg-surface-soft ring-1 ring-border-default"}`}
+        className={`grid size-14 shrink-0 place-items-center overflow-hidden rounded-full lg:size-16 ${tone === "light" ? "bg-white/95 ring-4 ring-white/10" : "bg-surface-soft ring-1 ring-border-default"}`}
       >
-        <img className="size-10 object-cover" src={logo} alt="" />
+        <img className="size-12 object-cover lg:size-14" src={logo} alt="" />
       </span>
       Gia Phả Số
     </div>
@@ -203,7 +228,8 @@ function Brand({ tone = "dark" }: { tone?: "dark" | "light" }) {
 /** Nửa bên trái: panel thương hiệu nền xanh đậm, tách hẳn với form nền trắng. Chỉ hiện trên màn hình rộng. */
 function Showcase() {
   return (
-    <aside className="relative hidden overflow-hidden bg-[#1c372f] text-white lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
+    <aside className="relative hidden overflow-hidden bg-[#1c372f] text-white lg:flex lg:flex-col lg:p-12 xl:px-16">
+      {/* Logo sát phần giới thiệu; dòng bản quyền nằm cuối panel. */}
       <div
         aria-hidden
         className="absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(215,169,93,0.22),transparent_42%),radial-gradient(circle_at_90%_95%,rgba(82,121,110,0.55),transparent_50%)]"
@@ -212,26 +238,26 @@ function Showcase() {
       <div className="relative">
         <Brand tone="light" />
       </div>
-      <div className="relative grid max-w-2xl gap-12">
-        <div className="grid gap-6">
-          <p className="m-0 text-sm font-bold tracking-[0.16em] text-accent uppercase">Không gian số cho dòng họ</p>
-          <h2 className="m-0 font-display text-[clamp(2.6rem,3.6vw,3.75rem)] leading-[1.1] font-semibold">
+      <div className="relative mt-[clamp(2rem,7vh,4rem)] grid max-w-2xl gap-9">
+        <div className="grid gap-5">
+          <p className="m-0 text-base font-semibold text-accent">Không gian số cho dòng họ</p>
+          <h2 className="m-0 font-display text-[clamp(2.5rem,3.4vw,3.5rem)] leading-[1.12] font-semibold tracking-[-0.02em]">
             Giữ mạch nguồn,
             <br />
-            kể tiếp <span className="text-accent">câu chuyện</span>.
+            kể tiếp câu chuyện.
           </h2>
-          <p className="m-0 max-w-lg text-lg leading-8 text-white/75">
-            Cả dòng họ cùng ghi chép thành viên, quan hệ và ký ức trên một cây chung. Mỗi người tự giữ hồ sơ
-            của mình.
+          <p className="m-0 max-w-xl text-lg leading-8 text-white/75">
+            Ghi lại tổ tiên, con cháu và kỷ niệm của gia đình ở cùng một nơi, để thế hệ sau luôn biết mình từ
+            đâu mà đến.
           </p>
         </div>
-        <ul className="m-0 grid list-none gap-6 p-0">
+        <ul className="m-0 grid max-w-xl list-none gap-5 p-0">
           {features.map(([Icon, title, text]) => (
             <li key={title} className="flex items-start gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-white/10 text-accent ring-1 ring-white/15">
-                <Icon size={21} />
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-accent ring-1 ring-white/15">
+                <Icon size={20} />
               </span>
-              <span className="grid gap-1 pt-0.5">
+              <span className="grid gap-1">
                 <strong className="text-base font-semibold text-white">{title}</strong>
                 <small className="text-[0.95rem] leading-6 text-white/65">{text}</small>
               </span>
@@ -239,7 +265,7 @@ function Showcase() {
           ))}
         </ul>
       </div>
-      <p className="relative m-0 text-xs text-white/45">© {new Date().getFullYear()} Gia Phả Số</p>
+      <p className="relative m-0 mt-auto pt-10 text-xs text-white/45">© {new Date().getFullYear()} Gia Phả Số</p>
     </aside>
   );
 }
@@ -332,7 +358,7 @@ export function AuthPage() {
         <ModeSwitch mode={mode} onChange={switchMode} />
         <Heading title="Chào mừng trở lại">Đăng nhập để tiếp tục với gia phả của bạn.</Heading>
         <form
-          className="grid gap-3.5"
+          className={formClass}
           onSubmit={loginForm.handleSubmit((data) =>
             run(async () =>
               finishLogin(
@@ -382,7 +408,7 @@ export function AuthPage() {
         <ModeSwitch mode={mode} onChange={switchMode} />
         <Heading title="Tạo tài khoản">Bắt đầu lưu giữ câu chuyện của gia đình bạn.</Heading>
         <form
-          className="grid gap-3.5"
+          className={formClass}
           onSubmit={registerForm.handleSubmit((data) =>
             run(async () => {
               await publicApi("/auth/register", { method: "POST", body: JSON.stringify(data) });
@@ -394,7 +420,12 @@ export function AuthPage() {
           )}
         >
           <Field label="Họ và tên" error={registerForm.formState.errors.name?.message}>
-            <input autoComplete="name" className={inputClass} {...registerForm.register("name")} />
+            <input
+              autoComplete="name"
+              placeholder="Nguyễn Văn An"
+              className={inputClass}
+              {...registerForm.register("name")}
+            />
           </Field>
           <Field label="Email" error={registerForm.formState.errors.email?.message}>
             <input
@@ -405,18 +436,18 @@ export function AuthPage() {
               {...registerForm.register("email")}
             />
           </Field>
-          <div className="grid gap-3.5">
+          <div className="grid gap-2">
             <Field label="Mật khẩu" error={registerForm.formState.errors.password?.message}>
               <PasswordInput autoComplete="new-password" {...registerForm.register("password")} />
             </Field>
-            <Field
-              label="Nhập lại mật khẩu"
-              error={registerForm.formState.errors.passwordConfirmation?.message}
-            >
-              <PasswordInput autoComplete="new-password" {...registerForm.register("passwordConfirmation")} />
-            </Field>
+            <p className="m-0 text-sm text-ink-subtle">Ít nhất 8 ký tự, gồm cả chữ và số.</p>
           </div>
-          <p className="-mt-1 mb-0 text-xs text-ink-subtle">Ít nhất 8 ký tự, gồm cả chữ và số.</p>
+          <Field
+            label="Nhập lại mật khẩu"
+            error={registerForm.formState.errors.passwordConfirmation?.message}
+          >
+            <PasswordInput autoComplete="new-password" {...registerForm.register("passwordConfirmation")} />
+          </Field>
           <SubmitButton busy={busy}>Tạo tài khoản</SubmitButton>
         </form>
         {google("Không thể tiếp tục với Google")}
@@ -469,7 +500,7 @@ export function AuthPage() {
           khẩu mới.
         </Heading>
         <form
-          className="grid gap-3.5"
+          className={formClass}
           onSubmit={emailForm.handleSubmit((data) =>
             run(async () => {
               await publicApi("/auth/password-reset/request", {
@@ -530,7 +561,7 @@ export function AuthPage() {
       <>
         <Heading title="Đặt mật khẩu mới">Mật khẩu mới cần có ít nhất 8 ký tự, gồm chữ và số.</Heading>
         <form
-          className="grid gap-3.5"
+          className={formClass}
           onSubmit={resetForm.handleSubmit((data) =>
             run(async () => {
               await publicApi("/auth/password-reset/confirm", {
@@ -558,21 +589,23 @@ export function AuthPage() {
   return (
     <main className="grid min-h-dvh bg-white text-ink lg:grid-cols-[minmax(0,1.5fr)_minmax(32rem,1fr)]">
       <Showcase />
-      <section className="flex min-h-dvh flex-col px-6 py-8 sm:px-10" aria-labelledby="auth-title">
-        <div className="lg:hidden">
-          <Brand />
-        </div>
-        {/*
-          Khối form căn giữa theo chiều dọc nhưng giữ chiều cao tối thiểu bằng form đăng ký (dài nhất),
-          nên khi đổi giữa đăng nhập và đăng ký, thanh chuyển chế độ vẫn đứng yên.
-        */}
-        <div className="flex flex-1 flex-col justify-center py-6">
-          <div className="mx-auto w-full max-w-[28rem] lg:min-h-[48rem]">
-            {content}
-            <p className="mt-8 mb-0 text-center text-xs leading-5 text-ink-subtle">
-              Tiếp tục nghĩa là bạn đồng ý để Gia Phả Số lưu thông tin gia phả bạn ghi lại.
-            </p>
+      {/*
+        Form neo ở một khoảng cố định tính từ trên (không căn giữa dọc), nên khi đổi giữa đăng nhập
+        và đăng ký (dài hơn), thanh chuyển chế độ vẫn đứng yên. Padding ngang nhỏ để form chiếm gần
+        hết bề ngang trên màn hình hẹp.
+      */}
+      <section
+        className="flex min-h-dvh flex-col px-5 py-6 sm:px-8 lg:px-10 lg:pt-[clamp(2rem,9vh,5rem)]"
+        aria-labelledby="auth-title"
+      >
+        <div className="mx-auto flex w-full max-w-[25rem] flex-1 flex-col">
+          <div className="mb-7 lg:hidden">
+            <Brand />
           </div>
+          {content}
+          <p className="mt-auto mb-0 pt-8 text-center text-xs leading-5 text-ink-subtle">
+            Tiếp tục nghĩa là bạn đồng ý để Gia Phả Số lưu thông tin gia phả bạn ghi lại.
+          </p>
         </div>
       </section>
     </main>
@@ -591,22 +624,22 @@ function GoogleSection({
   const configured = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   return (
     <>
-      <div className="my-4 flex items-center gap-3 text-xs text-ink-subtle before:h-px before:flex-1 before:bg-border-default after:h-px after:flex-1 after:bg-border-default">
+      <div className="my-4 flex items-center gap-3 text-[0.8rem] text-ink-subtle before:h-px before:flex-1 before:bg-border-default after:h-px after:flex-1 after:bg-border-default">
         <span>hoặc</span>
       </div>
-      <div className={`grid min-h-10 place-items-center overflow-hidden ${busy ? "pointer-events-none opacity-55" : ""}`}>
+      <div className={`grid min-h-11 place-items-center overflow-hidden ${busy ? "pointer-events-none opacity-55" : ""}`}>
         {configured ? (
           <GoogleLogin
             onSuccess={(response) => (response.credential ? onCredential(response.credential) : onError())}
             onError={onError}
-            width="400"
+            width="360"
             text="continue_with"
             shape="rectangular"
           />
         ) : (
           <button
             type="button"
-            className="min-h-10 w-full cursor-not-allowed rounded-lg border border-border-control bg-surface-soft text-sm font-semibold text-ink-subtle"
+            className="min-h-10 w-full cursor-not-allowed rounded-control border border-border-control bg-surface-soft text-sm font-semibold text-ink-subtle"
             disabled
           >
             Google chưa được cấu hình
@@ -642,10 +675,10 @@ function OtpPanel({
       <Heading title={title}>
         Mã 6 chữ số đã được gửi tới <strong className="text-ink">{email}</strong>.
       </Heading>
-      <form className="grid gap-3.5" onSubmit={form.handleSubmit(onSubmit)}>
+      <form className={formClass} onSubmit={form.handleSubmit(onSubmit)}>
         <Field label="Mã xác thực" error={form.formState.errors.code?.message}>
           <input
-            className={`${inputClass} min-h-12 text-center text-xl font-bold tracking-[0.5rem]`}
+            className={`${inputClass} text-center text-xl font-bold tracking-[0.5rem]`}
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}

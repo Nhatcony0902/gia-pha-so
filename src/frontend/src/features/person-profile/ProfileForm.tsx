@@ -1,28 +1,55 @@
 import type {
-  HideablePersonField,
+  DeathCalendar,
+  DeathDate,
+  Gender,
+  GeoPoint,
+  PartialDate,
+  PersonPrivacyField,
   PersonProfileFields,
   PersonUpdateInput,
 } from "@family-tree/shared-types";
 import {
-  Calendar,
-  CalendarDays,
-  CalendarRange,
+  convertDeathDate,
+  daysInMonth,
+  DEATH_PRIVACY_FIELDS,
+  deathCalendarLabel,
+  deathDateError,
+  deathDateSolar,
+  DEFAULT_DEATH_CALENDAR,
+  formatDeathDate,
+  formatLunar,
+  formatPartialDate,
+  LUNAR_MONTH_MAX_DAYS,
+  lunarAnniversaryOf,
+  lunarToSolar,
+  partialDateError,
+} from "@family-tree/shared-types/person";
+import {
+  BookOpenText,
   CircleDot,
   CircleHelp,
-  Eye,
-  EyeOff,
+  Contact,
   Flower2,
+  Globe,
   HeartPulse,
+  IdCard,
+  Lock,
+  MapPin,
+  MapPinned,
   Mars,
+  Moon,
+  Sun,
   Venus,
+  type LucideIcon,
 } from "lucide-react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Select } from "../../components/ui/Select";
-import {
-  fieldVisibilityKey,
-  hideableFieldLabel,
-  SENSITIVE_FIELDS,
-} from "../sharing/person-fields";
+import { googleMapsSearchUrl } from "../location/geo";
+import { LocationMap } from "../location/LocationMap";
+import { LocationPicker } from "../location/LocationPicker";
+import { MapLink } from "../location/MapLink";
+import { CardHeader } from "../overview/CardHeader";
+import { SENSITIVE_FIELDS } from "../sharing/person-fields";
 import {
   formInputClass,
   formLabelClass,
@@ -32,412 +59,875 @@ import {
 
 /**
  * Form hồ sơ người, dùng chung cho trang thành viên trong gia phả và trang cá nhân của tài khoản.
- * Trạng thái form là một bản ghi phẳng; `toForm` và `toPayload` đổi qua lại với dữ liệu API.
+ * Năm nhóm: thông tin cơ bản, thông tin khi đã mất (chỉ hiện khi đã mất), liên hệ, tiểu sử.
+ * Ảnh đại diện do trang chứa form quản lý. `toProfileForm` và `toProfilePayload` đổi qua lại với API.
  */
 
-export type ProfileFormState = Record<string, unknown>;
+/**
+ * Ngày đang nhập: ba ô năm, tháng, ngày (chuỗi để giữ đúng thứ người dùng gõ). Nhập năm trước,
+ * rồi tháng, rồi ngày. Chỉ có năm thì là "chỉ năm", có năm và tháng thì là "năm và tháng".
+ */
+export type DateFormValue = { year: string; month: string; day: string };
 
-export type Field = {
-  key: keyof PersonUpdateInput;
-  label: string;
-  type?:
-    | "date"
-    | "textarea"
-    | "gender"
-    | "precision"
-    | "boolean"
-    | "aliases"
-    | "json"
-    | "number"
-    | "leap";
-  span?: boolean;
-  min?: number;
-  max?: number;
-  hint?: string;
+/** Ngày mất: như ngày sinh, kèm lịch (âm hoặc dương) và tháng nhuận (âm lịch). */
+export type DeathFormValue = DateFormValue & { calendar: DeathCalendar; leap: boolean };
+
+export type ProfileFormState = {
+  fullName: string;
+  preferredName: string;
+  /** Rỗng khi chưa chọn: giới tính không có giá trị mặc định. */
+  gender: Gender | "";
+  isDeceased: boolean;
+  birthDate: DateFormValue;
+  birthPlace: string;
+  hometown: string;
+  title: string;
+  occupation: string;
+  deathDate: DeathFormValue;
+  deathPlace: string;
+  burialPlace: string;
+  phone: string;
+  email: string;
+  address: string;
+  /** Vị trí của địa chỉ trên bản đồ (không bắt buộc). */
+  addressLocation: GeoPoint | null;
+  biography: string;
+  notes: string;
+  avatarUrl: string | null;
+  avatarPublicId: string | null;
+  privateFields: PersonPrivacyField[];
 };
 
-export const profileSections: Array<{ title: string; fields: Field[] }> = [
+type TextKey =
+  | "fullName"
+  | "preferredName"
+  | "birthPlace"
+  | "hometown"
+  | "title"
+  | "occupation"
+  | "deathPlace"
+  | "burialPlace"
+  | "phone"
+  | "email"
+  | "address"
+  | "biography"
+  | "notes";
+
+type Field =
+  | { kind: "text" | "textarea" | "email"; key: TextKey; label: string; span?: boolean }
+  | { kind: "gender" | "status" | "birthDate" | "deathDate" | "address"; key: string; label: string; span?: boolean };
+
+export type SectionId = "basic" | "death" | "contact" | "story";
+
+type Section = { id: SectionId; title: string; fields: Field[] };
+
+/** Trường chọn được Công khai/Riêng tư ứng với một ô của form. Không có thì luôn công khai. */
+const PRIVACY_OF: Record<string, PersonPrivacyField> = {
+  birthDate: "birthDate",
+  birthPlace: "birthPlace",
+  hometown: "hometown",
+  title: "title",
+  occupation: "occupation",
+  deathDate: "deathDate",
+  deathPlace: "deathPlace",
+  burialPlace: "burialPlace",
+  phone: "phone",
+  address: "address",
+  biography: "biography",
+  notes: "notes",
+};
+
+const REQUIRED = new Set(["fullName", "gender", "isDeceased"]);
+
+/** Biểu tượng đầu thẻ của từng nhóm. */
+const sectionIcon: Record<SectionId, LucideIcon> = {
+  basic: IdCard,
+  death: Flower2,
+  contact: Contact,
+  story: BookOpenText,
+};
+
+export const profileSections: Section[] = [
   {
-    title: "Thông tin định danh",
+    id: "basic",
+    title: "Thông tin cơ bản",
     fields: [
-      { key: "fullName", label: "Họ và tên" },
-      { key: "preferredName", label: "Tên thường gọi" },
-      { key: "title", label: "Danh xưng / học hàm" },
-      { key: "maidenName", label: "Tên trước hôn nhân" },
-      {
-        key: "aliases",
-        label: "Tên khác (phân cách bằng dấu phẩy)",
-        type: "aliases",
-        span: true,
-      },
-      { key: "gender", label: "Giới tính", type: "gender" },
-      { key: "identificationCode", label: "Mã định danh" },
-      { key: "bloodType", label: "Nhóm máu" },
+      { kind: "text", key: "fullName", label: "Họ và tên" },
+      { kind: "text", key: "preferredName", label: "Tên thường gọi" },
+      { kind: "gender", key: "gender", label: "Giới tính" },
+      { kind: "status", key: "isDeceased", label: "Trạng thái" },
+      { kind: "birthDate", key: "birthDate", label: "Ngày sinh", span: true },
+      { kind: "text", key: "birthPlace", label: "Nơi sinh" },
+      { kind: "text", key: "hometown", label: "Quê quán" },
+      { kind: "text", key: "title", label: "Chức danh" },
+      { kind: "text", key: "occupation", label: "Nghề nghiệp" },
     ],
   },
   {
-    title: "Sinh – mất",
+    id: "death",
+    title: "Thông tin khi đã mất",
     fields: [
-      { key: "birthDate", label: "Ngày sinh", type: "date" },
-      {
-        key: "birthDatePrecision",
-        label: "Độ chính xác ngày sinh",
-        type: "precision",
-      },
-      { key: "birthPlace", label: "Nơi sinh" },
-      { key: "isDeceased", label: "Đã mất", type: "boolean" },
-      { key: "deathDate", label: "Ngày mất", type: "date" },
-      {
-        key: "deathDatePrecision",
-        label: "Độ chính xác ngày mất",
-        type: "precision",
-      },
-      { key: "deathPlace", label: "Nơi mất" },
-      { key: "burialPlace", label: "Nơi an táng" },
-      {
-        key: "deathLunarDay",
-        label: "Ngày giỗ âm lịch – ngày",
-        type: "number",
-        min: 1,
-        max: 30,
-        hint: "Để trống thì tự tính từ ngày mất",
-      },
-      {
-        key: "deathLunarMonth",
-        label: "Ngày giỗ âm lịch – tháng",
-        type: "number",
-        min: 1,
-        max: 12,
-      },
-      { key: "deathLunarLeap", label: "Mất vào tháng nhuận", type: "leap" },
+      { kind: "deathDate", key: "deathDate", label: "Ngày mất", span: true },
+      { kind: "text", key: "deathPlace", label: "Nơi mất" },
+      { kind: "text", key: "burialPlace", label: "Nơi an táng" },
     ],
   },
   {
-    title: "Quê quán và nơi cư trú",
-    fields: [
-      { key: "hometown", label: "Quê quán" },
-      { key: "currentResidence", label: "Nơi ở hiện tại" },
-      { key: "address", label: "Địa chỉ", span: true },
-      { key: "nationality", label: "Quốc tịch" },
-      { key: "ethnicity", label: "Dân tộc" },
-      { key: "religion", label: "Tôn giáo" },
-    ],
-  },
-  {
-    title: "Học tập và công việc",
-    fields: [
-      { key: "occupation", label: "Nghề nghiệp" },
-      { key: "employer", label: "Nơi công tác" },
-      { key: "education", label: "Học vấn", type: "textarea", span: true },
-    ],
-  },
-  {
+    id: "contact",
     title: "Liên hệ",
     fields: [
-      { key: "phone", label: "Số điện thoại" },
-      { key: "email", label: "Email" },
-      {
-        key: "socialLinks",
-        label: "Liên kết mạng xã hội (JSON)",
-        type: "json",
-        span: true,
-      },
+      { kind: "text", key: "phone", label: "Số điện thoại" },
+      { kind: "email", key: "email", label: "Email" },
+      { kind: "address", key: "address", label: "Địa chỉ", span: true },
     ],
   },
   {
+    id: "story",
     title: "Tiểu sử và ghi chú",
     fields: [
-      { key: "biography", label: "Tiểu sử", type: "textarea", span: true },
-      { key: "notes", label: "Ghi chú", type: "textarea", span: true },
+      { kind: "textarea", key: "biography", label: "Tiểu sử", span: true },
+      { kind: "textarea", key: "notes", label: "Ghi chú", span: true },
     ],
   },
 ];
 
-export const toProfileForm = (
-  person: PersonProfileFields & { hiddenFields?: HideablePersonField[] | null },
-): ProfileFormState => ({
-  ...person,
-  birthDate: person.birthDate?.slice(0, 10) ?? "",
-  deathDate: person.deathDate?.slice(0, 10) ?? "",
-  aliases: person.aliases.join(", "),
-  socialLinks: person.socialLinks
-    ? JSON.stringify(person.socialLinks, null, 2)
-    : "",
+const emptyDate = (): DateFormValue => ({ year: "", month: "", day: "" });
+const emptyDeath = (): DeathFormValue => ({
+  ...emptyDate(),
+  calendar: DEFAULT_DEATH_CALENDAR,
+  leap: false,
 });
 
-export const emptyProfileForm: ProfileFormState = {
+const partsToForm = (date: PartialDate | null): DateFormValue =>
+  date
+    ? {
+        year: String(date.year),
+        month: date.month === null ? "" : String(date.month),
+        day: date.day === null ? "" : String(date.day),
+      }
+    : emptyDate();
+
+const deathToForm = (value: DeathDate | null): DeathFormValue =>
+  value
+    ? { ...partsToForm(value.date), calendar: value.calendar, leap: value.leap }
+    : emptyDeath();
+
+const isBlankDate = (value: DateFormValue) =>
+  !value.year.trim() && !value.month.trim() && !value.day.trim();
+
+const toInt = (text: string) => {
+  const trimmed = text.trim();
+  return trimmed ? Number(trimmed) : null;
+};
+
+/** Năm, tháng, ngày từ form. Phần nào trống thì là chưa biết; thiếu phần đứng trước thì báo lỗi. */
+function formToParts(value: DateFormValue, label: string) {
+  const year = toInt(value.year);
+  const month = toInt(value.month);
+  const day = toInt(value.day);
+  if (year === null) return { parts: null, error: `${label} cần có năm` };
+  if (month === null && day !== null) return { parts: null, error: `${label} có ngày thì phải có tháng` };
+  return { parts: { year, month, day }, error: null };
+}
+
+export function formToDate(
+  value: DateFormValue,
+  label: string,
+): { date: PartialDate | null; error: string | null } {
+  if (isBlankDate(value)) return { date: null, error: null };
+  const { parts, error } = formToParts(value, label);
+  if (!parts) return { date: null, error };
+  const invalid = partialDateError(parts, label);
+  return invalid ? { date: null, error: invalid } : { date: parts, error: null };
+}
+
+export function formToDeathDate(value: DeathFormValue): {
+  date: DeathDate | null;
+  error: string | null;
+} {
+  if (isBlankDate(value)) return { date: null, error: null };
+  const { parts, error } = formToParts(value, "Ngày mất");
+  if (!parts) return { date: null, error };
+  const date: DeathDate = {
+    calendar: value.calendar,
+    date: parts,
+    leap: value.calendar === "LUNAR" && parts.month !== null && value.leap,
+  };
+  const invalid = deathDateError(date, "Ngày mất");
+  return invalid ? { date: null, error: invalid } : { date, error: null };
+}
+
+export const toProfileForm = (
+  person: Omit<PersonProfileFields, "gender"> & {
+    gender: Gender | null;
+    avatarPublicId?: string | null;
+    privateFields?: PersonPrivacyField[] | null;
+  },
+): ProfileFormState => ({
+  fullName: person.fullName,
+  preferredName: person.preferredName ?? "",
+  gender: person.gender ?? "",
+  isDeceased: person.isDeceased,
+  birthDate: partsToForm(person.birthDate),
+  birthPlace: person.birthPlace ?? "",
+  hometown: person.hometown ?? "",
+  title: person.title ?? "",
+  occupation: person.occupation ?? "",
+  deathDate: deathToForm(person.deathDate),
+  deathPlace: person.deathPlace ?? "",
+  burialPlace: person.burialPlace ?? "",
+  phone: person.phone ?? "",
+  email: person.email ?? "",
+  address: person.address ?? "",
+  addressLocation: person.addressLocation ?? null,
+  biography: person.biography ?? "",
+  notes: person.notes ?? "",
+  avatarUrl: person.avatarUrl,
+  avatarPublicId: person.avatarPublicId ?? null,
+  privateFields: person.privateFields ?? [],
+});
+
+export const emptyProfileForm = (): ProfileFormState => ({
   fullName: "",
-  gender: "UNKNOWN",
+  preferredName: "",
+  gender: "",
   isDeceased: false,
-  deathLunarLeap: false,
-  aliases: "",
-  socialLinks: "",
-  hiddenFields: [...SENSITIVE_FIELDS],
-};
+  birthDate: emptyDate(),
+  birthPlace: "",
+  hometown: "",
+  title: "",
+  occupation: "",
+  deathDate: emptyDeath(),
+  deathPlace: "",
+  burialPlace: "",
+  phone: "",
+  email: "",
+  address: "",
+  addressLocation: null,
+  biography: "",
+  notes: "",
+  avatarUrl: null,
+  avatarPublicId: null,
+  privateFields: [...SENSITIVE_FIELDS],
+});
 
-export const toProfilePayload = (form: ProfileFormState): PersonUpdateInput => {
-  let socialLinks: Record<string, string> | null = null;
-  if (String(form.socialLinks ?? "").trim())
-    socialLinks = JSON.parse(String(form.socialLinks));
-  const payload: PersonUpdateInput = {};
-  for (const section of profileSections)
-    for (const field of section.fields) {
-      const value = form[field.key];
-      if (field.type === "aliases")
-        payload.aliases = String(value ?? "")
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-      else if (field.type === "json") payload.socialLinks = socialLinks;
-      else if (field.type === "number")
-        (payload as Record<string, unknown>)[field.key] =
-          value === "" || value === null || value === undefined
-            ? null
-            : Number(value);
-      else if (field.type === "leap") payload.deathLunarLeap = Boolean(value);
-      else if (field.type === "date")
-        (payload as Record<string, unknown>)[field.key] = value
-          ? new Date(`${value}T00:00:00.000Z`).toISOString()
-          : null;
-      else
-        (payload as Record<string, unknown>)[field.key] =
-          value === "" ? null : value;
-    }
-  payload.avatarUrl = (form.avatarUrl as string) || null;
-  payload.avatarPublicId = (form.avatarPublicId as string) || null;
-  if (Array.isArray(form.hiddenFields))
-    payload.hiddenFields = form.hiddenFields as HideablePersonField[];
-  return payload;
-};
+const text = (value: string) => (value.trim() ? value.trim() : null);
 
-/**
- * Ẩn/hiện một trường. Hiện trường nhạy cảm thì hỏi lại trước.
- * `publicNote`: có gia phả đang công khai, người chưa đăng nhập cũng sẽ thấy.
- */
-export async function toggleHiddenField(
-  key: HideablePersonField,
-  form: ProfileFormState,
+/** Còn thông tin về mất nào đang nhập không (để hỏi trước khi chuyển về Còn sống). */
+const hasDeathInfo = (form: ProfileFormState) =>
+  !isBlankDate(form.deathDate) || Boolean(form.deathPlace.trim() || form.burialPlace.trim());
+
+/** Dữ liệu gửi lên API. Dữ liệu chưa hợp lệ thì báo lỗi bằng `Error` (trang hiện thông báo). */
+export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
+  if (!form.fullName.trim()) throw new Error("Họ và tên không được để trống");
+  if (!form.gender) throw new Error("Hãy chọn giới tính: Nam, Nữ hoặc Khác");
+  const birth = formToDate(form.birthDate, "Ngày sinh");
+  if (birth.error) throw new Error(birth.error);
+  const death = form.isDeceased ? formToDeathDate(form.deathDate) : { date: null, error: null };
+  if (death.error) throw new Error(death.error);
+  return {
+    fullName: form.fullName.trim(),
+    preferredName: text(form.preferredName),
+    gender: form.gender,
+    isDeceased: form.isDeceased,
+    birthDate: birth.date,
+    birthPlace: text(form.birthPlace),
+    hometown: text(form.hometown),
+    title: text(form.title),
+    occupation: text(form.occupation),
+    // Người còn sống: không có thông tin về mất.
+    deathDate: death.date,
+    deathPlace: form.isDeceased ? text(form.deathPlace) : null,
+    burialPlace: form.isDeceased ? text(form.burialPlace) : null,
+    phone: text(form.phone),
+    email: text(form.email),
+    address: text(form.address),
+    addressLocation: form.addressLocation,
+    biography: text(form.biography),
+    notes: text(form.notes),
+    avatarUrl: form.avatarUrl || null,
+    avatarPublicId: form.avatarPublicId || null,
+    privateFields: form.privateFields,
+  };
+}
+
+type Confirm = (title: string, message: string) => Promise<boolean>;
+
+/** Đổi một trường giữa Công khai và Riêng tư. */
+export function togglePrivateField(
+  key: PersonPrivacyField,
   setForm: Dispatch<SetStateAction<ProfileFormState>>,
-  confirm: (title: string, message: string) => Promise<boolean>,
-  publicNote: boolean,
 ) {
-  const current = Array.isArray(form.hiddenFields)
-    ? (form.hiddenFields as HideablePersonField[])
-    : [];
-  const hidden = current.includes(key);
-  if (hidden && SENSITIVE_FIELDS.includes(key)) {
-    const accepted = await confirm(
-      `Hiện ${hideableFieldLabel[key].toLowerCase()}?`,
-      `Thông tin này sẽ hiển thị cho mọi thành viên của gia phả${
-        publicNote
-          ? ". Gia phả đang công khai nên người chưa đăng nhập cũng sẽ thấy"
-          : ""
-      }.`,
-    );
-    if (!accepted) return;
-  }
   setForm((value) => ({
     ...value,
-    hiddenFields: hidden
-      ? current.filter((item) => item !== key)
-      : [...current, key],
+    privateFields: value.privateFields.includes(key)
+      ? value.privateFields.filter((item) => item !== key)
+      : [...value.privateFields, key],
   }));
 }
 
-/** Tên trường kèm nút ẩn/hiện cho người sửa được hồ sơ. */
-export function FieldLabel({
-  field,
-  hiddenFields,
+/** Nút Công khai/Riêng tư cạnh tên trường, cho người sửa được hồ sơ. */
+function PrivacyToggle({
+  privacyKey,
+  privateFields,
   editing,
   onToggle,
 }: {
-  field: Field;
-  hiddenFields: HideablePersonField[] | null;
+  privacyKey: PersonPrivacyField;
+  privateFields: PersonPrivacyField[];
   editing: boolean;
-  onToggle: (key: HideablePersonField) => void;
+  onToggle: (key: PersonPrivacyField) => void;
 }) {
-  const key = fieldVisibilityKey[field.key];
-  const hidden = Boolean(key && hiddenFields?.includes(key));
+  const isPrivate = privateFields.includes(privacyKey);
   return (
-    <span className="order-first flex items-center justify-between gap-2">
-      <span>
-        {field.label}
-        {field.key === "fullName" && " *"}
-      </span>
-      {key && hiddenFields && (
-        <button
-          type="button"
-          disabled={!editing}
-          onClick={(event) => {
-            event.preventDefault();
-            onToggle(key);
-          }}
-          title={
-            hidden
-              ? "Đang ẩn: chỉ người sửa được hồ sơ thấy. Bấm để hiện."
-              : "Đang hiện cho mọi thành viên. Bấm để ẩn."
-          }
-          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${hidden ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-[#e6efe9] text-accent-deep"}`}
-        >
-          {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
-          {hidden ? "Ẩn" : "Hiện"}
-        </button>
+    <button
+      type="button"
+      disabled={!editing}
+      onClick={(event) => {
+        event.preventDefault();
+        onToggle(privacyKey);
+      }}
+      title={
+        isPrivate
+          ? "Riêng tư: chỉ người sửa được hồ sơ thấy. Bấm để công khai."
+          : "Công khai: mọi thành viên của gia phả đều thấy. Bấm để chuyển sang riêng tư."
+      }
+      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${isPrivate ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-[#e6efe9] text-accent-deep"}`}
+    >
+      {isPrivate ? <Lock size={13} /> : <Globe size={13} />}
+      {isPrivate ? "Riêng tư" : "Công khai"}
+    </button>
+  );
+}
+
+const range = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+
+/**
+ * Ba ô Năm, Tháng, Ngày nằm ngang, nhập theo thứ tự: chưa có năm thì chưa chọn được tháng,
+ * chưa có tháng thì chưa chọn được ngày. `maxDay` là số ngày của tháng đang chọn.
+ */
+function DatePartsInput({
+  value,
+  label,
+  disabled,
+  maxDay,
+  onChange,
+  leading,
+}: {
+  value: DateFormValue;
+  label: string;
+  disabled: boolean;
+  maxDay: number;
+  onChange: (value: DateFormValue) => void;
+  /** Ô đứng trước ba ô ngày trên cùng một hàng (chọn âm/dương lịch của ngày mất). */
+  leading?: ReactNode;
+}) {
+  const hasYear = Boolean(value.year.trim());
+  const hasMonth = hasYear && Boolean(value.month);
+  return (
+    <span
+      className={`grid items-center gap-2 ${leading ? "grid-cols-[auto_repeat(3,minmax(0,1fr))]" : "grid-cols-3"}`}
+    >
+      {leading}
+      <input
+        type="number"
+        inputMode="numeric"
+        aria-label={`Năm ${label.toLowerCase()}`}
+        placeholder="Năm"
+        min={1}
+        max={9999}
+        className={formInputClass}
+        disabled={disabled}
+        value={value.year}
+        onChange={(event) => {
+          const year = event.target.value;
+          // Xóa năm thì xóa luôn tháng và ngày.
+          onChange(year.trim() ? { ...value, year } : emptyDate());
+        }}
+      />
+      <Select
+        label={`Tháng ${label.toLowerCase()}`}
+        disabled={disabled || !hasYear}
+        value={value.month}
+        onChange={(month) => onChange({ ...value, month, day: month ? value.day : "" })}
+        options={[
+          { value: "", label: "Tháng" },
+          ...range(12).map((month) => ({ value: String(month), label: `Tháng ${month}` })),
+        ]}
+      />
+      <Select
+        label={`Ngày ${label.toLowerCase()}`}
+        disabled={disabled || !hasMonth}
+        value={value.day && Number(value.day) <= maxDay ? value.day : ""}
+        onChange={(day) => onChange({ ...value, day })}
+        options={[
+          { value: "", label: "Ngày" },
+          ...range(maxDay).map((day) => ({ value: String(day), label: `Ngày ${day}` })),
+        ]}
+      />
+    </span>
+  );
+}
+
+const ErrorText = ({ error }: { error: string | null }) =>
+  error ? <span className="text-xs font-semibold text-[#b5412f]">{error}</span> : null;
+
+/** Ngày sinh (dương lịch). */
+function BirthDateInput({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: DateFormValue;
+  disabled: boolean;
+  onChange: (value: DateFormValue) => void;
+}) {
+  const year = toInt(value.year);
+  const month = toInt(value.month);
+  const maxDay = year !== null && month !== null ? daysInMonth(year, month) : 31;
+  return (
+    <span className="grid gap-1">
+      <DatePartsInput value={value} label="Ngày sinh" disabled={disabled} maxDay={maxDay} onChange={onChange} />
+      {!disabled && <ErrorText error={formToDate(value, "Ngày sinh").error} />}
+    </span>
+  );
+}
+
+/**
+ * Công tắc hai nấc Âm | Dương cho ngày mất, cao bằng các ô ngày bên cạnh. Nấc đang chọn có nền
+ * trượt theo màu của lịch (vàng: âm, xanh: dương).
+ */
+function CalendarSwitch({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: DeathCalendar;
+  disabled: boolean;
+  onChange: (calendar: DeathCalendar) => void;
+}) {
+  const lunar = value === "LUNAR";
+  const options = [
+    { calendar: "LUNAR" as const, label: "Âm", Icon: Moon },
+    { calendar: "SOLAR" as const, label: "Dương", Icon: Sun },
+  ];
+  return (
+    <span
+      role="radiogroup"
+      aria-label="Lịch của ngày mất"
+      className={`relative grid h-11 grid-cols-2 rounded-control border border-border-control bg-[#f3f6f4] p-1 ${disabled ? "opacity-70" : ""}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-md shadow-[0_1px_2px_rgba(24,51,46,0.18)] transition-[translate,background-color] duration-200 ${lunar ? "translate-x-0 bg-[#fff1d6]" : "translate-x-full bg-[#e3eef7]"}`}
+      />
+      {options.map(({ calendar, label, Icon }) => {
+        const active = calendar === value;
+        return (
+          <button
+            key={calendar}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            title={
+              active
+                ? `Đang nhập theo ${deathCalendarLabel[calendar].toLowerCase()}`
+                : `Đổi sang ${deathCalendarLabel[calendar].toLowerCase()}`
+            }
+            onClick={(event) => {
+              // Nằm trong <label> của trường: không để bấm nút lan sang ô nhập.
+              event.preventDefault();
+              if (!active) onChange(calendar);
+            }}
+            className={`relative z-1 inline-flex cursor-pointer items-center justify-center gap-1 rounded-md border-0 bg-transparent px-2.5 text-xs font-bold transition-colors disabled:cursor-default ${active ? (lunar ? "text-[#8a5a1c]" : "text-[#2f5d7c]") : "text-ink-subtle hover:not-disabled:text-ink"}`}
+          >
+            <Icon size={14} />
+            {label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * Ngày mất theo chế độ Âm lịch (mặc định) hoặc Dương lịch: chỉ hiện ô của lịch đang chọn. Đổi
+ * chế độ khi đã có đủ ngày thì đổi ngày sang lịch kia. Ngày giỗ tính từ ngày mất, không nhập riêng.
+ */
+function DeathDateInput({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: DeathFormValue;
+  disabled: boolean;
+  onChange: (value: DeathFormValue) => void;
+}) {
+  const year = toInt(value.year);
+  const month = toInt(value.month);
+  const lunar = value.calendar === "LUNAR";
+  const maxDay = lunar
+    ? LUNAR_MONTH_MAX_DAYS
+    : year !== null && month !== null
+      ? daysInMonth(year, month)
+      : 31;
+  // Chỉ hiện ô "tháng nhuận" khi năm âm lịch đó có tháng nhuận đúng là tháng đang chọn.
+  const leapAvailable =
+    lunar && year !== null && month !== null && lunarToSolar({ day: 1, month, year, leap: true }) !== null;
+  const parsed = formToDeathDate(value);
+  const switchCalendar = (calendar: DeathCalendar) => {
+    if (calendar === value.calendar) return;
+    if (parsed.date) onChange(deathToForm(convertDeathDate(parsed.date, calendar)));
+    else onChange({ ...value, calendar, leap: false });
+  };
+  const anniversary = lunarAnniversaryOf({ deathDate: parsed.date });
+  const other =
+    parsed.date && parsed.date.date.day !== null
+      ? lunar
+        ? `Dương lịch: ${formatPartialDate(deathDateSolar(parsed.date))}`
+        : `Âm lịch: ${formatDeathDate(convertDeathDate(parsed.date, "LUNAR"))?.replace(" âm lịch", "")}`
+      : null;
+  return (
+    <span className="grid gap-1.5">
+      <DatePartsInput
+        value={value}
+        label="Ngày mất"
+        disabled={disabled}
+        maxDay={maxDay}
+        onChange={(parts) =>
+          onChange({ ...value, ...parts, leap: parts.month === value.month ? value.leap : false })
+        }
+        leading={
+          <CalendarSwitch value={value.calendar} disabled={disabled} onChange={switchCalendar} />
+        }
+      />
+      {leapAvailable && (
+        <label className="inline-flex w-fit items-center gap-2 text-sm font-normal">
+          <input
+            type="checkbox"
+            disabled={disabled}
+            checked={value.leap}
+            onChange={(event) => onChange({ ...value, leap: event.target.checked })}
+          />
+          Tháng {month} nhuận
+        </label>
+      )}
+      {!disabled && <ErrorText error={parsed.error} />}
+      {!parsed.error && (anniversary || other) && (
+        <span className="text-xs text-ink-muted">
+          {[
+            other,
+            anniversary &&
+              `Ngày giỗ: ${formatLunar(anniversary.day, anniversary.month, false)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
       )}
     </span>
   );
 }
 
-export function FieldInput({
-  field,
+/**
+ * Địa chỉ là vị trí ghim trên bản đồ, như vị trí dòng họ ở trang Tổng quan; không có ô nhập địa
+ * chỉ riêng. Chữ địa chỉ (`value`) tự lấy theo ghim (tên gợi ý đã chọn hoặc tra ngược tọa độ) để
+ * hiện và tìm kiếm. Khi sửa: ô tìm và bản đồ để ghim. Khi xem: địa chỉ, bản đồ và liên kết Google
+ * Maps; chưa ghim thì hiện ô trống báo chưa ghim.
+ */
+function AddressInput({
   value,
+  location,
   disabled,
   onChange,
+  onLocationChange,
+  onAddressSuggest,
 }: {
-  field: Field;
-  value: unknown;
+  value: string;
+  location: GeoPoint | null;
   disabled: boolean;
-  onChange: (value: unknown) => void;
+  onChange: (value: string) => void;
+  onLocationChange: (location: GeoPoint | null) => void;
+  onAddressSuggest: (address: string) => void;
 }) {
-  const common = formInputClass;
-  if (field.type === "textarea" || field.type === "json")
-    return (
-      <textarea
-        rows={field.type === "json" ? 4 : 3}
-        className={formTextareaClass}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  if (field.type === "gender")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(value ?? "UNKNOWN")}
-        onChange={onChange}
-        options={[
-          { value: "MALE", label: "Nam", icon: Mars },
-          { value: "FEMALE", label: "Nữ", icon: Venus },
-          { value: "OTHER", label: "Khác", icon: CircleDot },
-          { value: "UNKNOWN", label: "Chưa rõ", icon: CircleHelp },
-        ]}
-      />
-    );
-  if (field.type === "precision")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(next) => onChange(next || null)}
-        options={[
-          { value: "", label: "Chưa xác định", icon: CircleHelp },
-          { value: "DAY", label: "Chính xác đến ngày", icon: CalendarDays },
-          { value: "MONTH", label: "Chính xác đến tháng", icon: CalendarRange },
-          { value: "YEAR", label: "Chính xác đến năm", icon: Calendar },
-        ]}
-      />
-    );
-  if (field.type === "boolean" || field.type === "leap")
-    return (
-      <Select
-        label={field.label}
-        disabled={disabled}
-        value={String(Boolean(value))}
-        onChange={(next) => onChange(next === "true")}
-        options={
-          field.type === "leap"
-            ? [
-                { value: "false", label: "Không" },
-                { value: "true", label: "Có, tháng nhuận" },
-              ]
-            : [
-                { value: "false", label: "Còn sống", icon: HeartPulse },
-                { value: "true", label: "Đã mất", icon: Flower2 },
-              ]
-        }
-      />
-    );
-  if (field.type === "number")
-    return (
-      <input
-        type="number"
-        inputMode="numeric"
-        min={field.min}
-        max={field.max}
-        placeholder={field.hint}
-        className={common}
-        disabled={disabled}
-        value={String(value ?? "")}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
+  const address = value.trim();
   return (
-    <input
-      type={
-        field.type === "date"
-          ? "date"
-          : field.key === "email"
-            ? "email"
-            : "text"
-      }
-      className={common}
-      disabled={disabled}
-      value={String(value ?? "")}
-      onChange={(event) => onChange(event.target.value)}
-    />
+    <span className="grid gap-2 font-normal">
+      {disabled ? (
+        location ? (
+          <span className="grid gap-1.5">
+            {address && (
+              <span className="flex items-start gap-1.5 text-sm text-ink">
+                <MapPin size={15} className="mt-0.5 shrink-0 text-accent-deep" />
+                {address}
+              </span>
+            )}
+            <LocationMap
+              key={`${location.latitude},${location.longitude}`}
+              point={location}
+              className="h-44"
+              label="Bản đồ vị trí địa chỉ"
+            />
+            <MapLink point={location} directions />
+          </span>
+        ) : (
+          <span className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
+            <MapPin size={24} className="text-[#a3b1aa]" />
+            {/* Hồ sơ cũ có thể còn địa chỉ dạng chữ chưa ghim: vẫn hiện để không mất thông tin. */}
+            {address && <span className="text-sm text-ink">{address}</span>}
+            <span className="text-sm text-ink-subtle">Chưa ghim vị trí trên bản đồ.</span>
+            {address && (
+              <a
+                href={googleMapsSearchUrl(value)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex w-fit items-center gap-1 text-sm text-accent-deep no-underline hover:underline"
+              >
+                <MapPinned size={13} /> Tìm địa chỉ trên bản đồ
+              </a>
+            )}
+          </span>
+        )
+      ) : (
+        <LocationPicker
+          value={location}
+          onChange={(next) => {
+            onLocationChange(next);
+            // Địa chỉ chỉ là chữ của ghim: bỏ ghim thì bỏ luôn địa chỉ.
+            if (!next) onChange("");
+          }}
+          initialQuery={value}
+          onAddressSuggest={onAddressSuggest}
+          mapClassName="h-48"
+          mapLabel="Bản đồ vị trí địa chỉ"
+          placeholder="Gõ để tìm địa chỉ trên bản đồ"
+        />
+      )}
+    </span>
   );
 }
 
-/** Các mục của form hồ sơ, mỗi mục một thẻ. `hiddenFields` null thì không hiện nút ẩn/hiện. */
+const genderOptions: Array<{ value: Gender | ""; label: string; icon: typeof Mars }> = [
+  { value: "", label: "Chọn giới tính", icon: CircleHelp },
+  { value: "MALE", label: "Nam", icon: Mars },
+  { value: "FEMALE", label: "Nữ", icon: Venus },
+  { value: "OTHER", label: "Khác", icon: CircleDot },
+];
+
+/**
+ * Các nhóm của form hồ sơ, mỗi nhóm một thẻ. `privateFields` null thì không hiện nút
+ * Công khai/Riêng tư (người xem không sửa được hồ sơ). `confirm` dùng để hỏi trước khi chuyển
+ * về Còn sống (xóa thông tin về mất).
+ */
 export function ProfileSections({
   form,
   setForm,
   editing,
-  hiddenFields,
-  onToggleHidden,
+  privateFields,
+  onTogglePrivacy,
+  confirm,
+  lockedEmail = false,
+  only,
+  narrow = false,
+  stretch = false,
 }: {
   form: ProfileFormState;
   setForm: Dispatch<SetStateAction<ProfileFormState>>;
   editing: boolean;
-  hiddenFields: HideablePersonField[] | null;
-  onToggleHidden: (key: HideablePersonField) => void;
+  privateFields: PersonPrivacyField[] | null;
+  onTogglePrivacy: (key: PersonPrivacyField) => void;
+  confirm: Confirm;
+  /** Hồ sơ của tài khoản: email là email đăng ký tài khoản, không sửa được. */
+  lockedEmail?: boolean;
+  /** Chỉ hiện các nhóm này (mặc định: tất cả). */
+  only?: SectionId[];
+  /** Một cột (đặt trong cột hẹp bên trái). */
+  narrow?: boolean;
+  /** Thẻ tiểu sử, ghi chú giãn hết chiều cao còn lại (cột phải đặt trong flex dọc). */
+  stretch?: boolean;
 }) {
+  const disabled = !editing;
+  const setText = (key: TextKey) => (value: string) =>
+    setForm((current) => ({ ...current, [key]: value }));
+  const setStatus = async (deceased: boolean) => {
+    if (
+      !deceased &&
+      form.isDeceased &&
+      hasDeathInfo(form) &&
+      !(await confirm(
+        "Chuyển về Còn sống?",
+        "Ngày mất, nơi mất và nơi an táng sẽ bị xóa khi bạn lưu.",
+      ))
+    )
+      return;
+    setForm((current) =>
+      deceased
+        ? { ...current, isDeceased: true }
+        : {
+            ...current,
+            isDeceased: false,
+            deathDate: emptyDeath(),
+            deathPlace: "",
+            burialPlace: "",
+            // Thông tin về mất không còn, bỏ luôn cài đặt Riêng tư của chúng.
+            privateFields: current.privateFields.filter(
+              (key) => !DEATH_PRIVACY_FIELDS.includes(key),
+            ),
+          },
+    );
+  };
+
+  const input = (field: Field): ReactNode => {
+    switch (field.kind) {
+      case "text":
+      case "email": {
+        const locked = field.kind === "email" && lockedEmail;
+        return (
+          <input
+            type={field.kind === "email" ? "email" : "text"}
+            className={formInputClass}
+            disabled={disabled || locked}
+            readOnly={locked}
+            title={locked ? "Email đăng ký tài khoản" : undefined}
+            value={form[field.key]}
+            onChange={(event) => setText(field.key)(event.target.value)}
+          />
+        );
+      }
+      case "textarea":
+        return (
+          <textarea
+            rows={field.key === "biography" ? 5 : 3}
+            className={`${formTextareaClass} ${stretch ? "min-h-0 flex-1 resize-none" : ""}`}
+            disabled={disabled}
+            value={form[field.key]}
+            onChange={(event) => setText(field.key)(event.target.value)}
+          />
+        );
+      case "gender":
+        return (
+          <Select
+            label={field.label}
+            disabled={disabled}
+            value={form.gender}
+            onChange={(gender) => setForm((current) => ({ ...current, gender }))}
+            options={form.gender ? genderOptions.slice(1) : genderOptions}
+          />
+        );
+      case "status":
+        return (
+          <Select
+            label={field.label}
+            disabled={disabled}
+            value={String(form.isDeceased)}
+            onChange={(next) => void setStatus(next === "true")}
+            options={[
+              { value: "false", label: "Còn sống", icon: HeartPulse },
+              { value: "true", label: "Đã mất", icon: Flower2 },
+            ]}
+          />
+        );
+      case "birthDate":
+        return (
+          <BirthDateInput
+            value={form.birthDate}
+            disabled={disabled}
+            onChange={(birthDate) => setForm((current) => ({ ...current, birthDate }))}
+          />
+        );
+      case "address":
+        return (
+          <AddressInput
+            value={form.address}
+            location={form.addressLocation}
+            disabled={disabled}
+            onChange={setText("address")}
+            onLocationChange={(addressLocation) =>
+              setForm((current) => ({ ...current, addressLocation }))
+            }
+            onAddressSuggest={(address) =>
+              // Địa chỉ luôn theo ghim trên bản đồ; vẫn sửa tay được trước khi lưu.
+              setForm((current) => ({ ...current, address: address.slice(0, 500) }))
+            }
+          />
+        );
+      case "deathDate":
+        return (
+          <DeathDateInput
+            value={form.deathDate}
+            disabled={disabled}
+            onChange={(deathDate) => setForm((current) => ({ ...current, deathDate }))}
+          />
+        );
+    }
+  };
+
   return (
     <>
-      {profileSections.map((section) => (
-        <section key={section.title} className={`${surfaceCardClass} p-5`}>
-          <h2 className="mt-0 mb-4 font-display text-xl">{section.title}</h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            {section.fields.map((field) => (
-              <label
-                key={field.key}
-                className={`${formLabelClass} ${field.span ? "md:col-span-2" : ""}`}
-              >
-                {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Ẩn/Hiện. */}
-                <FieldInput
-                  field={field}
-                  value={form[field.key]}
-                  disabled={!editing}
-                  onChange={(value) =>
-                    setForm((current) => ({
-                      ...current,
-                      [field.key]: value,
-                    }))
-                  }
-                />
-                <FieldLabel
-                  field={field}
-                  hiddenFields={hiddenFields}
-                  editing={editing}
-                  onToggle={onToggleHidden}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-      ))}
+      {profileSections
+        .filter((section) => section.id !== "death" || form.isDeceased)
+        .filter((section) => !only || only.includes(section.id))
+        .map((section) => {
+          // Thẻ tiểu sử, ghi chú giãn theo chiều cao còn lại để hai cột dài bằng nhau.
+          const grow = stretch && section.id === "story";
+          return (
+          <section
+            key={section.id}
+            className={`${surfaceCardClass} p-5 ${grow ? "flex flex-1 flex-col" : ""}`}
+          >
+            <CardHeader
+              Icon={sectionIcon[section.id]}
+              title={section.title}
+            />
+            <div
+              className={
+                grow
+                  ? "flex flex-1 flex-col gap-4"
+                  : `grid gap-4 ${narrow ? "" : "md:grid-cols-2"}`
+              }
+            >
+              {section.fields.map((field) => {
+                const privacyKey = PRIVACY_OF[field.key];
+                // Ô có nhiều phần (ngày, liên kết) không bọc trong <label> để bấm vào tên trường
+                // không nhảy nhầm vào một ô con hoặc nút.
+                const Wrapper =
+                  field.kind === "birthDate" ||
+                  field.kind === "deathDate" ||
+                  field.kind === "address"
+                    ? "div"
+                    : "label";
+                return (
+                  <Wrapper
+                    key={field.key}
+                    className={
+                      grow
+                        ? `flex min-h-28 flex-col gap-1.5 text-sm font-bold text-ink-label ${field.key === "biography" ? "flex-[3]" : "flex-[2]"}`
+                        : `${formLabelClass} ${field.span && !narrow ? "md:col-span-2" : ""}`
+                    }
+                  >
+                    {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Công khai/Riêng tư. */}
+                    {input(field)}
+                    <span className="order-first flex items-center justify-between gap-2">
+                      <span>
+                        {field.label}
+                        {REQUIRED.has(field.key) && " *"}
+                      </span>
+                      {privacyKey && privateFields && (
+                        <PrivacyToggle
+                          privacyKey={privacyKey}
+                          privateFields={privateFields}
+                          editing={editing}
+                          onToggle={onTogglePrivacy}
+                        />
+                      )}
+                    </span>
+                  </Wrapper>
+                );
+              })}
+            </div>
+          </section>
+          );
+        })}
     </>
   );
 }

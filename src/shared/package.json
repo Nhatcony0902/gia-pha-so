@@ -15,6 +15,14 @@
     "./diagram": {
       "types": "./src/diagram/index.ts",
       "default": "./src/diagram/index.ts"
+    },
+    "./person": {
+      "types": "./src/person/index.ts",
+      "default": "./src/person/index.ts"
+    },
+    "./rules": {
+      "types": "./src/rules/index.ts",
+      "default": "./src/rules/index.ts"
     }
   },
   "scripts": {

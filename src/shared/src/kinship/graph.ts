@@ -1,7 +1,8 @@
+import { isCertainlyBefore, type PartialDate } from "../person/partial-date.js";
 import type { KinshipGraph } from "./resolve.js";
 import type { KinshipGender } from "./terms.js";
 
-type GraphPerson = { id: string; gender: KinshipGender; birthDate: string | null };
+type GraphPerson = { id: string; gender: KinshipGender; birthDate: PartialDate | null };
 type GraphEdge = {
   type: "PARENT_CHILD" | "SPOUSE";
   fromPersonId: string;
@@ -48,9 +49,8 @@ export function buildKinshipGraph(
       const birthA = byId.get(a)?.birthDate;
       const birthB = byId.get(b)?.birthDate;
       if (birthA && birthB) {
-        const timeA = new Date(birthA).getTime();
-        const timeB = new Date(birthB).getTime();
-        if (timeA !== timeB) return timeA < timeB;
+        if (isCertainlyBefore(birthA, birthB)) return true;
+        if (isCertainlyBefore(birthB, birthA)) return false;
       }
       const parentsB = parents.get(b) ?? [];
       for (const parentA of parents.get(a) ?? []) {

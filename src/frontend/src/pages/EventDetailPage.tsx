@@ -44,6 +44,7 @@ import {
   uploadEventFile,
 } from "../features/events/api";
 import { categoryIcon, eventCategories } from "../features/events/constants";
+import { Avatar } from "../components/ui/Avatar";
 import { Select } from "../components/ui/Select";
 import { getTreeMembers } from "../features/sharing/api";
 import { getTreePersons } from "../features/family-tree/api";
@@ -396,6 +397,8 @@ export function EventDetailPage() {
           inviteEmail: account?.email ?? null,
           avatarUrl: person.avatarUrl ?? account?.avatarUrl ?? null,
           fullName: person.fullName,
+          gender: person.gender,
+          isDeceased: person.isDeceased,
         };
       })
       .filter(
@@ -543,7 +546,7 @@ export function EventDetailPage() {
             { label: "Dòng thời gian", to: `/trees/${treeId}/timeline` },
             { label: isCreating ? "Thêm sự kiện" : detail?.title ?? "Sự kiện" },
           ]}
-          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
           {canManage && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
@@ -1094,17 +1097,13 @@ export function EventDetailPage() {
                               }}
                               label={
                                 <span className="flex min-w-0 items-center gap-2">
-                                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold text-ink-soft">
-                                    {person.avatarUrl ? (
-                                      <img
-                                        src={person.avatarUrl}
-                                        alt=""
-                                        className="size-full object-cover"
-                                      />
-                                    ) : (
-                                      person.name.slice(0, 1).toUpperCase()
-                                    )}
-                                  </span>
+                                  <Avatar
+                                    name={person.fullName}
+                                    src={person.avatarUrl}
+                                    gender={person.gender}
+                                    deceased={person.isDeceased}
+                                    size="md"
+                                  />
                                   <span className="flex min-w-0 flex-col">
                                     <strong className="truncate">{person.name}</strong>
                                     <span className="truncate text-sm text-ink-subtle">
@@ -1143,17 +1142,7 @@ export function EventDetailPage() {
                           key={member.userId}
                           className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
                         >
-                          <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold text-ink-soft">
-                            {member.avatarUrl ? (
-                              <img
-                                src={member.avatarUrl}
-                                alt=""
-                                className="size-full object-cover"
-                              />
-                            ) : (
-                              member.name.slice(0, 1).toUpperCase()
-                            )}
-                          </span>
+                          <Avatar name={member.name} src={member.avatarUrl} size="md" />
                           <span className="flex min-w-0 flex-1 flex-col">
                             <strong className="truncate text-sm">{member.name}</strong>
                             <span className="truncate text-xs text-ink-subtle">
@@ -1203,19 +1192,7 @@ export function EventDetailPage() {
                         key={guest.id}
                         className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
                       >
-                        <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold">
-                          {guest.avatarUrl ? (
-                            <img
-                              src={guest.avatarUrl}
-                              alt=""
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            (guest.name ?? guest.email)
-                              .slice(0, 1)
-                              .toUpperCase()
-                          )}
-                        </span>
+                        <Avatar name={guest.name ?? guest.email} src={guest.avatarUrl} size="md" />
                         <div className="min-w-0 flex-1">
                           <strong className="block truncate text-sm">
                             {guest.name ?? guest.email}

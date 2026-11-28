@@ -27,6 +27,9 @@ import {
   resourceTypeFromUrl,
 } from "../../common/cloudinary.js";
 import { destroyStoredFiles } from "../archive/assets.service.js";
+import { deathDateSolar, fullDateValue } from "@family-tree/shared-types/person";
+import { redactPerson } from "../access/person-privacy.js";
+import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 import type {
   AddEventMediaDto,
   CreateEventDto,
@@ -148,11 +151,18 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         select: {
           id: true,
           fullName: true,
-          birthDate: true,
+          birthYear: true,
+          birthMonth: true,
+          birthDay: true,
           birthPlace: true,
-          deathDate: true,
+          deathCalendar: true,
+          deathYear: true,
+          deathMonth: true,
+          deathDay: true,
+          deathLeap: true,
           deathPlace: true,
           avatarUrl: true,
+          privateFields: true,
         },
       }),
     ]);
@@ -169,8 +179,13 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       eventId: event.id,
       personId: null,
     }));
-    for (const person of people) {
-      if (person.birthDate)
+    // Dòng thời gian xếp theo ngày nên chỉ có ngày sinh, ngày mất đầy đủ, và không có ngày Riêng tư.
+    for (const raw of people) {
+      const person = redactPerson(raw, false);
+      const birthDate = fullDateValue(birthDateOf(person));
+      // Ngày mất âm lịch đủ ngày được đổi sang dương lịch.
+      const deathDate = fullDateValue(deathDateSolar(deathDateOf(person)));
+      if (birthDate)
         entries.push({
           id: `birth-${person.id}`,
           kind: "BIRTH",
@@ -179,12 +194,12 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           description: null,
           location: person.birthPlace,
           imageUrl: person.avatarUrl,
-          startAt: person.birthDate.toISOString(),
+          startAt: birthDate.toISOString(),
           endAt: null,
           eventId: null,
           personId: person.id,
         });
-      if (person.deathDate)
+      if (deathDate)
         entries.push({
           id: `death-${person.id}`,
           kind: "DEATH",
@@ -193,7 +208,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           description: null,
           location: person.deathPlace,
           imageUrl: person.avatarUrl,
-          startAt: person.deathDate.toISOString(),
+          startAt: deathDate.toISOString(),
           endAt: null,
           eventId: null,
           personId: person.id,

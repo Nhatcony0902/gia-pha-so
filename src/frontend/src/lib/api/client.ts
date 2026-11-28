@@ -1,4 +1,8 @@
-import type { ApiErrorResponse, AuthResponse } from "@family-tree/shared-types";
+import type {
+  ApiErrorResponse,
+  AuthResponse,
+  RuleViolationView,
+} from "@family-tree/shared-types";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
 let accessToken: string | null = null;
@@ -10,6 +14,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** Vi phạm quy tắc gia phả (mã RULE_VIOLATION hoặc RULE_WARNINGS). */
+    public readonly violations: RuleViolationView[] = [],
   ) {
     super(message);
   }
@@ -31,6 +37,7 @@ async function parse<T>(response: Response): Promise<T> {
       response.status,
       error?.code ?? `HTTP_${response.status}`,
       error?.message ?? "Không thể kết nối máy chủ",
+      error?.violations ?? [],
     );
   }
   return body as T;
@@ -105,6 +112,7 @@ export async function errorFromResponse(response: Response) {
     response.status,
     body?.error?.code ?? `HTTP_${response.status}`,
     body?.error?.message ?? "Không thể kết nối máy chủ",
+    body?.error?.violations ?? [],
   );
 }
 

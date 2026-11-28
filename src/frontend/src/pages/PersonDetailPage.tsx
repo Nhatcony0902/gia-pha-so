@@ -1,26 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   FamilyTreeGraph,
-  HideablePersonField,
+  MarriageStatus,
+  PersonPrivacyField,
   PersonCreateInput,
   PersonCreateRelation,
 } from "@family-tree/shared-types";
+import { nextBirthOrder, nextMarriageOrder } from "@family-tree/shared-types/person";
 import {
   ArrowLeft,
   Baby,
-  Camera,
   ChevronRight,
   Edit3,
+  GitFork,
   Heart,
+  Images,
   Link2,
+  Network,
   Save,
   Search,
   Trash2,
+  TriangleAlert,
   Upload,
-  UserPlus,
+  Users,
   UsersRound,
   X,
 } from "lucide-react";
+import { CardHeader, cardHeadingClass } from "../features/overview/CardHeader";
+import { Avatar } from "../components/ui/Avatar";
 import { Select } from "../components/ui/Select";
 import { PersonPicker } from "../components/ui/PersonPicker";
 import { useEffect, useRef, useState } from "react";
@@ -44,6 +51,10 @@ import {
 import { capitalize } from "@family-tree/shared-types/kinship";
 import { KinshipBadge, PersonSidebar } from "../features/family-tree/PersonSidebar";
 import { useDeletion } from "../features/family-tree/useDeletion";
+import {
+  marriageStatusOptions,
+  OrderInput,
+} from "../features/family-tree/ManagementDialogs";
 import { permissionSets } from "../features/family-tree/permissions";
 import {
   relativeRoleLabel,
@@ -54,11 +65,21 @@ import { personLabel } from "../lib/person-label";
 import {
   emptyProfileForm as emptyForm,
   ProfileSections,
-  toggleHiddenField,
+  togglePrivateField,
   toProfileForm as toForm,
   toProfilePayload as toPayload,
+  type ProfileFormState,
 } from "../features/person-profile/ProfileForm";
+import {
+  ProfileHeaderCard,
+  profileColumnsClass,
+} from "../features/person-profile/ProfileHeaderCard";
 import { uploadAssetFile } from "../features/archive/api";
+import {
+  RuleWarningsDeclined,
+  ruleErrorText,
+  withRuleWarnings,
+} from "../features/rules/rule-warnings";
 import {
   DEFAULT_ARCHIVE_LIMITS,
   ProfileAssets,
@@ -73,6 +94,40 @@ import {
 } from "../lib/ui-classes";
 
 type RelationKind = "CHILD" | "SPOUSE" | "PARENT";
+
+/** Quan hệ gắn kèm khi tạo người mới. Số thứ tự để dạng chuỗi như người dùng gõ. */
+type RelationValue = {
+  kind: RelationKind;
+  anchorPersonId: string;
+  otherParentId: string;
+  birthOrder: string;
+  marriageStatus: MarriageStatus;
+  marriageOrder: string;
+};
+
+const orderNumber = (value: string) => (value.trim() ? Number(value) : null);
+
+/** Số gợi ý: con thứ mấy trong cặp cha mẹ đã chọn, hoặc lần kết hôn tiếp theo của người thân. */
+function suggestedRelationOrder(graph: FamilyTreeGraph, value: RelationValue) {
+  if (!value.anchorPersonId) return null;
+  if (value.kind === "CHILD")
+    return nextBirthOrder(
+      graph.edges,
+      [value.anchorPersonId, value.otherParentId].filter(Boolean),
+    );
+  if (value.kind === "SPOUSE") return nextMarriageOrder(graph.edges, value.anchorPersonId);
+  return null;
+}
+
+const withSuggestedOrders = (graph: FamilyTreeGraph, value: RelationValue): RelationValue => {
+  const suggestion = suggestedRelationOrder(graph, value);
+  const text = suggestion === null ? "" : String(suggestion);
+  return {
+    ...value,
+    birthOrder: value.kind === "CHILD" ? text : "",
+    marriageOrder: value.kind === "SPOUSE" ? text : "",
+  };
+};
 
 export function PersonDetailPage() {
   const { treeId = "", personId = "" } = useParams();
@@ -116,24 +171,32 @@ export function PersonDetailPage() {
     enabled: Boolean(candidateSidebar),
   });
   const [editing, setEditing] = useState(isCreating);
-  const [relation, setRelation] = useState<{
-    kind: RelationKind;
-    anchorPersonId: string;
-    otherParentId: string;
-  }>(() => {
+  const [relation, setRelation] = useState<RelationValue>(() => {
     const kind = pageSearchParams.get("relation");
     return {
       kind: kind === "SPOUSE" || kind === "PARENT" ? kind : "CHILD",
       anchorPersonId: pageSearchParams.get("anchor") ?? "",
       otherParentId: "",
+      birthOrder: "",
+      marriageStatus: "MARRIED",
+      marriageOrder: "",
     };
   });
+  // Mở trang với người thân có sẵn (từ nút "Thêm con/vợ chồng"): điền số thứ tự gợi ý khi cây tải xong.
+  useEffect(() => {
+    if (!creationTree.data || !relation.anchorPersonId) return;
+    setRelation((current) =>
+      current.birthOrder || current.marriageOrder
+        ? current
+        : withSuggestedOrders(creationTree.data!, current),
+    );
+    // Chỉ chạy khi cây vừa tải xong.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creationTree.data]);
   const deletion = useDeletion(treeId, () =>
     navigate(`/trees/${treeId}/members`),
   );
-  const [form, setForm] = useState<Record<string, unknown>>(() =>
-    isCreating ? { ...emptyForm } : {},
-  );
+  const [form, setForm] = useState<ProfileFormState>(emptyForm);
   const [uploading, setUploading] = useState(false);
   const [pendingAvatar, setPendingAvatar] = useState<{
     file: File;
@@ -156,9 +219,8 @@ export function PersonDetailPage() {
     mutationFn: async () => {
       const payload = toPayload(form);
       if (isCreating) {
-        const fullName = String(payload.fullName ?? "").trim();
-        if (!fullName)
-          throw new Error("Họ và tên thành viên không được để trống");
+        const fullName = payload.fullName!;
+        const gender = payload.gender!;
         const createRelation: PersonCreateRelation | null =
           relation.anchorPersonId
             ? {
@@ -168,17 +230,29 @@ export function PersonDetailPage() {
                   relation.kind === "CHILD"
                     ? relation.otherParentId || null
                     : null,
+                ...(relation.kind === "CHILD"
+                  ? { birthOrder: orderNumber(relation.birthOrder) }
+                  : relation.kind === "SPOUSE"
+                    ? {
+                        marriageStatus: relation.marriageStatus,
+                        marriageOrder: orderNumber(relation.marriageOrder),
+                      }
+                    : {}),
               }
             : null;
         if (!createRelation && !creationPermissions?.isOwner)
           throw new Error("Hãy chọn người thân để gắn thành viên mới vào cây");
-        return createPerson(treeId, {
+        return withRuleWarnings(notice.confirm, (acceptWarnings) => createPerson(treeId, {
           ...payload,
+          acceptWarnings,
           fullName,
+          gender,
           relation: createRelation,
-        } satisfies PersonCreateInput);
+        } satisfies PersonCreateInput));
       }
-      return updatePerson(treeId, personId, payload);
+      return withRuleWarnings(notice.confirm, (acceptWarnings) =>
+        updatePerson(treeId, personId, { ...payload, acceptWarnings }),
+      );
     },
     onSuccess: async (person) => {
       setEditing(false);
@@ -256,11 +330,10 @@ export function PersonDetailPage() {
         "success",
       );
     },
-    onError: (error) =>
-      notice.alert(
-        "Không thể lưu",
-        error instanceof Error ? error.message : "Dữ liệu chưa hợp lệ",
-      ),
+    onError: (error) => {
+      if (error instanceof RuleWarningsDeclined) return;
+      notice.alert("Không thể lưu", ruleErrorText(error));
+    },
   });
   const linkExistingPerson = useMutation({
     mutationFn: async () => {
@@ -317,18 +390,8 @@ export function PersonDetailPage() {
       ),
   });
   const creationPermissions = creationTree.data?.permissions;
-  const treeVisibility =
-    creationTree.data?.tree.visibility ??
-    query.data?.visibleTrees.find((tree) => tree.id === treeId)?.visibility;
-  /** Ẩn/hiện một trường. Hiện trường nhạy cảm thì cảnh báo trước. */
-  const toggleHidden = (key: HideablePersonField) =>
-    toggleHiddenField(
-      key,
-      form,
-      setForm,
-      notice.confirm,
-      treeVisibility === "PUBLIC",
-    );
+  /** Đổi Công khai/Riêng tư của một trường. */
+  const togglePrivacy = (key: PersonPrivacyField) => togglePrivateField(key, setForm);
   /** Ảnh đại diện: tải lên rồi chờ bấm Lưu. Ảnh, tài liệu khác thêm ở mục tư liệu của hồ sơ. */
   const upload = async (file: File) => {
     setUploading(true);
@@ -394,7 +457,7 @@ export function PersonDetailPage() {
               { label: "Thành viên", to: `/trees/${treeId}/members` },
               { label: "Thêm thành viên" },
             ]}
-            headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+            headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
           />
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <Link
@@ -557,17 +620,13 @@ export function PersonDetailPage() {
                                   }}
                                   disabled={linkExistingPerson.isPending}
                                 >
-                                  {candidate.avatarUrl ? (
-                                    <img
-                                      src={candidate.avatarUrl}
-                                      alt=""
-                                      className="size-12 shrink-0 rounded-full object-cover"
-                                    />
-                                  ) : (
-                                    <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#dbe6e0] font-bold text-ink-soft">
-                                      {candidate.fullName[0]}
-                                    </span>
-                                  )}
+                                  <Avatar
+                                    name={candidate.fullName}
+                                    src={candidate.avatarUrl}
+                                    gender={candidate.gender}
+                                    deceased={candidate.isDeceased}
+                                    size="lg"
+                                  />
                                   <span className="min-w-0 flex-1">
                                     <strong className="block truncate text-sm text-ink">
                                       {candidate.fullName}
@@ -612,62 +671,32 @@ export function PersonDetailPage() {
               )}
             </div>
           ) : (
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
-              <aside className="grid gap-5">
-                <section
-                  className={`${surfaceCardClass} flex flex-col items-center gap-4 p-6 text-center`}
-                >
-                  <div className="relative grid size-35 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-display text-4xl font-bold text-ink-soft">
-                    {pendingAvatar ? (
-                      <img
-                        src={pendingAvatar.previewUrl}
-                        alt="Ảnh đại diện xem trước"
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      (String(form.fullName ?? "").trim()[0] ?? "?")
-                    )}
-                    <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-2 text-white">
-                      <Camera size={17} />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (!file) return;
-                          if (pendingAvatar) {
-                            URL.revokeObjectURL(pendingAvatar.previewUrl);
-                            pendingImageUrls.current =
-                              pendingImageUrls.current.filter(
-                                (url) => url !== pendingAvatar.previewUrl,
-                              );
-                          }
-                          const previewUrl = URL.createObjectURL(file);
-                          pendingImageUrls.current.push(previewUrl);
-                          setPendingAvatar({ file, previewUrl });
-                          event.target.value = "";
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <div>
-                    <p className="m-0 text-xs font-bold tracking-widest text-accent-deep">
-                      HỒ SƠ THÀNH VIÊN MỚI
-                    </p>
-                    <h1 className="mt-1 mb-1 font-display text-2xl">
-                      {String(form.fullName ?? "").trim() || "Chưa nhập họ tên"}
-                    </h1>
-                  </div>
-                </section>
-                <section className={`${surfaceCardClass} p-5`}>
-                  <div className="mb-2">
-                    <h2 className="m-0 font-display text-xl">Gia phả</h2>
-                  </div>
-                  <article className="py-3">
+            <div className="grid gap-5">
+              <div className={profileColumnsClass}>
+                <aside className="grid content-start gap-5">
+                  <ProfileHeaderCard
+                    name={String(form.fullName ?? "").trim() || "Chưa nhập họ tên"}
+                    avatarUrl={pendingAvatar?.previewUrl ?? null}
+                    gender={form.gender || undefined}
+                    deceased={form.isDeceased}
+                    subtitle="Hồ sơ thành viên mới"
+                    onPickAvatar={(file) => {
+                      if (pendingAvatar) {
+                        URL.revokeObjectURL(pendingAvatar.previewUrl);
+                        pendingImageUrls.current = pendingImageUrls.current.filter(
+                          (url) => url !== pendingAvatar.previewUrl,
+                        );
+                      }
+                      const previewUrl = URL.createObjectURL(file);
+                      pendingImageUrls.current.push(previewUrl);
+                      setPendingAvatar({ file, previewUrl });
+                    }}
+                  />
+                  <section className={`${surfaceCardClass} p-5`}>
+                    <CardHeader Icon={Network} title="Gia phả" className="mb-2" />
                     <Link
                       to={`/trees/${treeId}/tree`}
-                      className="flex items-center justify-between gap-3 text-ink-soft no-underline transition-colors hover:text-accent-deep"
+                      className="flex items-center justify-between gap-3 py-1 text-ink-soft no-underline transition-colors hover:text-accent-deep"
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-sm leading-5 font-semibold">
@@ -682,105 +711,108 @@ export function PersonDetailPage() {
                             : "Thành viên sẽ được thêm vào gia phả này"}
                         </span>
                       </span>
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-4 shrink-0"
-                      />
+                      <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
                     </Link>
-                  </article>
-                </section>
-                <section className={`${surfaceCardClass} p-5`}>
-                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="m-0 font-display text-xl">Thư viện ảnh</h2>
-                      <p className="m-0 text-xs text-ink-subtle">
-                        Tải lên sau khi lưu, mặc định ẩn. Thêm tài liệu, liên kết
-                        trong trang hồ sơ sau khi tạo.
+                  </section>
+                  <ProfileSections
+                    form={form}
+                    setForm={setForm}
+                    editing
+                    privateFields={form.privateFields}
+                    onTogglePrivacy={(key) => void togglePrivacy(key)}
+                    confirm={notice.confirm}
+                    only={["contact"]}
+                    narrow
+                  />
+                </aside>
+                <div className="flex flex-col gap-5">
+                  {creationTree.data && (
+                    <RelationPicker
+                      graph={creationTree.data}
+                      value={relation}
+                      onChange={setRelation}
+                    />
+                  )}
+                  <ProfileSections
+                    form={form}
+                    setForm={setForm}
+                    editing
+                    privateFields={form.privateFields}
+                    onTogglePrivacy={(key) => void togglePrivacy(key)}
+                    confirm={notice.confirm}
+                    only={["basic", "death", "story"]}
+                    stretch
+                  />
+                </div>
+              </div>
+              <section className={`${surfaceCardClass} p-5`}>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Images size={20} className="shrink-0 text-accent-deep" />
+                    <div className="min-w-0">
+                      <h2 className={cardHeadingClass}>Ảnh và tài liệu</h2>
+                      <p className="m-0 mt-0.5 text-xs text-ink-subtle">
+                        Ảnh chọn ở đây được tải lên khi tạo thành viên, mặc định Riêng tư. Tài
+                        liệu, liên kết thêm trong trang hồ sơ sau khi tạo.
                       </p>
                     </div>
-                    <label
-                      className={`${compactPrimaryButtonClass} cursor-pointer`}
-                    >
-                      <Upload size={16} /> Thêm ảnh
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={(event) => {
-                          const selectedImages = Array.from(
-                            event.target.files ?? [],
-                          ).map((file) => {
-                            const previewUrl = URL.createObjectURL(file);
-                            pendingImageUrls.current.push(previewUrl);
-                            return { file, previewUrl };
-                          });
-                          setPendingImages((current) => [
-                            ...current,
-                            ...selectedImages,
-                          ]);
-                          event.target.value = "";
-                        }}
-                      />
-                    </label>
                   </div>
-                  {pendingImages.length ? (
-                    <div className="grid grid-cols-3 gap-3">
-                      {pendingImages.map((image, index) => (
-                        <figure
-                          key={`${image.file.name}-${image.file.lastModified}-${index}`}
-                          className="group relative m-0 aspect-square overflow-hidden rounded-xl bg-[#e7ede9]"
+                  <label className={`${compactPrimaryButtonClass} cursor-pointer`}>
+                    <Upload size={16} /> Thêm ảnh
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(event) => {
+                        const selectedImages = Array.from(event.target.files ?? []).map((file) => {
+                          const previewUrl = URL.createObjectURL(file);
+                          pendingImageUrls.current.push(previewUrl);
+                          return { file, previewUrl };
+                        });
+                        setPendingImages((current) => [...current, ...selectedImages]);
+                        event.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+                {pendingImages.length ? (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
+                    {pendingImages.map((image, index) => (
+                      <figure
+                        key={`${image.file.name}-${image.file.lastModified}-${index}`}
+                        className="group relative m-0 aspect-square overflow-hidden rounded-lg bg-[#e7ede9]"
+                      >
+                        <img
+                          src={image.previewUrl}
+                          alt={image.file.name}
+                          className="size-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Bỏ ảnh ${image.file.name}`}
+                          onClick={() => {
+                            URL.revokeObjectURL(image.previewUrl);
+                            pendingImageUrls.current = pendingImageUrls.current.filter(
+                              (url) => url !== image.previewUrl,
+                            );
+                            setPendingImages((current) =>
+                              current.filter((_, itemIndex) => itemIndex !== index),
+                            );
+                          }}
+                          className="absolute top-1.5 right-1.5 grid size-7 cursor-pointer place-items-center rounded-full border-0 bg-black/65 text-white opacity-0 transition-opacity group-hover:opacity-100"
                         >
-                          <img
-                            src={image.previewUrl}
-                            alt={image.file.name}
-                            className="size-full object-cover"
-                          />
-                          <button
-                            type="button"
-                            aria-label={`Bỏ ảnh ${image.file.name}`}
-                            onClick={() => {
-                              URL.revokeObjectURL(image.previewUrl);
-                              pendingImageUrls.current =
-                                pendingImageUrls.current.filter(
-                                  (url) => url !== image.previewUrl,
-                                );
-                              setPendingImages((current) =>
-                                current.filter(
-                                  (_, itemIndex) => itemIndex !== index,
-                                ),
-                              );
-                            }}
-                            className="absolute top-2 right-2 grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-black/65 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </figure>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-ink-subtle">
-                      Chưa có ảnh được chọn.
-                    </p>
-                  )}
-                </section>
-              </aside>
-              <div className="grid gap-5">
-                {creationTree.data && (
-                  <RelationPicker
-                    graph={creationTree.data}
-                    value={relation}
-                    onChange={setRelation}
-                  />
+                          <Trash2 size={14} />
+                        </button>
+                      </figure>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 py-6 text-center text-sm text-ink-subtle">
+                    Chưa có ảnh được chọn.
+                  </p>
                 )}
-                <ProfileSections
-                  form={form}
-                  setForm={setForm}
-                  editing
-                  hiddenFields={form.hiddenFields as HideablePersonField[]}
-                  onToggleHidden={(key) => void toggleHidden(key)}
-                />
-              </div>
+              </section>
             </div>
           )}
         </div>
@@ -801,8 +833,20 @@ export function PersonDetailPage() {
   const person = query.data;
   const currentTree = person.visibleTrees.find((tree) => tree.id === treeId);
   const canEdit = person.canEditProfile;
-  const hasActions =
-    canEdit || person.canDelete || person.canAddRelatives;
+  const hasActions = canEdit || person.canDelete;
+  const relatives = [...(currentTree?.relatives ?? [])].sort((left, right) => {
+    const order = { PARENT: 0, SPOUSE: 1, CHILD: 2 };
+    return order[left.role] - order[right.role];
+  });
+  const sectionProps = {
+    form,
+    setForm,
+    editing,
+    privateFields: canEdit && person.privateFields ? form.privateFields : null,
+    onTogglePrivacy: (key: PersonPrivacyField) => void togglePrivacy(key),
+    confirm: notice.confirm,
+    lockedEmail: person.mappedToMe,
+  };
   return (
     <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
@@ -815,26 +859,10 @@ export function PersonDetailPage() {
             { label: "Thành viên", to: `/trees/${treeId}/members` },
             { label: person.fullName },
           ]}
-          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
           {hasActions && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              {!editing && person.canAddRelatives && (
-                <>
-                  <Link
-                    to={`/trees/${treeId}/persons/new?mode=new&relation=CHILD&anchor=${person.id}`}
-                    className={compactSecondaryButtonClass}
-                  >
-                    <UserPlus size={16} /> Thêm con
-                  </Link>
-                  <Link
-                    to={`/trees/${treeId}/persons/new?mode=new&relation=SPOUSE&anchor=${person.id}`}
-                    className={compactSecondaryButtonClass}
-                  >
-                    <UserPlus size={16} /> Thêm {terms.spouseWord}
-                  </Link>
-                </>
-              )}
               {!canEdit ? null : editing ? (
                 <>
                   <button
@@ -888,16 +916,16 @@ export function PersonDetailPage() {
         </PageBreadcrumbBar>
         <PageHeading title="Hồ sơ thành viên" className="mb-5" />
         {person.isMapped && !person.mappedToMe && (
-          <p className="mt-0 mb-5 rounded-xl border border-border-default bg-[#f3f6f4] p-3 text-sm">
-            Hồ sơ này đã liên kết với một tài khoản. Chỉ chính người đó sửa được
-            thông tin và chọn trường nào hiển thị.
+          <p className="mt-0 mb-5 flex items-center gap-2 rounded-xl border border-[#e7c98f] bg-[#fff8e9] px-3 py-2.5 text-sm text-[#7a571e]">
+            <TriangleAlert size={16} className="shrink-0 text-[#c28b32]" />
+            Bạn không có quyền sửa hồ sơ đã liên kết với tài khoản khác.
           </p>
         )}
         {person.mappedToMe && (
           <p className="mt-0 mb-5 rounded-xl border border-border-default bg-[#eef6f0] p-3 text-sm">
-            Đây là hồ sơ của bạn. Bấm nút Ẩn/Hiện cạnh từng trường khi chỉnh sửa
+            Đây là hồ sơ của bạn. Bấm nút Công khai/Riêng tư cạnh từng trường khi chỉnh sửa
             để chọn thông tin nào người khác thấy được. Trưởng họ cũng không
-            thấy các trường bạn ẩn.
+            thấy các trường Riêng tư của bạn.
           </p>
         )}
         {editing && person.otherTreeCount > 0 && (
@@ -907,47 +935,27 @@ export function PersonDetailPage() {
           </p>
         )}
         {deletion.dialog}
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
-          <aside className="grid gap-5">
-            <section
-              className={`${surfaceCardClass} flex flex-col items-center gap-4 p-6 text-center`}
-            >
-              <div className="relative grid size-35 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-display text-4xl font-bold text-ink-soft">
-                {form.avatarUrl ? (
-                  <img
-                    src={String(form.avatarUrl)}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  person.fullName[0]
-                )}
-                {canEdit && (
-                  <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-2 text-white">
-                    <Camera size={17} />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      disabled={uploading}
-                      onChange={(event) =>
-                        event.target.files?.[0] &&
-                        upload(event.target.files[0])
-                      }
-                    />
-                  </label>
-                )}
-              </div>
-              <div>
-                <h2 className="mt-1 mb-1 font-display text-2xl">
-                  {person.fullName}
-                </h2>
-                <p className="m-0 text-sm text-ink-subtle">
-                  Mã số trong gia phả: <strong>#{person.code}</strong>
-                </p>
+        <div className="grid gap-5">
+          <div className={profileColumnsClass}>
+            <aside className="grid content-start gap-5">
+              <ProfileHeaderCard
+                name={String(form.fullName || person.fullName)}
+                avatarUrl={form.avatarUrl ? String(form.avatarUrl) : null}
+                gender={form.gender || person.gender}
+                deceased={form.isDeceased}
+                subtitle={
+                  <>
+                    Mã số trong gia phả: <strong>#{person.code}</strong>
+                  </>
+                }
+                onPickAvatar={canEdit ? (file) => void upload(file) : undefined}
+                uploading={uploading}
+                email={String(form.email ?? "").trim() || null}
+                accountLinked={person.isMapped}
+              >
                 {creationTree.data && (
                   <KinshipBadge
-                    className="mt-3"
+                    className="mt-2"
                     kinship={{
                       linked: myKinship.linked,
                       isMe: person.id === myKinship.meId,
@@ -955,125 +963,70 @@ export function PersonDetailPage() {
                     }}
                   />
                 )}
-              </div>
-            </section>
-            <section className={`${surfaceCardClass} p-5`}>
-              <div className="mb-2">
-                <h2 className="m-0 font-display text-xl">Gia phả</h2>
-              </div>
-              {person.visibleTrees.length ? (
-                <div className="divide-y divide-[#e2e8e4]">
-                  {person.visibleTrees.map((tree) => {
-                    const relatives = [...tree.relatives].sort(
-                      (left, right) => {
-                        const order = { PARENT: 0, SPOUSE: 1, CHILD: 2 };
-                        return order[left.role] - order[right.role];
-                      },
-                    );
-                    return (
-                      <article key={tree.id} className="py-3">
-                        <Link
-                          to={`/trees/${tree.id}/tree?person=${person.id}`}
-                          className="flex items-center justify-between gap-3 text-ink-soft no-underline transition-colors hover:text-accent-deep"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm leading-5 font-semibold">
-                              {tree.name}
-                            </span>
-                            <span className="mt-0.5 block text-xs text-ink-subtle">
-                              {tree.personCount} thành viên · {relatives.length}{" "}
-                              người thân
-                            </span>
-                          </span>
-                          <ChevronRight
-                            aria-hidden="true"
-                            className="size-4 shrink-0"
-                          />
-                        </Link>
-                        {relatives.length ? (
-                          <div className="mt-3 grid gap-1.5">
-                            {relatives.map((relative) => (
-                              <Link
-                                key={`${relative.relationshipId}-${relative.role}`}
-                                to={`/trees/${tree.id}/persons/${relative.person.id}`}
-                                className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
-                              >
-                                {relative.person.avatarUrl ? (
-                                  <img
-                                    src={relative.person.avatarUrl}
-                                    alt=""
-                                    className="size-8 shrink-0 rounded-full object-cover"
-                                  />
-                                ) : (
-                                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#d8e5de] text-xs font-bold">
-                                    {relative.person.fullName[0]}
-                                  </span>
-                                )}
-                                <span className="min-w-0 flex-1">
-                                  <strong className="block truncate text-xs">
-                                    {relative.person.fullName}
-                                  </strong>
-                                  <small className="block truncate text-[0.68rem] text-ink-subtle">
-                                    {relativeRoleLabel(terms, relative)}
-                                  </small>
-                                </span>
-                                <ChevronRight
-                                  aria-hidden="true"
-                                  className="size-3.5 shrink-0 text-[#82938b]"
-                                />
-                              </Link>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="mt-2 mb-0 text-xs text-[#82938b]">
-                            Chưa có quan hệ người thân trong gia phả này.
-                          </p>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="m-0 py-3 text-sm text-ink-subtle">
-                  Chưa có gia phả nào được liên kết.
-                </p>
-              )}
-            </section>
-            <ProfileAssets
-              target={{ type: "person", treeId, personId }}
-              assets={person.assets}
-              canUpload={canEdit}
-              treeId={treeId}
-              archivePersonId={person.id}
-              onChanged={() =>
-                void Promise.all([
-                  client.invalidateQueries({ queryKey: ["person", treeId, personId] }),
-                  client.invalidateQueries({ queryKey: ["archive", treeId] }),
-                  client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
-                ])
-              }
-              hint={
-                canEdit
-                  ? person.mappedToMe
-                    ? "Ảnh, tài liệu ở đây lưu trên trang cá nhân của bạn. Mục mới mặc định ẩn; bật Hiện để mọi thành viên thấy trong kho lưu trữ."
-                    : "Mục mới mặc định ẩn, chỉ người sửa được hồ sơ thấy. Bật Hiện để mọi thành viên thấy trong kho lưu trữ."
-                  : undefined
-              }
-            />
-          </aside>
-          <div className="grid gap-5">
-            <ProfileSections
-              form={form}
-              setForm={setForm}
-              editing={editing}
-              hiddenFields={
-                canEdit && Array.isArray(form.hiddenFields)
-                  ? (form.hiddenFields as HideablePersonField[])
-                  : null
-              }
-              onToggleHidden={(key) => void toggleHidden(key)}
-            />
+              </ProfileHeaderCard>
+              <section className={`${surfaceCardClass} p-5`}>
+                <CardHeader
+                  Icon={Users}
+                  title="Người thân"
+                  to={`/trees/${treeId}/tree?person=${person.id}`}
+                  linkLabel="Xem trên cây"
+                />
+                {relatives.length ? (
+                  <div className="grid gap-1.5">
+                    {relatives.map((relative) => (
+                      <Link
+                        key={`${relative.relationshipId}-${relative.role}`}
+                        to={`/trees/${treeId}/persons/${relative.person.id}`}
+                        className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
+                      >
+                        <Avatar
+                          name={relative.person.fullName}
+                          src={relative.person.avatarUrl}
+                          gender={relative.person.gender}
+                          deceased={relative.person.isDeceased}
+                          size="sm"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <strong className="block truncate text-xs">
+                            {relative.person.fullName}
+                          </strong>
+                          <small className="block truncate text-[0.68rem] text-ink-subtle">
+                            {relativeRoleLabel(terms, relative)}
+                          </small>
+                        </span>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-[#82938b]"
+                        />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 text-sm text-ink-subtle">
+                    Chưa có người thân trong gia phả này.
+                  </p>
+                )}
+              </section>
+              <ProfileSections {...sectionProps} only={["contact"]} narrow />
+            </aside>
+            <div className="flex flex-col gap-5">
+              <ProfileSections {...sectionProps} only={["basic", "death", "story"]} stretch />
+            </div>
           </div>
+          <ProfileAssets
+            target={{ type: "person", treeId, personId }}
+            assets={person.assets}
+            canUpload={canEdit}
+            treeId={treeId}
+            archivePersonId={person.id}
+            onChanged={() =>
+              void Promise.all([
+                client.invalidateQueries({ queryKey: ["person", treeId, personId] }),
+                client.invalidateQueries({ queryKey: ["archive", treeId] }),
+                client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
+              ])
+            }
+          />
         </div>
       </div>
     </main>
@@ -1087,16 +1040,22 @@ export function PersonDetailPage() {
 function RelationPicker({
   graph,
   value,
-  onChange,
+  onChange: setValue,
 }: {
   graph: FamilyTreeGraph;
-  value: { kind: RelationKind; anchorPersonId: string; otherParentId: string };
-  onChange: (value: {
-    kind: RelationKind;
-    anchorPersonId: string;
-    otherParentId: string;
-  }) => void;
+  value: RelationValue;
+  onChange: (value: RelationValue) => void;
 }) {
+  // Đổi người thân thì điền lại số thứ tự gợi ý theo người thân mới.
+  const onChange = (next: RelationValue) =>
+    setValue(
+      next.kind !== value.kind ||
+        next.anchorPersonId !== value.anchorPersonId ||
+        next.otherParentId !== value.otherParentId
+        ? withSuggestedOrders(graph, next)
+        : next,
+    );
+  const suggestion = suggestedRelationOrder(graph, value);
   const terms = useKinshipTerms();
   const sets = permissionSets(graph.permissions);
   const isOwner = graph.permissions.isOwner;
@@ -1119,7 +1078,7 @@ function RelationPicker({
     : [];
   return (
     <section className={`${surfaceCardClass} p-5`}>
-      <h2 className="mt-0 mb-1 font-display text-xl">Vị trí trong cây</h2>
+      <CardHeader Icon={GitFork} title="Vị trí trong cây" className="mb-2" />
       <p className="mt-0 mb-4 text-sm text-ink-subtle">
         {isOwner
           ? "Gắn người mới với một người đã có. Để trống thì người mới là một nhánh riêng, chưa nối vào cây."
@@ -1132,7 +1091,7 @@ function RelationPicker({
             label="Quan hệ với người thân"
             value={value.kind}
             onChange={(kind) =>
-              onChange({ kind, anchorPersonId: "", otherParentId: "" })
+              onChange({ ...value, kind, anchorPersonId: "", otherParentId: "" })
             }
             options={[
               {
@@ -1181,6 +1140,40 @@ function RelationPicker({
               placeholder="Không chọn"
             />
           </div>
+        )}
+        {value.anchorPersonId && value.kind === "CHILD" && (
+          <label className={formLabelClass}>
+            Con thứ mấy
+            <OrderInput
+              value={value.birthOrder}
+              suggestion={suggestion}
+              onChange={(birthOrder) => onChange({ ...value, birthOrder })}
+            />
+            <span className="text-xs font-normal text-ink-muted">
+              Con lớn nhất là 1, đánh số riêng trong từng cặp {terms.parentWord}.
+            </span>
+          </label>
+        )}
+        {value.anchorPersonId && value.kind === "SPOUSE" && (
+          <>
+            <div className={formLabelClass}>
+              Trạng thái
+              <Select<MarriageStatus>
+                label="Trạng thái"
+                value={value.marriageStatus}
+                onChange={(marriageStatus) => onChange({ ...value, marriageStatus })}
+                options={marriageStatusOptions}
+              />
+            </div>
+            <label className={formLabelClass}>
+              Lần kết hôn (cặp thứ mấy)
+              <OrderInput
+                value={value.marriageOrder}
+                suggestion={suggestion}
+                onChange={(marriageOrder) => onChange({ ...value, marriageOrder })}
+              />
+            </label>
+          </>
         )}
       </div>
       {!isOwner && !anchors.length && (

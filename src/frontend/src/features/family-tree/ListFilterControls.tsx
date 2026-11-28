@@ -95,7 +95,7 @@ export function ColumnFilterPopup({
       className="absolute top-[calc(100%-0.25rem)] left-3 z-30 mt-2 w-72 rounded-xl border border-border-control bg-white p-3 font-normal"
       onClick={(event) => event.stopPropagation()}
     >
-      <p className="mt-0 mb-2 text-xs font-bold tracking-wider text-ink-subtle uppercase">
+      <p className="mt-0 mb-2 text-xs font-bold text-ink-subtle">
         Sắp xếp
       </p>
       <div className="grid grid-cols-2 gap-2">
@@ -114,7 +114,7 @@ export function ColumnFilterPopup({
           <ArrowUpAZ size={15} /> Giảm dần
         </button>
       </div>
-      <p className="mt-4 mb-2 text-xs font-bold tracking-wider text-ink-subtle uppercase">
+      <p className="mt-4 mb-2 text-xs font-bold text-ink-subtle">
         Lọc
       </p>
       {column.enumValues ? (

@@ -12,6 +12,7 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { useNotifications } from "../../app/providers/NotificationProvider";
 import logo from "../../assets/images/logo.svg";
 import { NotificationBell } from "../NotificationBell";
+import { Avatar } from "../ui/Avatar";
 import { generalNavItems, treeNavItems, treeViewOf } from "./nav-items";
 import { TreeSelector } from "./TreeSelector";
 import { useActiveTree } from "./useActiveTree";
@@ -59,7 +60,7 @@ function GroupTitle({ children, collapsed }: { children: string; collapsed: bool
   return collapsed ? (
     <hr className="mx-2 my-2 border-0 border-t border-border-default" aria-hidden />
   ) : (
-    <p className="m-0 px-3 pt-4 pb-1.5 text-[0.68rem] font-bold tracking-[0.12em] text-ink-subtle uppercase">
+    <p className="m-0 px-3 pt-4 pb-1.5 text-xs font-bold text-ink-subtle">
       {children}
     </p>
   );
@@ -95,12 +96,6 @@ function SidebarContent({
     onNavigate?.();
     notifications.toast("Đã đăng xuất", "success");
   };
-  const initials = user?.name
-    .split(/\s+/)
-    .slice(-2)
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase();
   const toggleLabel =
     variant === "drawer" ? "Đóng menu" : collapsed ? "Mở rộng menu" : "Thu gọn menu";
   const ToggleIcon =
@@ -189,13 +184,7 @@ function SidebarContent({
               onClick={onNavigate}
               className={`flex min-w-0 items-center gap-2.5 rounded-lg text-ink no-underline transition-colors hover:bg-surface-hover ${collapsed ? "p-0.5" : "flex-1 p-1.5"}`}
             >
-              <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-xs font-bold text-ink [&_img]:size-full [&_img]:object-cover">
-                {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" />
-                ) : (
-                  initials
-                )}
-              </span>
+              <Avatar name={user.name} src={user.avatarUrl} size="sm" />
               {!collapsed && (
                 <span className="grid min-w-0">
                   <span className="truncate text-sm font-semibold">{user.name}</span>
@@ -253,7 +242,7 @@ export function MobileNavigation() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border-default bg-[rgba(255,255,255,0.96)] px-4 text-ink backdrop-blur-[14px] min-[901px]:hidden">
+      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border-default bg-white px-4 text-ink min-[901px]:hidden">
         <button
           type="button"
           className="grid size-10 cursor-pointer place-items-center rounded-lg border border-border-control bg-white text-ink-soft hover:bg-surface-hover"

@@ -4,6 +4,15 @@ import {
   type KinshipGraph,
   type KinshipResult,
 } from "@family-tree/shared-types/kinship";
+import {
+  deathDateSolar,
+  formatDeathDate,
+  formatPartialDate,
+  isCertainlyBefore,
+  parentSetKey,
+  todayPartialDate,
+  yearsBetween,
+} from "@family-tree/shared-types/person";
 import type {
   AskContext,
   SnapshotPerson,
@@ -35,33 +44,6 @@ type SpouseEdge = {
   status: SnapshotRelationship["marriageStatus"];
   order: number | null;
 };
-
-const formatDate = (
-  date: Date | null,
-  precision: SnapshotPerson["birthDatePrecision"],
-) => {
-  if (!date) return null;
-  const iso = date.toISOString();
-  if (precision === "YEAR") return iso.slice(0, 4);
-  if (precision === "MONTH") return iso.slice(0, 7);
-  return iso.slice(0, 10);
-};
-
-/** Tuổi tròn. Chỉ tính theo ngày khi cả hai mốc đủ ngày, còn lại lấy hiệu số năm. */
-export function yearsBetween(
-  start: Date,
-  startPrecision: SnapshotPerson["birthDatePrecision"],
-  end: Date,
-  endPrecision: SnapshotPerson["birthDatePrecision"],
-) {
-  const years = end.getUTCFullYear() - start.getUTCFullYear();
-  if (startPrecision !== "DAY" || endPrecision !== "DAY") return years;
-  const beforeBirthday =
-    end.getUTCMonth() < start.getUTCMonth() ||
-    (end.getUTCMonth() === start.getUTCMonth() &&
-      end.getUTCDate() < start.getUTCDate());
-  return beforeBirthday ? years - 1 : years;
-}
 
 /** Đồ thị một dòng họ, dựng từ snapshot. Mọi tool của chatbot đi qua lớp này. */
 export class FamilyGraph {
@@ -165,42 +147,39 @@ export class FamilyGraph {
     return value;
   }
 
+  /** Tuổi tròn (người đã mất: hưởng thọ). Thiếu tháng hoặc ngày thì tính theo năm. */
   age(person: SnapshotPerson) {
     if (!person.birthDate) return null;
-    if (person.isDeceased)
-      return person.deathDate
-        ? yearsBetween(
-            person.birthDate,
-            person.birthDatePrecision,
-            person.deathDate,
-            person.deathDatePrecision,
-          )
-        : null;
-    return yearsBetween(
-      person.birthDate,
-      person.birthDatePrecision,
-      this.now,
-      "DAY",
-    );
+    if (person.isDeceased) {
+      const died = deathDateSolar(person.deathDate);
+      return died ? yearsBetween(person.birthDate, died) : null;
+    }
+    return yearsBetween(person.birthDate, todayPartialDate(this.now));
   }
 
-  /** So ai lớn hơn: theo ngày sinh, thiếu thì theo thứ tự con trong nhà. Null nếu không biết. */
+  /**
+   * So ai lớn hơn: theo ngày sinh khi chắc chắn một người sinh trước (hai ngày không chồng nhau,
+   * ví dụ "2010" và "10/2010" thì chưa kết luận được), không thì theo thứ tự con trong nhà.
+   * Null nếu không biết.
+   */
   isOlder(a: string, b: string): boolean | null {
     const pa = this.byId.get(a)!;
     const pb = this.byId.get(b)!;
-    if (
-      pa.birthDate &&
-      pb.birthDate &&
-      pa.birthDate.getTime() !== pb.birthDate.getTime()
-    )
-      return pa.birthDate < pb.birthDate;
-    const sharedParent = this.parentsOf(a).find((p) =>
-      this.parentsOf(b).some((q) => q.personId === p.personId),
-    );
-    if (!sharedParent) return null;
-    const orderA = sharedParent.birthOrder;
-    const orderB = this.parentsOf(b).find(
-      (q) => q.personId === sharedParent.personId,
+    if (pa.birthDate && pb.birthDate) {
+      if (isCertainlyBefore(pa.birthDate, pb.birthDate)) return true;
+      if (isCertainlyBefore(pb.birthDate, pa.birthDate)) return false;
+    }
+    // Thứ tự con chỉ so được trong cùng một dãy (cùng tập cha mẹ): con với mỗi vợ/chồng đánh số từ 1.
+    const parentsA = this.parentsOf(a);
+    const parentsB = this.parentsOf(b);
+    const sameParents =
+      parentsA.length > 0 &&
+      parentSetKey(parentsA.map((p) => p.personId)) ===
+        parentSetKey(parentsB.map((p) => p.personId));
+    if (!sameParents) return null;
+    const orderA = parentsA[0]!.birthOrder;
+    const orderB = parentsB.find(
+      (q) => q.personId === parentsA[0]!.personId,
     )!.birthOrder;
     if (orderA === null || orderB === null || orderA === orderB) return null;
     return orderA < orderB;
@@ -251,10 +230,9 @@ export class FamilyGraph {
           : person.gender === "FEMALE"
             ? "nữ"
             : "không rõ",
-      born: formatDate(person.birthDate, person.birthDatePrecision),
+      born: formatPartialDate(person.birthDate),
       died: person.isDeceased
-        ? (formatDate(person.deathDate, person.deathDatePrecision) ??
-          "đã mất, không rõ năm")
+        ? (formatDeathDate(person.deathDate) ?? "đã mất, không rõ năm")
         : null,
       age: this.age(person),
       generation: this.generation(person.id),

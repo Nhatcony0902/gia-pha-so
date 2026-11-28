@@ -1,14 +1,34 @@
 import type {
-  DatePrecision,
   MarriageStatus,
   PersonNode,
   PersonSidebarDetail,
   RelatedPerson,
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
-import { capitalize } from "@family-tree/shared-types/kinship";
-import { Pencil, Trash2, X } from "lucide-react";
+import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
+import {
+  deathDateSolar,
+  formatDeathDate,
+  formatLunar,
+  formatPartialDate,
+  lunarAnniversaryOf,
+  todayPartialDate,
+  yearsBetween,
+} from "@family-tree/shared-types/person";
+import {
+  BookOpenText,
+  ChevronRight,
+  IdCard,
+  MousePointerClick,
+  Pencil,
+  Trash2,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { Avatar } from "../../components/ui/Avatar";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
@@ -16,76 +36,100 @@ import {
 } from "../../lib/ui-classes";
 import { useKinshipTerms } from "../kinship/useKinship";
 
+/** "12/2 âm lịch", tính từ ngày mất. Giỗ làm vào tháng thường kể cả khi mất vào tháng nhuận. */
+function deathAnniversaryText(person: PersonSidebarDetail) {
+  const lunar = lunarAnniversaryOf(person);
+  return lunar ? formatLunar(lunar.day, lunar.month, false) : null;
+}
+
+/**
+ * Khung bảng thông tin bên phải: trên màn hình rộng là cột cố định bên phải sơ đồ/danh sách;
+ * trên điện thoại là ngăn kéo từ dưới lên che một phần màn hình.
+ */
+const panelBaseClass =
+  "right-0 bottom-0 left-0 top-[38%] flex flex-col overflow-hidden rounded-t-2xl border-t border-border-default bg-surface shadow-[0_-12px_32px_rgba(24,51,46,0.12)] animate-[drawer-in_0.22s_ease-out] min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:shadow-none min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
+const sidebarClass = `absolute z-10 min-[801px]:top-0 ${panelBaseClass}`;
+const fixedSidebarClass = `fixed z-40 min-[801px]:top-[var(--app-header-h)] ${panelBaseClass}`;
+const footerClass = "grid shrink-0 gap-2 border-t border-border-default bg-surface-soft p-4";
+
+/**
+ * Nút đóng ở góc trên bên phải. Chỉ dùng khi không có nút ẩn/hiện bảng ở chỗ khác (danh sách
+ * thành viên, quan hệ, bảng xem hồ sơ khi thêm thành viên); trên sơ đồ thì không hiện.
+ */
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      className="absolute top-3 right-3 z-1 grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink"
+      type="button"
+      onClick={onClose}
+      aria-label="Đóng"
+      title="Đóng"
+    >
+      <X size={17} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** Tiêu đề một nhóm trong bảng: biểu tượng không nền, màu chữ, và tên nhóm. */
+function SectionTitle({ Icon, children }: { Icon: LucideIcon; children: ReactNode }) {
+  return (
+    <h3 className="m-0 mb-2.5 flex items-center gap-2 font-display text-sm font-semibold text-ink">
+      <Icon size={16} className="shrink-0 text-ink" aria-hidden="true" />
+      {children}
+    </h3>
+  );
+}
+
+const emptyText = (text: string) => <p className="m-0 text-sm text-ink-subtle">{text}</p>;
+
+/**
+ * Bảng thông tin đang mở nhưng chưa chọn ai. Chỉ hiện trên màn hình rộng: trên điện thoại bảng
+ * là ngăn kéo che sơ đồ, nên chỉ mở khi đã chọn một người.
+ */
+export function EmptySidebar() {
+  return (
+    <aside className={`${sidebarClass} max-[800px]:hidden`} aria-label="Thông tin thành viên">
+      <div className="grid flex-1 place-items-center px-6 text-center">
+        <div className="grid justify-items-center gap-2">
+          <MousePointerClick size={26} className="text-ink" aria-hidden="true" />
+          <p className="m-0 font-display text-base font-semibold text-ink">Chưa chọn ai</p>
+          <p className="m-0 text-sm leading-6 text-ink-subtle">
+            Bấm vào một người hoặc một đường quan hệ trên sơ đồ để xem thông tin.
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
 /** Xưng hô của người xem với người đang mở. linked = tài khoản đã gắn với một hồ sơ trong gia phả. */
 export type SidebarKinship = { linked: boolean; isMe: boolean; call: string | null };
 
-const sidebarClass =
-  "absolute right-0 bottom-0 left-0 top-[38%] z-10 flex flex-col overflow-hidden rounded-t-2xl border-t border-border-control bg-[#fbfcfb] p-[1.35rem] animate-[drawer-in_0.22s_ease-out] min-[801px]:top-0 min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
-const fixedSidebarClass =
-  "fixed right-0 bottom-0 left-0 top-[38%] z-40 flex flex-col overflow-hidden rounded-t-2xl border-t border-border-control bg-[#fbfcfb] p-[1.35rem] animate-[drawer-in_0.22s_ease-out] min-[801px]:top-[var(--app-header-h)] min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
-const closeButtonClass =
-  "absolute top-[0.8rem] right-[0.9rem] grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-[#e6ece8] text-[#314a42]";
-const profileClass =
-  "px-[1.8rem] pt-[0.8rem] pb-[1.25rem] text-center [&>p]:mt-[0.8rem] [&>p]:mb-[0.35rem] [&>p]:text-[0.67rem] [&>p]:font-bold [&>p]:tracking-[0.12em] [&>p]:text-accent-deep [&>h2]:m-0 [&>h2]:font-display [&>h2]:text-[1.55rem] [&>h2]:font-semibold [&>span]:text-sm [&>span]:text-[#65786e]";
-const sectionClass =
-  "mt-[1.3rem] [&>h3]:mt-0 [&>h3]:mb-[0.6rem] [&>h3]:font-display [&>h3]:font-semibold [&>p]:leading-[1.55] [&>p]:text-ink-muted";
-const treeListClass =
-  "grid gap-[0.45rem] [&>a]:rounded-[0.4rem] [&>a]:bg-surface-hover [&>a]:p-[0.65rem] [&>a]:text-[0.82rem] [&>a]:font-bold [&>a]:text-[#47665c] [&>a]:no-underline";
-const relationshipListClass =
-  "grid gap-0 overflow-hidden rounded-[0.45rem] border border-[#dce5e0] bg-[#f4f7f5]";
-const emptyClass = "my-[0.35rem] text-[0.82rem]! text-ink-subtle!";
-const genderBorderClass: Record<RelatedPerson["gender"], string> = {
-  MALE: "border-l-[#4f8aa5]",
-  FEMALE: "border-l-[#b86e8d]",
-  OTHER: "border-l-[#7b8e85]",
-  UNKNOWN: "border-l-[#7b8e85]",
-};
-
-function displayDate(value: string | null, precision: DatePrecision | null) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (precision === "YEAR") return String(date.getUTCFullYear());
-  if (precision === "MONTH")
-    return `${String(date.getUTCMonth() + 1).padStart(2, "0")}/${date.getUTCFullYear()}`;
-  return new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" }).format(date);
-}
-
+/** Tuổi (còn sống) hoặc hưởng thọ (đã mất). Thiếu tháng hoặc ngày thì tính theo năm. */
 function age(person: PersonSidebarDetail) {
   if (!person.birthDate) return null;
-  const start = new Date(person.birthDate);
-  const end = person.deathDate ? new Date(person.deathDate) : new Date();
-  let value = end.getUTCFullYear() - start.getUTCFullYear();
-  if (
-    end.getUTCMonth() < start.getUTCMonth() ||
-    (end.getUTCMonth() === start.getUTCMonth() &&
-      end.getUTCDate() < start.getUTCDate())
-  )
-    value--;
-  return Math.max(0, value);
+  if (person.isDeceased)
+    return person.deathDate
+      ? yearsBetween(person.birthDate, deathDateSolar(person.deathDate)!)
+      : null;
+  return yearsBetween(person.birthDate, todayPartialDate());
 }
 
 const statusLabel = (status: MarriageStatus | "CO_PARENT" | null) =>
-  status === "MARRIED"
-    ? "Kết hôn"
-    : status === "DIVORCED"
-      ? "Ly hôn"
-      : status === "SEPARATED"
-        ? "Ly thân"
-        : status === "WIDOWED"
-          ? "Góa"
-          : status === "CO_PARENT"
-            ? "Có con chung"
-            : "Không rõ";
+  status === "CO_PARENT"
+    ? "Có con chung"
+    : status
+      ? marriageStatusLabel[status]
+      : "Không rõ";
 
 const genderLabel = (gender: RelatedPerson["gender"]) =>
   gender === "MALE"
     ? "Nam"
     : gender === "FEMALE"
       ? "Nữ"
-      : gender === "OTHER"
-        ? "Khác"
-        : "Chưa rõ";
+      : "Khác";
 
+/** Một người thân: ảnh đại diện, tên, vai trò (cha, mẹ, vợ…) hoặc ghi chú, năm sinh. */
 function PersonButton({
   person,
   onSelect,
@@ -94,15 +138,15 @@ function PersonButton({
 }: {
   person: RelatedPerson | PersonNode;
   onSelect: (personId: string) => void;
-  context?: string;
-  role?: string;
+  context?: string | undefined;
+  role?: string | undefined;
 }) {
-  const year = person.birthDate
-    ? new Date(person.birthDate).getUTCFullYear()
-    : null;
+  const year = person.birthDate?.year ?? null;
+  const name = person.preferredName ?? person.fullName;
+  const detail = [role, context].filter(Boolean).join(" · ");
   const accessibleDetails = [
     role,
-    person.preferredName ?? person.fullName,
+    name,
     genderLabel(person.gender),
     year,
     person.isDeceased ? "Đã mất" : null,
@@ -113,37 +157,37 @@ function PersonButton({
   return (
     <button
       type="button"
-      className={`relative grid w-full min-w-0 cursor-pointer items-center gap-[0.45rem] rounded-none border-0 border-l-[3px] bg-transparent px-[0.7rem] py-[0.48rem] text-left text-ink-strong hover:bg-[#e5ede9] focus-visible:bg-[#e5ede9] focus-visible:outline-none ${genderBorderClass[person.gender]} ${role ? "grid-cols-[4.7rem_minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"} ${person.isDeceased ? "bg-[repeating-linear-gradient(-45deg,rgba(111,123,117,0.045),rgba(111,123,117,0.045)_5px,transparent_5px,transparent_10px)] text-[#66736d] saturate-[.62]" : ""}`}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-[#f0f5f2] p-2 text-left text-ink-strong transition-colors hover:bg-[#e3ece7] focus-visible:outline-2 focus-visible:outline-focus"
       onClick={() => onSelect(person.id)}
       aria-label={accessibleDetails}
     >
-      {role && (
-        <span className="text-[0.7rem] font-semibold text-ink-subtle">
-          {role}
-        </span>
+      <Avatar
+        name={person.fullName}
+        src={person.avatarUrl}
+        gender={person.gender}
+        deceased={person.isDeceased}
+        size="sm"
+      />
+      <span className="grid min-w-0 flex-1">
+        <strong className="truncate text-[0.8rem] font-bold">{name}</strong>
+        {(detail || person.isDeceased) && (
+          <small className="truncate text-[0.7rem] text-ink-subtle">
+            {detail}
+            {person.isDeceased ? `${detail ? " · " : ""}Đã mất` : ""}
+          </small>
+        )}
+      </span>
+      {year && (
+        <small className="shrink-0 text-[0.7rem] font-semibold text-ink-muted tabular-nums">
+          {year}
+        </small>
       )}
-      <span className="grid min-w-0 gap-[0.12rem]">
-        <strong className="truncate text-[0.76rem] font-bold text-ink-strong">
-          {person.preferredName ?? person.fullName}
-        </strong>
-        {context && (
-          <small className="truncate text-[0.63rem] font-medium text-[#788a81]">
-            {context}
-          </small>
-        )}
-      </span>
-      <span className="flex shrink-0 items-center justify-end gap-1">
-        {year && (
-          <small className="text-[0.61rem] font-semibold text-[#60746a] tabular-nums">
-            {year}
-          </small>
-        )}
-      </span>
+      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-[#82938b]" />
     </button>
   );
 }
 
-/** "Bạn gọi là: Chú". Chưa gắn hồ sơ thì giải thích vì sao không có. */
+/** "Bạn gọi là: Chú". Tài khoản chưa gắn hồ sơ trong gia phả thì không hiện gì. */
 export function KinshipBadge({
   kinship,
   className = "mt-2",
@@ -159,18 +203,34 @@ export function KinshipBadge({
         </span>
       </div>
     );
-  if (!kinship.linked)
-    return (
-      <div className={`${className} text-xs leading-5 text-ink-subtle`}>
-        Tài khoản của bạn chưa gắn với hồ sơ nào trong gia phả này nên chưa tính được cách xưng hô.
-      </div>
-    );
-  if (!kinship.call) return null;
+  if (!kinship.linked || !kinship.call) return null;
   return (
     <div className={className}>
       <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4e0] px-2.5 py-1 text-xs text-[#7a571e]">
         Bạn gọi là <strong className="font-bold">{capitalize(kinship.call)}</strong>
       </span>
+    </div>
+  );
+}
+
+/** Xưng hô của người xem với người đang mở, dạng chữ (không dùng nhãn). */
+function KinshipText({ kinship }: { kinship: SidebarKinship }) {
+  if (kinship.isMe)
+    return <p className="m-0 text-sm font-semibold text-accent-deep">Đây là bạn</p>;
+  if (!kinship.linked || !kinship.call) return null;
+  return (
+    <p className="m-0 text-sm text-ink-soft">
+      Bạn gọi là <strong className="font-bold text-accent-deep">{capitalize(kinship.call)}</strong>
+    </p>
+  );
+}
+
+/** Nhóm nhỏ trong danh sách người thân (Cha mẹ, Vợ chồng, Con cái). */
+function RelativeGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <h4 className="m-0 text-[0.7rem] font-bold tracking-wide text-ink-subtle uppercase">{title}</h4>
+      {children}
     </div>
   );
 }
@@ -184,7 +244,7 @@ function FamilyConnections({
 }) {
   const terms = useKinshipTerms();
   const parents = [...person.parents].sort((left, right) => {
-    const order = { MALE: 0, FEMALE: 1, OTHER: 2, UNKNOWN: 3 };
+    const order = { MALE: 0, FEMALE: 1, OTHER: 2 };
     return order[left.person.gender] - order[right.person.gender];
   });
   const partnerFamilies = person.partnerFamilies.filter(
@@ -199,27 +259,24 @@ function FamilyConnections({
   );
 
   return (
-    <section className={`${sectionClass} pt-[0.3rem]`}>
-      <h3>Người thân</h3>
+    <section>
+      <SectionTitle Icon={Users}>Người thân</SectionTitle>
       {parents.length || partnerFamilies.length || children.length ? (
-        <div className="overflow-hidden rounded-[0.55rem] border border-[#dce5e0] bg-[#f4f7f5]">
-          {parents.map(({ person: parent, parentKind }) => {
-            const role = terms.Role("PARENT", parent.gender);
-            return (
-              <PersonButton
-                key={parent.id}
-                person={parent}
-                onSelect={onSelectPerson}
-                role={`${role}${parentKind === "ADOPTIVE" ? " nuôi" : ""}`}
-              />
-            );
-          })}
-
+        <div className="grid gap-3">
+          {parents.length > 0 && (
+            <RelativeGroup title={capitalize(terms.parentWord)}>
+              {parents.map(({ person: parent, parentKind }) => (
+                <PersonButton
+                  key={parent.id}
+                  person={parent}
+                  onSelect={onSelectPerson}
+                  role={`${terms.Role("PARENT", parent.gender)}${parentKind === "ADOPTIVE" ? " nuôi" : ""}`}
+                />
+              ))}
+            </RelativeGroup>
+          )}
           {partnerFamilies.length > 0 && (
-            <div className="border-t border-[#d9e3dd] pt-[0.15rem]">
-              <h4 className="m-0 px-3 pt-[0.65rem] pb-1 text-[0.68rem] tracking-[0.07em] text-[#60746a] uppercase">
-                {terms.spouseWord}
-              </h4>
+            <RelativeGroup title={capitalize(terms.spouseWord)}>
               {partnerFamilies.map((family) => (
                 <PersonButton
                   key={family.partner!.id}
@@ -228,14 +285,10 @@ function FamilyConnections({
                   role={statusLabel(family.relationshipStatus)}
                 />
               ))}
-            </div>
+            </RelativeGroup>
           )}
-
           {children.length > 0 && (
-            <div className="border-t border-[#d9e3dd] pt-[0.15rem]">
-              <h4 className="m-0 px-3 pt-[0.65rem] pb-1 text-[0.68rem] tracking-[0.07em] text-[#60746a] uppercase">
-                Con cái
-              </h4>
+            <RelativeGroup title="Con cái">
               {children.map(({ child, partner, key }) => (
                 <PersonButton
                   key={key}
@@ -248,11 +301,11 @@ function FamilyConnections({
                   }
                 />
               ))}
-            </div>
+            </RelativeGroup>
           )}
         </div>
       ) : (
-        <p className={emptyClass}>Chưa có thông tin người thân.</p>
+        emptyText("Chưa có thông tin người thân.")
       )}
     </section>
   );
@@ -268,11 +321,14 @@ export function PersonSidebar({
   deleting,
   placement = "absolute",
   kinship,
+  closable = true,
 }: {
   treeId: string;
   person?: PersonSidebarDetail;
   loading: boolean;
   onClose: () => void;
+  /** Hiện nút đóng. Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên tắt. */
+  closable?: boolean;
   onSelectPerson: (personId: string) => void;
   /** Không truyền thì ẩn nút xóa (người xem không có quyền xóa người này). */
   onDelete?: () => void;
@@ -282,19 +338,16 @@ export function PersonSidebar({
 }) {
   const rows = person
     ? [
-        ["Tên khác", person.aliases.join(", ")],
         ["Giới tính", genderLabel(person.gender)],
         ["Trạng thái", person.isDeceased ? "Đã mất" : "Còn sống"],
-        ["Tuổi", age(person)?.toString()],
-        ["Ngày sinh", displayDate(person.birthDate, person.birthDatePrecision)],
+        [person.isDeceased ? "Hưởng thọ" : "Tuổi", age(person)?.toString()],
+        ["Ngày sinh", formatPartialDate(person.birthDate)],
         ["Nơi sinh", person.birthPlace],
-        ["Ngày mất", displayDate(person.deathDate, person.deathDatePrecision)],
+        ["Ngày mất", formatDeathDate(person.deathDate)],
+        ["Ngày giỗ", deathAnniversaryText(person)],
         ["Nơi mất", person.deathPlace],
         ["Quê quán", person.hometown],
-        ["Nơi ở", person.currentResidence],
-        ["Quốc tịch", person.nationality],
-        ["Dân tộc", person.ethnicity],
-        ["Tôn giáo", person.religion],
+        ["Chức danh", person.title],
         ["Nghề nghiệp", person.occupation],
       ].filter(([, value]) => Boolean(value))
     : [];
@@ -304,83 +357,72 @@ export function PersonSidebar({
       className={placement === "fixed" ? fixedSidebarClass : sidebarClass}
       aria-label="Thông tin thành viên"
     >
-      <button
-        className={closeButtonClass}
-        type="button"
-        onClick={onClose}
-        aria-label="Đóng"
-      >
-        <X size={16} aria-hidden="true" />
-      </button>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      {closable && <CloseButton onClose={onClose} />}
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {loading && (
-          <div className="grid min-h-60 place-items-center text-ink-muted">
+          <div className="grid min-h-60 place-items-center text-sm text-ink-muted">
             Đang tải thông tin…
           </div>
         )}
         {!loading && person && (
-          <>
-            <div className={profileClass}>
-              <div className="mx-auto grid size-20 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-display text-[2rem] font-semibold text-ink-soft [&_img]:size-full [&_img]:object-cover">
-                {person.avatarUrl ? (
-                  <img src={person.avatarUrl} alt="" />
-                ) : (
-                  person.fullName.slice(0, 1)
-                )}
-              </div>
-              <p>THÀNH VIÊN GIA PHẢ</p>
-              <h2>
-                <small className="font-sans text-sm font-normal text-ink-subtle">
-                  #{person.code}
-                </small>{" "}
+          <div className="grid gap-6 p-5">
+            <div className="grid justify-items-center gap-1.5 text-center">
+              <Avatar
+                name={person.fullName}
+                src={person.avatarUrl}
+                gender={person.gender}
+                deceased={person.isDeceased}
+                size="2xl"
+                className="mb-1.5 font-display text-[2.6rem]!"
+              />
+              <h2 className="m-0 font-display text-xl leading-snug font-semibold">
                 {person.fullName}
               </h2>
-              {person.preferredName && <span>{person.preferredName}</span>}
-              {kinship && <KinshipBadge kinship={kinship} />}
+              {/* Mã số, tên thường gọi và xưng hô gộp thành một dòng chữ, không dùng nhãn. */}
+              <p className="m-0 text-sm text-ink-muted">
+                {[
+                  `Mã số #${person.code}`,
+                  person.preferredName && `Thường gọi: ${person.preferredName}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {kinship && <KinshipText kinship={kinship} />}
             </div>
-            <dl className="m-0 border-t border-[#dae3de]">
-              {rows.map(([label, value]) => (
-                <div
-                  className="grid grid-cols-[7rem_1fr] gap-[0.7rem] border-b border-[#e2e8e4] py-[0.65rem]"
-                  key={label}
-                >
-                  <dt className="text-[0.78rem] text-ink-subtle">{label}</dt>
-                  <dd className="m-0 text-[0.84rem] font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <FamilyConnections
-              person={person}
-              onSelectPerson={onSelectPerson}
-            />
+
+            <section>
+              <SectionTitle Icon={IdCard}>Thông tin</SectionTitle>
+              {rows.length ? (
+                <dl className="m-0 divide-y divide-[#e6ece8] rounded-xl border border-border-default px-3">
+                  {rows.map(([label, value]) => (
+                    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2" key={label}>
+                      <dt className="text-[0.78rem] text-ink-subtle">{label}</dt>
+                      <dd className="m-0 text-[0.84rem] font-semibold break-words text-ink">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                emptyText("Chưa có thông tin hồ sơ.")
+              )}
+            </section>
+
+            <FamilyConnections person={person} onSelectPerson={onSelectPerson} />
+
             {person.biography && (
-              <section className={sectionClass}>
-                <h3>Tiểu sử</h3>
-                <p>{person.biography}</p>
+              <section>
+                <SectionTitle Icon={BookOpenText}>Tiểu sử</SectionTitle>
+                <p className="m-0 rounded-xl bg-surface-soft p-3 text-sm leading-6 whitespace-pre-line text-ink-soft">
+                  {person.biography}
+                </p>
               </section>
             )}
-            <section className={sectionClass}>
-              <h3>Thuộc các gia phả</h3>
-              <div className={treeListClass}>
-                {person.visibleTrees.map((tree) => (
-                  <Link
-                    key={tree.id}
-                    to={`/trees/${tree.id}/tree?person=${person.id}`}
-                  >
-                    {tree.name}
-                  </Link>
-                ))}
-              </div>
-            </section>
-          </>
+          </div>
         )}
       </div>
       {!loading && person && (
-        <footer
-          className={`grid shrink-0 gap-2 border-t border-[#dae3de] bg-[#fbfcfb] pt-3 ${onDelete ? "grid-cols-2" : ""}`}
-        >
+        <footer className={`${footerClass} ${onDelete ? "grid-cols-2" : ""}`}>
           <Link
-            className={`${compactPrimaryButtonClass} px-2 text-center text-sm no-underline`}
+            className={`${compactPrimaryButtonClass} px-2 text-center no-underline`}
             to={`/trees/${treeId}/persons/${person.id}`}
           >
             Xem chi tiết
@@ -388,11 +430,11 @@ export function PersonSidebar({
           {onDelete && (
             <button
               type="button"
-              className={`${compactDangerButtonClass} px-2 text-sm`}
+              className={`${compactDangerButtonClass} px-2`}
               onClick={onDelete}
               disabled={deleting}
             >
-              <Trash2 size={16} />
+              <Trash2 size={15} />
               {deleting ? "Đang xóa…" : "Xóa"}
             </button>
           )}
@@ -407,8 +449,10 @@ type RelationshipSidebarProps = {
   onSelectPerson: (personId: string) => void;
   onEdit: (relationship: PrimitiveRelationship) => void;
   onDelete: (relationship: PrimitiveRelationship) => void;
-  deletingId?: string;
+  deletingId?: string | undefined;
   readOnly?: boolean;
+  /** Hiện nút đóng. Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên tắt. */
+  closable?: boolean;
 } & (
   | {
       type: "SPOUSE";
@@ -416,7 +460,7 @@ type RelationshipSidebarProps = {
       second: PersonNode;
       status: MarriageStatus | "CO_PARENT";
       children: PersonNode[];
-      relationship?: PrimitiveRelationship;
+      relationship?: PrimitiveRelationship | undefined;
     }
   | {
       type: "PARENT_CHILD";
@@ -426,19 +470,26 @@ type RelationshipSidebarProps = {
       }>;
       child: PersonNode;
       birthOrder: number | null;
-      relationship?: PrimitiveRelationship;
+      relationship?: PrimitiveRelationship | undefined;
     }
 );
 
 export function RelationshipSidebar(props: RelationshipSidebarProps) {
-  const { onClose, onSelectPerson, onEdit, onDelete, deletingId, readOnly } =
-    props;
+  const {
+    onClose,
+    onSelectPerson,
+    onEdit,
+    onDelete,
+    deletingId,
+    readOnly,
+    closable = true,
+  } = props;
   const terms = useKinshipTerms();
   const relationshipActions = (item: PrimitiveRelationship) => (
     <div className="grid grid-cols-2 gap-2">
       <button
         type="button"
-        className={`${compactSecondaryButtonClass} min-h-8 flex-1 px-2 py-1 text-xs`}
+        className={compactSecondaryButtonClass}
         onClick={() => onEdit(item)}
         aria-label="Sửa quan hệ"
       >
@@ -446,7 +497,7 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
       </button>
       <button
         type="button"
-        className={`${compactDangerButtonClass} min-h-8 flex-1 px-2 py-1 text-xs`}
+        className={compactDangerButtonClass}
         onClick={() => onDelete(item)}
         disabled={deletingId === item.id}
         aria-label="Xóa quan hệ"
@@ -456,121 +507,96 @@ export function RelationshipSidebar(props: RelationshipSidebarProps) {
       </button>
     </div>
   );
+  const title =
+    props.type === "PARENT_CHILD" ? terms.typeLabel("PARENT_CHILD") : statusLabel(props.status);
 
   return (
-    <aside
-      className={sidebarClass}
-      aria-label="Thông tin mối quan hệ"
-    >
-      <button
-        className={closeButtonClass}
-        type="button"
-        onClick={onClose}
-        aria-label="Đóng"
-      >
-        <X size={16} aria-hidden="true" />
-      </button>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        <div className={`${profileClass} pt-[2.4rem]`}>
-          <p>MỐI QUAN HỆ</p>
-          <h2>
-            {props.type === "PARENT_CHILD"
-              ? terms.typeLabel("PARENT_CHILD")
-              : statusLabel(props.status)}
-          </h2>
-        </div>
-        {props.type === "PARENT_CHILD" ? (
-          <>
-            <section className={sectionClass}>
-              <h3>{capitalize(terms.parentWord)}</h3>
-              <div className={relationshipListClass}>
-                {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role = terms.Role("PARENT", person.gender);
-                  return (
+    <aside className={sidebarClass} aria-label="Thông tin mối quan hệ">
+      {closable && <CloseButton onClose={onClose} />}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="grid gap-6 p-5">
+          <div className="grid justify-items-center gap-2 text-center">
+            <Users size={28} className="text-ink" aria-hidden="true" />
+            <h2 className="m-0 font-display text-xl leading-snug font-semibold">{title}</h2>
+          </div>
+          {props.type === "PARENT_CHILD" ? (
+            <>
+              <section>
+                <SectionTitle Icon={Users}>{capitalize(terms.parentWord)}</SectionTitle>
+                <div className="grid gap-1.5">
+                  {props.parents.map(({ person, relationship: parentRelationship }) => (
                     <PersonButton
                       key={person.id}
                       person={person}
                       onSelect={onSelectPerson}
-                      role={`${role}${parentRelationship.parentKind === "ADOPTIVE" ? " nuôi" : ""}`}
-                    />
-                  );
-                })}
-            </div>
-          </section>
-          <section className={sectionClass}>
-            <h3>Con</h3>
-            <div className={relationshipListClass}>
-              <PersonButton
-                person={props.child}
-                onSelect={onSelectPerson}
-                context={props.birthOrder ? `Thứ tự sinh ${props.birthOrder}` : undefined}
-              />
-            </div>
-          </section>
-          </>
-        ) : (
-          <>
-            <section className={sectionClass}>
-              <h3>{capitalize(terms.spouseWord)}</h3>
-              <div className={relationshipListClass}>
-                <PersonButton person={props.first} onSelect={onSelectPerson} />
-                <PersonButton person={props.second} onSelect={onSelectPerson} />
-              </div>
-            </section>
-              {props.children.length > 0 && (
-              <section className={sectionClass}>
-                <h3>Con cái</h3>
-                <div className={relationshipListClass}>
-                  {props.children.map((child) => (
-                    <PersonButton
-                      key={child.id}
-                      person={child}
-                      onSelect={onSelectPerson}
+                      role={`${terms.Role("PARENT", person.gender)}${parentRelationship.parentKind === "ADOPTIVE" ? " nuôi" : ""}`}
                     />
                   ))}
                 </div>
               </section>
-            )}
-          </>
-        )}
+              <section>
+                <SectionTitle Icon={Users}>Con</SectionTitle>
+                <PersonButton
+                  person={props.child}
+                  onSelect={onSelectPerson}
+                  context={props.birthOrder ? `Con thứ ${props.birthOrder}` : undefined}
+                />
+              </section>
+            </>
+          ) : (
+            <>
+              <section>
+                <SectionTitle Icon={Users}>{capitalize(terms.spouseWord)}</SectionTitle>
+                <div className="grid gap-1.5">
+                  <PersonButton person={props.first} onSelect={onSelectPerson} />
+                  <PersonButton person={props.second} onSelect={onSelectPerson} />
+                </div>
+              </section>
+              {props.children.length > 0 && (
+                <section>
+                  <SectionTitle Icon={Users}>Con cái</SectionTitle>
+                  <div className="grid gap-1.5">
+                    {props.children.map((child) => (
+                      <PersonButton key={child.id} person={child} onSelect={onSelectPerson} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
       </div>
       {!readOnly && (
-        <footer className="grid shrink-0 gap-2 border-t border-[#dae3de] bg-[#fbfcfb] pt-3">
+        <footer className={footerClass}>
           {props.type === "PARENT_CHILD" && props.parents.length > 1 ? (
             <>
               <div className="grid grid-cols-2 gap-2">
-                {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role = terms.role("PARENT", person.gender);
-                  return (
-                    <button
-                      key={parentRelationship.id}
-                      type="button"
-                      className={`${compactSecondaryButtonClass} min-h-9 px-2 py-1 text-xs`}
-                      onClick={() => onEdit(parentRelationship)}
-                    >
-                      <Pencil size={14} /> Sửa {role}
-                    </button>
-                  );
-                })}
+                {props.parents.map(({ person, relationship: parentRelationship }) => (
+                  <button
+                    key={parentRelationship.id}
+                    type="button"
+                    className={`${compactSecondaryButtonClass} px-2 text-xs`}
+                    onClick={() => onEdit(parentRelationship)}
+                  >
+                    <Pencil size={14} /> Sửa {terms.role("PARENT", person.gender)}
+                  </button>
+                ))}
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {props.parents.map(({ person, relationship: parentRelationship }) => {
-                  const role = terms.role("PARENT", person.gender);
-                  return (
-                    <button
-                      key={parentRelationship.id}
-                      type="button"
-                      className={`${compactDangerButtonClass} min-h-9 px-2 py-1 text-xs`}
-                      onClick={() => onDelete(parentRelationship)}
-                      disabled={deletingId === parentRelationship.id}
-                    >
-                      <Trash2 size={14} />
-                      {deletingId === parentRelationship.id
-                        ? "Đang xóa…"
-                        : `Xóa ${role}`}
-                    </button>
-                  );
-                })}
+                {props.parents.map(({ person, relationship: parentRelationship }) => (
+                  <button
+                    key={parentRelationship.id}
+                    type="button"
+                    className={`${compactDangerButtonClass} px-2 text-xs`}
+                    onClick={() => onDelete(parentRelationship)}
+                    disabled={deletingId === parentRelationship.id}
+                  >
+                    <Trash2 size={14} />
+                    {deletingId === parentRelationship.id
+                      ? "Đang xóa…"
+                      : `Xóa ${terms.role("PARENT", person.gender)}`}
+                  </button>
+                ))}
               </div>
             </>
           ) : props.type === "PARENT_CHILD" && props.parents[0] ? (

@@ -5,7 +5,7 @@ import { FamilyGraph, ToolError } from "./family-graph.js";
 import type { SnapshotPerson } from "./tree-snapshot.js";
 
 /**
- * Tool `search_content`: tìm theo nghĩa trong tiểu sử, nghề nghiệp, nơi ở.
+ * Tool `search_content`: tìm theo nghĩa trong tiểu sử, nghề nghiệp, quê quán, nơi an táng.
  * Bản chạy thật dùng pgvector (pgvector-store.ts). Bản trong bộ nhớ ở đây dùng cho test
  * và cho `ai:chat --memory` khi chưa chạy migration.
  */
@@ -21,7 +21,6 @@ export function personDocument(person: SnapshotPerson) {
   const parts = [
     person.occupation && `Nghề nghiệp: ${person.occupation}.`,
     person.hometown && `Quê quán: ${person.hometown}.`,
-    person.currentResidence && `Nơi ở hiện tại: ${person.currentResidence}.`,
     person.burialPlace && `Nơi an táng: ${person.burialPlace}.`,
     person.biography && `Tiểu sử: ${person.biography}`,
   ].filter(Boolean);

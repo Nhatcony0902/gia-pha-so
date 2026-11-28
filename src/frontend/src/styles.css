@@ -141,10 +141,40 @@
   opacity: 1;
 }
 
+/* Ghim vị trí dòng họ trên bản đồ (Leaflet). */
+.family-map-pin {
+  border: 0;
+  background: none;
+  filter: drop-shadow(0 2px 3px rgba(24, 51, 46, 0.35));
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-0.5rem);
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes toast-progress {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
   }
 }
 

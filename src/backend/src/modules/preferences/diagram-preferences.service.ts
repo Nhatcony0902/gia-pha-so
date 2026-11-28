@@ -27,7 +27,13 @@ export class DiagramPreferencesService {
       throw new BadRequestException({ code: "DIAGRAM_PREFERENCES_INVALID", message: result.error });
     await this.prisma.user.update({
       where: { id: userId },
-      data: { diagramPreferences: { ...result.value, colors: { ...result.value.colors } } },
+      data: {
+        diagramPreferences: {
+          ...result.value,
+          colors: { ...result.value.colors },
+          customColors: result.value.customColors ? { ...result.value.customColors } : null,
+        },
+      },
     });
     return result.value;
   }

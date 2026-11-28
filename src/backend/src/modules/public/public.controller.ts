@@ -8,19 +8,20 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type {
-  HideablePersonField,
+  PersonPrivacyField,
   PrimitiveRelationshipType,
   PublicPersonDetail,
   PublicTreeGraph,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
 import {
-  HIDEABLE_FIELDS,
-  HIDEABLE_KEYS,
+  PRIVACY_COLUMNS,
+  PRIVACY_KEYS,
   publicPerson,
 } from "../access/person-privacy.js";
+import { treeLocation } from "../access/tree-summary.js";
+import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 
-const iso = (value: Date | null) => value?.toISOString() ?? null;
 const notFound = () =>
   new NotFoundException({
     code: "TREE_NOT_FOUND",
@@ -77,6 +78,7 @@ export class PublicService {
         description: tree.description,
         coverUrl: tree.coverUrl,
         originPlace: tree.originPlace,
+        location: treeLocation(tree),
         personCount: tree._count.persons,
       },
       nodes: memberships.map(({ person: raw, code }) => {
@@ -88,10 +90,8 @@ export class PublicService {
           preferredName: person.preferredName,
           gender: person.gender,
           avatarUrl: person.avatarUrl,
-          birthDate: iso(person.birthDate),
-          birthDatePrecision: person.birthDatePrecision,
-          deathDate: iso(person.deathDate),
-          deathDatePrecision: person.deathDatePrecision,
+          birthDate: birthDateOf(person),
+          deathDate: deathDateOf(person),
           isDeceased: person.isDeceased,
         };
       }),
@@ -104,10 +104,6 @@ export class PublicService {
         birthOrder: relationship.birthOrder,
         marriageStatus: relationship.marriageStatus,
         marriageOrder: relationship.marriageOrder,
-        startedAt: iso(relationship.startedAt),
-        startedAtPrecision: relationship.startedAtPrecision,
-        endedAt: iso(relationship.endedAt),
-        endedAtPrecision: relationship.endedAtPrecision,
       })),
     };
   }
@@ -125,22 +121,23 @@ export class PublicService {
       unknown
     > &
       typeof membership.person;
-    const hidden = new Set(person.hiddenFields);
-    const fields: Partial<Record<HideablePersonField, unknown>> = {};
-    for (const key of HIDEABLE_KEYS) {
-      if (hidden.has(key)) continue;
-      const columns = HIDEABLE_FIELDS[key];
-      const values = columns.map((column) => {
-        const value = person[column];
-        return value instanceof Date ? value.toISOString() : value;
-      });
+    const privateKeys = new Set(person.privateFields);
+    const fields: Partial<Record<PersonPrivacyField, unknown>> = {};
+    for (const key of PRIVACY_KEYS) {
+      if (privateKeys.has(key)) continue;
+      if (key === "birthDate" || key === "deathDate") {
+        const date = key === "birthDate" ? birthDateOf(person) : deathDateOf(person);
+        if (date) fields[key] = date;
+        continue;
+      }
+      // Trang công khai chỉ hiện địa chỉ dạng chữ, không kèm tọa độ.
+      const columns = key === "address" ? ["address"] : PRIVACY_COLUMNS[key];
+      const values = columns.map((column) => person[column]);
       if (
         values.every(
           (value) => value === null || value === undefined || value === false,
         )
       )
-        continue;
-      if (Array.isArray(values[0]) && !(values[0] as unknown[]).length)
         continue;
       fields[key] =
         columns.length === 1

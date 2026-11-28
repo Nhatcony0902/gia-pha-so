@@ -58,17 +58,17 @@ model KinshipRule {
   @@index([userId, createdAt])
 }
 
+/// Nam, nữ, khác. Khác gồm cả chưa xác định giới tính.
 enum Gender {
   MALE
   FEMALE
   OTHER
-  UNKNOWN
 }
 
-enum DatePrecision {
-  YEAR
-  MONTH
-  DAY
+/// Lịch của ngày mất: âm lịch (mặc định trên giao diện) hoặc dương lịch.
+enum DeathCalendar {
+  LUNAR
+  SOLAR
 }
 
 enum ParentKind {
@@ -76,11 +76,13 @@ enum ParentKind {
   ADOPTIVE
 }
 
+/// Trạng thái của một cặp vợ chồng / bạn đời. Chưa kết hôn: sống chung, có con chung nhưng chưa
+/// cưới. Một bên đã mất không làm đổi trạng thái (không có "góa").
 enum MarriageStatus {
+  UNMARRIED
   MARRIED
-  DIVORCED
   SEPARATED
-  WIDOWED
+  DIVORCED
 }
 
 model FamilyTree {
@@ -89,7 +91,11 @@ model FamilyTree {
   description    String?
   coverUrl       String?
   coverPublicId  String?
+  /// Địa chỉ dạng chữ của dòng họ (quê gốc, nhà thờ họ).
   originPlace    String?
+  /// Vị trí dòng họ trên bản đồ. Có cả hai hoặc không có cái nào.
+  latitude       Float?
+  longitude      Float?
   /// Nguồn gốc dòng họ, in ở đầu cuốn gia phả.
   originStory    String?
   /// Quy ước của dòng họ.
@@ -98,6 +104,9 @@ model FamilyTree {
   visibility     TreeVisibility     @default(PRIVATE)
   /// Mã số sẽ cấp cho người tiếp theo thêm vào gia phả. Không bao giờ giảm, mã đã xóa không dùng lại.
   nextPersonCode Int                @default(1)
+  /// Cài đặt quy tắc gia phả (RuleSettings): chỉ lưu mức và tham số khác mặc định.
+  ruleSettings   Json?
+  ruleSettingsUpdatedAt DateTime?
   /// Người tạo luôn là OWNER duy nhất của gia phả.
   createdById    String
   createdAt      DateTime           @default(now())
@@ -446,55 +455,54 @@ model AuditLog {
 }
 
 model Person {
-  id                 String             @id @default(cuid())
-  fullName           String
-  preferredName      String?
-  aliases            String[]           @default([])
-  gender             Gender             @default(UNKNOWN)
-  birthDate          DateTime?
-  birthDatePrecision DatePrecision?
-  birthPlace         String?
-  deathDate          DateTime?
-  deathDatePrecision DatePrecision?
-  deathPlace         String?
-  isDeceased         Boolean            @default(false)
-  hometown           String?
-  currentResidence   String?
-  nationality        String?
-  ethnicity          String?
-  religion           String?
-  occupation         String?
-  title              String?
-  maidenName         String?
-  education          String?
-  employer           String?
-  phone              String?
-  email              String?
-  address            String?
-  bloodType          String?
-  identificationCode String?
-  socialLinks        Json?
-  biography          String?
-  notes              String?
-  burialPlace        String?
-  /// Ngày giỗ âm lịch nhập tay. Có thì dùng thay cho ngày đổi từ deathDate.
-  deathLunarDay      Int?
-  deathLunarMonth    Int?
-  deathLunarLeap     Boolean            @default(false)
-  avatarUrl          String?
-  avatarPublicId     String?
-  /// Khóa các trường hồ sơ đang ẩn. Chỉ người sửa được hồ sơ mới thấy giá trị của chúng.
-  hiddenFields       String[]           @default([])
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  familyTrees        FamilyTreePerson[]
-  relationshipsFrom  Relationship[]     @relation("RelationshipFrom")
-  relationshipsTo    Relationship[]     @relation("RelationshipTo")
-  assets             Asset[]
-  taggedAssets       AssetPerson[]
-  memberships        Membership[]
-  invitations        Invitation[]
-  embedding          PersonEmbedding?
+  id                String             @id @default(cuid())
+  fullName          String
+  preferredName     String?
+  /// Bắt buộc, không có giá trị mặc định.
+  gender            Gender
+  /// Ngày sinh tách năm, tháng, ngày: chỉ năm, năm và tháng, hoặc đầy đủ. Có ngày thì có tháng,
+  /// có tháng thì có năm.
+  birthYear         Int?
+  birthMonth        Int?
+  birthDay          Int?
+  birthPlace        String?
+  isDeceased        Boolean            @default(false)
+  /// Thông tin về mất (ngày mất, nơi mất, nơi an táng) chỉ có khi isDeceased.
+  /// Ngày mất lưu theo lịch người dùng nhập (deathCalendar); năm, tháng, ngày tính theo lịch đó.
+  /// Ngày giỗ và ngày dương lịch tương ứng tính ra từ đây.
+  deathCalendar     DeathCalendar?
+  deathYear         Int?
+  deathMonth        Int?
+  deathDay          Int?
+  /// Tháng nhuận, chỉ khi deathCalendar = LUNAR và có tháng.
+  deathLeap         Boolean            @default(false)
+  deathPlace        String?
+  hometown          String?
+  occupation        String?
+  title             String?
+  phone             String?
+  email             String?
+  address           String?
+  /// Vị trí của địa chỉ trên bản đồ: có cả hai tọa độ hoặc không có. Riêng tư cùng "address".
+  addressLatitude   Float?
+  addressLongitude  Float?
+  biography         String?
+  notes             String?
+  burialPlace       String?
+  avatarUrl         String?
+  avatarPublicId    String?
+  /// Khóa các trường hồ sơ Riêng tư. Chỉ người sửa được hồ sơ mới thấy giá trị của chúng.
+  privateFields     String[]           @default([])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  familyTrees       FamilyTreePerson[]
+  relationshipsFrom Relationship[]     @relation("RelationshipFrom")
+  relationshipsTo   Relationship[]     @relation("RelationshipTo")
+  assets            Asset[]
+  taggedAssets      AssetPerson[]
+  memberships       Membership[]
+  invitations       Invitation[]
+  embedding         PersonEmbedding?
 
   @@index([fullName])
 }
@@ -517,46 +525,38 @@ model PersonEmbedding {
 /// sửa ở đây thì ghi luôn vào các Person đó; gỡ liên kết thì bản này vẫn còn. Liên kết hồ sơ mới
 /// thì giá trị có ở đây ghi đè lên Person. Chỉ tạo khi người dùng lưu lần đầu hoặc khi liên kết.
 model UserProfile {
-  userId             String         @id
-  fullName           String
-  preferredName      String?
-  aliases            String[]       @default([])
-  gender             Gender         @default(UNKNOWN)
-  birthDate          DateTime?
-  birthDatePrecision DatePrecision?
-  birthPlace         String?
-  deathDate          DateTime?
-  deathDatePrecision DatePrecision?
-  deathPlace         String?
-  isDeceased         Boolean        @default(false)
-  hometown           String?
-  currentResidence   String?
-  nationality        String?
-  ethnicity          String?
-  religion           String?
-  occupation         String?
-  title              String?
-  maidenName         String?
-  education          String?
-  employer           String?
-  phone              String?
-  email              String?
-  address            String?
-  bloodType          String?
-  identificationCode String?
-  socialLinks        Json?
-  biography          String?
-  notes              String?
-  burialPlace        String?
-  deathLunarDay      Int?
-  deathLunarMonth    Int?
-  deathLunarLeap     Boolean        @default(false)
-  avatarUrl          String?
-  avatarPublicId     String?
-  hiddenFields       String[]       @default([])
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String         @id
+  fullName       String
+  preferredName  String?
+  gender         Gender
+  birthYear      Int?
+  birthMonth     Int?
+  birthDay       Int?
+  birthPlace     String?
+  isDeceased     Boolean        @default(false)
+  deathCalendar  DeathCalendar?
+  deathYear      Int?
+  deathMonth     Int?
+  deathDay       Int?
+  deathLeap      Boolean        @default(false)
+  deathPlace     String?
+  hometown       String?
+  occupation     String?
+  title          String?
+  phone          String?
+  email          String?
+  address        String?
+  addressLatitude  Float?
+  addressLongitude Float?
+  biography      String?
+  notes          String?
+  burialPlace    String?
+  avatarUrl      String?
+  avatarPublicId String?
+  privateFields  String[]       @default([])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model FamilyTreePerson {
@@ -585,28 +585,27 @@ model RelationshipType {
 }
 
 model Relationship {
-  id                 String           @id @default(cuid())
-  treeId             String
-  typeCode           String
-  fromPersonId       String
-  toPersonId         String
-  parentKind         ParentKind?
-  birthOrder         Int?
-  marriageStatus     MarriageStatus?
-  marriageOrder      Int?
-  startedAt          DateTime?
-  startedAtPrecision DatePrecision?
-  endedAt            DateTime?
-  endedAtPrecision   DatePrecision?
-  createdById        String?
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
-  tree               FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  type               RelationshipType @relation(fields: [typeCode], references: [code], onDelete: Restrict)
-  fromPerson         Person           @relation("RelationshipFrom", fields: [fromPersonId], references: [id], onDelete: Restrict)
-  toPerson           Person           @relation("RelationshipTo", fields: [toPersonId], references: [id], onDelete: Restrict)
-  fromMembership     FamilyTreePerson @relation("RelationshipFromMembership", fields: [treeId, fromPersonId], references: [treeId, personId], onDelete: Cascade)
-  toMembership       FamilyTreePerson @relation("RelationshipToMembership", fields: [treeId, toPersonId], references: [treeId, personId], onDelete: Cascade)
+  id             String           @id @default(cuid())
+  treeId         String
+  typeCode       String
+  fromPersonId   String
+  toPersonId     String
+  parentKind     ParentKind?
+  /// Thứ tự con trong cặp cha mẹ (1 là con lớn nhất). Con chung có cùng số ở cả hai cạnh cha và
+  /// mẹ. Con chỉ có một cha/mẹ trong cây có dãy số riêng của người đó.
+  birthOrder     Int?
+  marriageStatus MarriageStatus?
+  /// Đây là cặp thứ mấy của người trong dòng (vợ/chồng thứ mấy).
+  marriageOrder  Int?
+  createdById    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  tree           FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  type           RelationshipType @relation(fields: [typeCode], references: [code], onDelete: Restrict)
+  fromPerson     Person           @relation("RelationshipFrom", fields: [fromPersonId], references: [id], onDelete: Restrict)
+  toPerson       Person           @relation("RelationshipTo", fields: [toPersonId], references: [id], onDelete: Restrict)
+  fromMembership FamilyTreePerson @relation("RelationshipFromMembership", fields: [treeId, fromPersonId], references: [treeId, personId], onDelete: Cascade)
+  toMembership   FamilyTreePerson @relation("RelationshipToMembership", fields: [treeId, toPersonId], references: [treeId, personId], onDelete: Cascade)
 
   @@unique([treeId, typeCode, fromPersonId, toPersonId])
   @@index([treeId, typeCode])

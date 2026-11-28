@@ -395,10 +395,10 @@ export class AssetsService {
       linkedPersons(this.prisma, treeId, personCounts.keys()),
       this.prisma.person.findMany({
         where: { id: { in: [...personCounts.keys()] } },
-        select: { id: true, avatarUrl: true },
+        select: { id: true, avatarUrl: true, gender: true, isDeceased: true },
       }),
     ]);
-    const avatarOf = new Map(avatars.map((row) => [row.id, row.avatarUrl]));
+    const avatarOf = new Map(avatars.map((row) => [row.id, row]));
     const visibleIds = new Set(rows.map((row) => row.id));
     return {
       treeName: tree.name,
@@ -411,7 +411,9 @@ export class AssetsService {
       people: [...personCounts]
         .map(([id, count]) => ({
           person: names.get(id)!,
-          avatarUrl: avatarOf.get(id) ?? null,
+          avatarUrl: avatarOf.get(id)?.avatarUrl ?? null,
+          gender: avatarOf.get(id)?.gender ?? "OTHER",
+          isDeceased: avatarOf.get(id)?.isDeceased ?? false,
           count,
         }))
         .filter((entry) => entry.person?.code != null)

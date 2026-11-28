@@ -14,11 +14,11 @@ import type {
   DeletionMode,
   FamilyTreeGraph,
   FamilyTreeListResponse,
-  HideablePersonField,
   PersonSidebarDetail,
   PersonLinkCandidatesResponse,
   PersonListResponse,
   PersonTreeRelative,
+  MarriageStatus,
   PrimitiveRelationshipType,
   RelatedPerson,
 } from "@family-tree/shared-types";
@@ -36,9 +36,9 @@ import {
   type TreeAccess,
 } from "../access/tree-access.service.js";
 import {
-  normalizeHiddenFields,
+  DEFAULT_PRIVATE_FIELDS,
+  normalizePrivateFields,
   redactPerson,
-  SENSITIVE_FIELDS,
 } from "../access/person-privacy.js";
 import { audit } from "../access/audit.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
@@ -47,8 +47,10 @@ import { allocatePersonCode, linkedPersons } from "../access/person-code.js";
 import { personAssets } from "../archive/asset-view.js";
 import { destroyStoredFiles } from "../archive/assets.service.js";
 import {
-  assertLunarDeathDate,
   assertProfileWrite,
+  addressLocationOf,
+  birthDateOf,
+  deathDateOf,
   profileWriteData,
 } from "../profile/profile-data.js";
 import { UserProfileService } from "../profile/user-profile.service.js";
@@ -64,12 +66,23 @@ import {
   canonicalSpousePair,
   validateParentRelationships,
 } from "./relationship-validation.js";
+import { guardRules, treesOfPersons } from "./rule-guard.js";
+import {
+  assertMarriageOrderFree,
+  hasOtherParents,
+  reconcileChildOrder,
+} from "./family-order.js";
+import {
+  capitalize,
+  directRelativeLabel,
+  directRoleTerm,
+} from "@family-tree/shared-types/kinship";
 
 type Db = PrismaService | Prisma.TransactionClient;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
-/** Các trường của một dòng danh sách thành viên (đã ẩn trường theo quyền trước khi gọi). */
+/** Các trường của một dòng danh sách thành viên (đã ẩn trường Riêng tư theo quyền trước khi gọi). */
 function personListFields(person: Prisma.PersonGetPayload<object>) {
   return {
     id: person.id,
@@ -77,32 +90,18 @@ function personListFields(person: Prisma.PersonGetPayload<object>) {
     preferredName: person.preferredName,
     gender: person.gender,
     avatarUrl: person.avatarUrl,
-    birthDate: iso(person.birthDate),
-    birthDatePrecision: person.birthDatePrecision,
+    birthDate: birthDateOf(person),
     birthPlace: person.birthPlace,
-    deathDate: iso(person.deathDate),
-    deathDatePrecision: person.deathDatePrecision,
+    deathDate: deathDateOf(person),
     deathPlace: person.deathPlace,
     isDeceased: person.isDeceased,
     hometown: person.hometown,
-    currentResidence: person.currentResidence,
-    nationality: person.nationality,
-    ethnicity: person.ethnicity,
-    religion: person.religion,
     occupation: person.occupation,
     phone: person.phone,
     email: person.email,
-    aliases: person.aliases,
     title: person.title,
-    maidenName: person.maidenName,
-    education: person.education,
-    employer: person.employer,
     address: person.address,
-    bloodType: person.bloodType,
     burialPlace: person.burialPlace,
-    deathLunarDay: person.deathLunarDay,
-    deathLunarMonth: person.deathLunarMonth,
-    deathLunarLeap: person.deathLunarLeap,
   };
 }
 
@@ -130,13 +129,16 @@ type RelationshipData = {
   toPersonId: string;
   parentKind: "BIOLOGICAL" | "ADOPTIVE" | null;
   birthOrder: number | null;
-  marriageStatus: "MARRIED" | "DIVORCED" | "SEPARATED" | "WIDOWED" | null;
+  marriageStatus: MarriageStatus | null;
   marriageOrder: number | null;
-  startedAt: Date | null;
-  startedAtPrecision: "YEAR" | "MONTH" | "DAY" | null;
-  endedAt: Date | null;
-  endedAtPrecision: "YEAR" | "MONTH" | "DAY" | null;
 };
+
+const MARRIAGE_STATUSES: readonly MarriageStatus[] = [
+  "UNMARRIED",
+  "MARRIED",
+  "SEPARATED",
+  "DIVORCED",
+];
 
 @Injectable()
 export class TreesService {
@@ -156,10 +158,6 @@ export class TreesService {
       birthOrder: relationship.birthOrder,
       marriageStatus: relationship.marriageStatus,
       marriageOrder: relationship.marriageOrder,
-      startedAt: iso(relationship.startedAt),
-      startedAtPrecision: relationship.startedAtPrecision,
-      endedAt: iso(relationship.endedAt),
-      endedAtPrecision: relationship.endedAtPrecision,
     };
   }
 
@@ -208,10 +206,13 @@ export class TreesService {
         code: "TREE_NAME_REQUIRED",
         message: "Tên gia phả không được để trống",
       });
+    const { location, ...fields } = body;
     const tree = await this.prisma.familyTree.create({
       data: {
-        ...body,
+        ...fields,
         name,
+        latitude: location?.latitude ?? null,
+        longitude: location?.longitude ?? null,
         createdById: userId,
         memberships: { create: { userId, role: "OWNER" } },
       },
@@ -236,6 +237,12 @@ export class TreesService {
         ...(name ? { name } : {}),
         description: text(body.description),
         originPlace: text(body.originPlace),
+        ...(body.location !== undefined
+          ? {
+              latitude: body.location?.latitude ?? null,
+              longitude: body.location?.longitude ?? null,
+            }
+          : {}),
         originStory: text(body.originStory),
         clanRules: text(body.clanRules),
         coverUrl: body.coverUrl,
@@ -352,10 +359,8 @@ export class TreesService {
           preferredName: person.preferredName,
           gender: person.gender,
           avatarUrl: person.avatarUrl,
-          birthDate: iso(person.birthDate),
-          birthDatePrecision: person.birthDatePrecision,
-          deathDate: iso(person.deathDate),
-          deathDatePrecision: person.deathDatePrecision,
+          birthDate: birthDateOf(person),
+          deathDate: deathDateOf(person),
           isDeceased: person.isDeceased,
         };
       }),
@@ -397,15 +402,8 @@ export class TreesService {
         code: "PERSON_NAME_REQUIRED",
         message: "Họ và tên thành viên không được để trống",
       });
-    assertLunarDeathDate(body.deathLunarDay, body.deathLunarMonth);
-    const {
-      birthDate,
-      deathDate,
-      socialLinks,
-      relation,
-      hiddenFields,
-      ...fields
-    } = body;
+    const { relation, ...profile } = body;
+    assertProfileWrite(profile, null);
     if (!relation && !access.isOwner)
       throw forbidden(
         "PERSON_RELATION_REQUIRED",
@@ -429,21 +427,20 @@ export class TreesService {
           throw structureForbidden();
       }
     }
-    const personId = await this.prisma.$transaction(async (tx) => {
+    const personId = await this.prisma.$transaction((tx) =>
+      guardRules(tx, [treeId], body.acceptWarnings, async () => {
       const code = await allocatePersonCode(tx, treeId);
       const person = await tx.person.create({
         data: {
-          ...fields,
+          ...(profileWriteData(profile) as Omit<
+            Prisma.PersonCreateInput,
+            "fullName" | "gender"
+          >),
           fullName,
-          hiddenFields: normalizeHiddenFields(hiddenFields ?? SENSITIVE_FIELDS),
-          birthDate: birthDate ? new Date(birthDate) : null,
-          deathDate: deathDate ? new Date(deathDate) : null,
-          ...(socialLinks !== undefined
-            ? {
-                socialLinks:
-                  socialLinks === null ? Prisma.JsonNull : socialLinks,
-              }
-            : {}),
+          gender: profile.gender,
+          privateFields: normalizePrivateFields(
+            profile.privateFields ?? DEFAULT_PRIVATE_FIELDS,
+          ),
           familyTrees: { create: { treeId, createdById: userId, code } },
         },
       });
@@ -479,13 +476,26 @@ export class TreesService {
                 ];
         for (const edge of edges) {
           const data = await this.normalizedRelationship(tx, treeId, edge);
+          const hadOtherParents =
+            data.typeCode === "PARENT_CHILD" &&
+            (await hasOtherParents(tx, treeId, data.toPersonId, data.fromPersonId));
           await tx.relationship.create({
             data: { treeId, ...data, createdById: userId },
           });
+          if (data.typeCode === "PARENT_CHILD")
+            await this.childOrderAfterParentChange(
+              tx,
+              treeId,
+              data,
+              edge.birthOrder,
+              // Hai cạnh của con mới tạo cùng lúc: con chưa thuộc dãy nào trước đó.
+              relation.kind === "PARENT" && hadOtherParents,
+            );
         }
       }
       return person.id;
-    });
+      }),
+    );
     return this.person(treeId, personId, userId);
   }
 
@@ -651,7 +661,9 @@ export class TreesService {
           message:
             error instanceof Error && error.message.includes("two biological")
               ? "Một thành viên không thể có quá hai bố/mẹ ruột"
-              : "Quan hệ bố/mẹ - con tạo thành vòng lặp hoặc không hợp lệ",
+              : error instanceof Error && error.message.includes("Duplicate")
+                ? "Người này đã là bố/mẹ của người con này. Một người không thể vừa là bố/mẹ ruột vừa là bố/mẹ nuôi của cùng một người con"
+                : "Quan hệ bố/mẹ - con tạo thành vòng lặp hoặc không hợp lệ",
         });
       }
       return {
@@ -659,36 +671,63 @@ export class TreesService {
         fromPersonId,
         toPersonId,
         parentKind: body.parentKind ?? "BIOLOGICAL",
+        // Số cuối cùng do reconcileChildOrder đặt cho mọi cạnh của người con.
         birthOrder: body.birthOrder ?? null,
         marriageStatus: null,
         marriageOrder: null,
-        startedAt: null,
-        startedAtPrecision: null,
-        endedAt: null,
-        endedAtPrecision: null,
       };
     }
 
-    const startedAt = body.startedAt ? new Date(body.startedAt) : null;
-    const endedAt = body.endedAt ? new Date(body.endedAt) : null;
-    if (startedAt && endedAt && endedAt < startedAt)
+    const status = body.marriageStatus ?? "MARRIED";
+    if (!MARRIAGE_STATUSES.includes(status))
       throw new BadRequestException({
-        code: "RELATIONSHIP_DATE_ORDER",
-        message: "Ngày kết thúc không được trước ngày bắt đầu",
+        code: "INVALID_MARRIAGE_STATUS",
+        message: "Trạng thái chỉ có thể là Chưa kết hôn, Kết hôn, Ly thân hoặc Ly hôn",
       });
+    const marriageOrder = body.marriageOrder ?? null;
+    if (marriageOrder !== null && (!Number.isInteger(marriageOrder) || marriageOrder < 1))
+      throw new BadRequestException({
+        code: "INVALID_MARRIAGE_ORDER",
+        message: "Lần kết hôn phải là số nguyên từ 1",
+      });
+    await assertMarriageOrderFree(
+      db as Prisma.TransactionClient,
+      treeId,
+      { firstPersonId: fromPersonId, secondPersonId: toPersonId, order: marriageOrder },
+      excludeId,
+    );
     return {
       typeCode: body.type,
       fromPersonId,
       toPersonId,
       parentKind: null,
       birthOrder: null,
-      marriageStatus: body.marriageStatus ?? "MARRIED",
-      marriageOrder: body.marriageOrder ?? null,
-      startedAt,
-      startedAtPrecision: startedAt ? (body.startedAtPrecision ?? "DAY") : null,
-      endedAt,
-      endedAtPrecision: endedAt ? (body.endedAtPrecision ?? "DAY") : null,
+      marriageStatus: status,
+      marriageOrder,
     };
+  }
+
+  /**
+   * Thứ tự của người con sau khi tạo/sửa cạnh cha/mẹ - con: có nhập số thì dùng số đó; con vừa
+   * có thêm cha/mẹ (chuyển sang dãy của cặp mới) thì đánh số tiếp theo; còn lại giữ số cũ.
+   */
+  private async childOrderAfterParentChange(
+    tx: Prisma.TransactionClient,
+    treeId: string,
+    edge: { fromPersonId: string; toPersonId: string },
+    explicitOrder: number | null | undefined,
+    hadOtherParents: boolean,
+  ) {
+    await reconcileChildOrder(
+      tx,
+      treeId,
+      edge.toPersonId,
+      explicitOrder !== undefined && explicitOrder !== null
+        ? { kind: "explicit", order: explicitOrder }
+        : hadOtherParents
+          ? { kind: "renumber" }
+          : { kind: "keep" },
+    );
   }
 
   /**
@@ -724,12 +763,20 @@ export class TreesService {
       fromPersonId: body.fromPersonId,
       toPersonId: body.toPersonId,
     });
-    const relationship = await this.prisma.$transaction(async (tx) => {
+    const relationship = await this.prisma.$transaction((tx) =>
+      guardRules(tx, [treeId], body.acceptWarnings, async () => {
       const data = await this.normalizedRelationship(tx, treeId, body);
-      return tx.relationship.create({
+      const hadOtherParents =
+        data.typeCode === "PARENT_CHILD" &&
+        (await hasOtherParents(tx, treeId, data.toPersonId, data.fromPersonId));
+      const created = await tx.relationship.create({
         data: { treeId, ...data, createdById: userId },
       });
-    });
+      if (created.typeCode !== "PARENT_CHILD") return created;
+      await this.childOrderAfterParentChange(tx, treeId, created, body.birthOrder, hadOtherParents);
+      return tx.relationship.findUniqueOrThrow({ where: { id: created.id } });
+      }),
+    );
     await this.notifyMappedPersons(treeId, userId, [
       relationship.fromPersonId,
       relationship.toPersonId,
@@ -763,34 +810,52 @@ export class TreesService {
       birthOrder: value(body.birthOrder, current.birthOrder),
       marriageStatus: value(body.marriageStatus, current.marriageStatus),
       marriageOrder: value(body.marriageOrder, current.marriageOrder),
-      startedAt: value(body.startedAt, iso(current.startedAt)),
-      startedAtPrecision: value(
-        body.startedAtPrecision,
-        current.startedAtPrecision,
-      ),
-      endedAt: value(body.endedAt, iso(current.endedAt)),
-      endedAtPrecision: value(body.endedAtPrecision, current.endedAtPrecision),
     };
     this.assertRelationshipAccess(access, {
       typeCode: merged.type,
       fromPersonId: merged.fromPersonId,
       toPersonId: merged.toPersonId,
     });
-    const relationship = await this.prisma.$transaction(async (tx) => {
+    const relationship = await this.prisma.$transaction((tx) =>
+      guardRules(tx, [treeId], body.acceptWarnings, async () => {
       const data = await this.normalizedRelationship(
         tx,
         treeId,
         merged,
         relationshipId,
       );
-      const updated = await tx.relationship.update({
+      // Cùng một cạnh (chỉ đổi thuộc tính) hay đổi người trong quan hệ.
+      const sameEdge =
+        data.typeCode === current.typeCode &&
+        data.fromPersonId === current.fromPersonId &&
+        data.toPersonId === current.toPersonId;
+      const hadOtherParents =
+        data.typeCode === "PARENT_CHILD" &&
+        !sameEdge &&
+        (await hasOtherParents(tx, treeId, data.toPersonId, data.fromPersonId));
+      await tx.relationship.update({
         where: { id: relationshipId },
         data,
       });
+      if (data.typeCode === "PARENT_CHILD")
+        await this.childOrderAfterParentChange(
+          tx,
+          treeId,
+          data,
+          body.birthOrder,
+          hadOtherParents,
+        );
+      // Bỏ số thứ tự khi người dùng xóa số của cạnh hiện tại.
+      if (data.typeCode === "PARENT_CHILD" && sameEdge && body.birthOrder === null)
+        await reconcileChildOrder(tx, treeId, data.toPersonId, { kind: "explicit", order: null });
+      // Người con cũ mất một cha/mẹ: dãy của họ đổi, giữ số nếu không trùng.
+      if (current.typeCode === "PARENT_CHILD" && !sameEdge)
+        await reconcileChildOrder(tx, treeId, current.toPersonId, { kind: "keep" });
       // Đổi bố/mẹ làm đổi nhánh: dọn quyền đã giao nằm ngoài phạm vi mới của người giao.
       await this.access.pruneGrants(treeId, tx);
-      return updated;
-    });
+      return tx.relationship.findUniqueOrThrow({ where: { id: relationshipId } });
+      }),
+    );
     await this.notifyMappedPersons(treeId, userId, [
       current.fromPersonId,
       current.toPersonId,
@@ -865,6 +930,9 @@ export class TreesService {
     const pieces = access.graph.disconnectedAfterEdgeRemoval(relationship);
     await this.applyDeletion(access, pieces, mode, async (tx) => {
       await tx.relationship.delete({ where: { id: relationshipId } });
+      // Người con mất một cha/mẹ: dãy của họ đổi, giữ số nếu không trùng.
+      if (relationship.typeCode === "PARENT_CHILD")
+        await reconcileChildOrder(tx, treeId, relationship.toPersonId, { kind: "keep" });
     });
     await audit(this.prisma, {
       treeId,
@@ -1044,9 +1112,10 @@ export class TreesService {
       gender: (typeof person)["gender"];
       avatarUrl: string | null;
       isDeceased: boolean;
-      birthDate: Date | null;
-      birthDatePrecision: (typeof person)["birthDatePrecision"];
-      hiddenFields: string[];
+      birthYear: number | null;
+      birthMonth: number | null;
+      birthDay: number | null;
+      privateFields: string[];
     }): RelatedPerson => {
       const value = redactPerson(raw, canSee(raw.id));
       return {
@@ -1056,8 +1125,7 @@ export class TreesService {
         gender: value.gender,
         avatarUrl: value.avatarUrl,
         isDeceased: value.isDeceased,
-        birthDate: iso(value.birthDate),
-        birthDatePrecision: value.birthDatePrecision,
+        birthDate: birthDateOf(value),
       };
     };
     const visibleTreeIds = visibleMemberships.map(({ treeId: id }) => id);
@@ -1078,43 +1146,16 @@ export class TreesService {
     for (const relation of visibleRelations) {
       const personIsFrom = relation.fromPersonId === personId;
       const relative = personIsFrom ? relation.toPerson : relation.fromPerson;
-      let role: "PARENT" | "CHILD" | "SPOUSE";
-      let label: string;
-      if (relation.typeCode === "SPOUSE") {
-        role = "SPOUSE";
-        const relationshipLabel =
-          relation.marriageStatus === "DIVORCED"
-            ? "đã ly hôn"
-            : relation.marriageStatus === "SEPARATED"
-              ? "ly thân"
-              : relation.marriageStatus === "WIDOWED"
-                ? "góa"
-                : "kết hôn";
-        const partnerLabel =
-          relative.gender === "MALE"
-            ? "Chồng"
-            : relative.gender === "FEMALE"
-              ? "Vợ"
-              : "Vợ/chồng";
-        label = `${partnerLabel} · ${relationshipLabel}`;
-      } else if (personIsFrom) {
-        role = "CHILD";
-        label =
-          relative.gender === "MALE"
-            ? "Con trai"
-            : relative.gender === "FEMALE"
-              ? "Con gái"
-              : "Con";
-      } else {
-        role = "PARENT";
-        const parentLabel =
-          relative.gender === "MALE"
-            ? "Bố"
-            : relative.gender === "FEMALE"
-              ? "Mẹ"
-              : "Bố/mẹ";
-        label = `${parentLabel}${relation.parentKind === "ADOPTIVE" ? " nuôi" : ""}`;
-      }
+      const role: "PARENT" | "CHILD" | "SPOUSE" =
+        relation.typeCode === "SPOUSE" ? "SPOUSE" : personIsFrom ? "CHILD" : "PARENT";
+      // Nhãn theo từ chuẩn; giao diện ghép lại theo bộ xưng hô của người xem.
+      const label = directRelativeLabel(
+        (value, gender) => capitalize(directRoleTerm({}, value, gender)),
+        role,
+        relative.gender,
+        relation.parentKind,
+        relation.marriageStatus,
+      );
       relativesByTree.set(relation.treeId, [
         ...(relativesByTree.get(relation.treeId) ?? []),
         {
@@ -1195,38 +1236,23 @@ export class TreesService {
       code: membership.code,
       fullName: person.fullName,
       preferredName: person.preferredName,
-      aliases: person.aliases,
       gender: person.gender,
       avatarUrl: person.avatarUrl,
-      birthDate: iso(person.birthDate),
-      birthDatePrecision: person.birthDatePrecision,
+      birthDate: birthDateOf(person),
       birthPlace: person.birthPlace,
-      deathDate: iso(person.deathDate),
-      deathDatePrecision: person.deathDatePrecision,
+      deathDate: deathDateOf(person),
       deathPlace: person.deathPlace,
       isDeceased: person.isDeceased,
       hometown: person.hometown,
-      currentResidence: person.currentResidence,
-      nationality: person.nationality,
-      ethnicity: person.ethnicity,
-      religion: person.religion,
       occupation: person.occupation,
       title: person.title,
-      maidenName: person.maidenName,
-      education: person.education,
-      employer: person.employer,
       phone: person.phone,
       email: person.email,
       address: person.address,
-      bloodType: person.bloodType,
-      identificationCode: person.identificationCode,
-      socialLinks: person.socialLinks as Record<string, string> | null,
+      addressLocation: addressLocationOf(person),
       biography: person.biography,
       notes: person.notes,
       burialPlace: person.burialPlace,
-      deathLunarDay: person.deathLunarDay,
-      deathLunarMonth: person.deathLunarMonth,
-      deathLunarLeap: person.deathLunarLeap,
       assets: await personAssets(this.prisma, {
         personId,
         // Tư liệu trang cá nhân chỉ hiện ở gia phả tài khoản đó đã liên kết hồ sơ.
@@ -1253,10 +1279,8 @@ export class TreesService {
       canDelete: access.canDeletePerson(personId),
       canAddRelatives: access.canAddRelativesTo(personId),
       canInvite: access.canMap(personId),
-      hiddenFields: canSeeSelf
-        ? (normalizeHiddenFields(
-            membership.person.hiddenFields,
-          ) as HideablePersonField[])
+      privateFields: canSeeSelf
+        ? normalizePrivateFields(membership.person.privateFields)
         : null,
       otherTreeCount: Math.max(0, membership.person._count.familyTrees - 1),
     };
@@ -1299,17 +1323,19 @@ export class TreesService {
   /** Ghi hồ sơ người chưa liên kết tài khoản. Quyền đã kiểm tra trước. */
   async writePerson(
     personId: string,
-    current: {
-      deathLunarDay: number | null;
-      deathLunarMonth: number | null;
-    },
+    current: { isDeceased: boolean },
     body: UpdatePersonDto,
   ) {
     assertProfileWrite(body, current);
-    await this.prisma.person.update({
-      where: { id: personId },
-      data: profileWriteData(body) as Prisma.PersonUpdateInput,
-    });
+    // Hồ sơ có thể ở nhiều gia phả: kiểm tra quy tắc ở mọi gia phả chứa người này.
+    await this.prisma.$transaction(async (tx) =>
+      guardRules(tx, await treesOfPersons(tx, [personId]), body.acceptWarnings, () =>
+        tx.person.update({
+          where: { id: personId },
+          data: profileWriteData(body) as Prisma.PersonUpdateInput,
+        }),
+      ),
+    );
   }
 
   async personDeletionImpact(treeId: string, personId: string, userId: string) {
@@ -1352,9 +1378,13 @@ export class TreesService {
       select: { fullName: true },
     });
     const pieces = access.graph.disconnectedAfterPersonRemoval(personId);
-    await this.applyDeletion(access, pieces, mode, (tx) =>
-      this.removePersonTx(tx, treeId, personId),
-    );
+    const children = [...access.graph.childrenOf(personId)];
+    await this.applyDeletion(access, pieces, mode, async (tx) => {
+      await this.removePersonTx(tx, treeId, personId);
+      // Các con mất một cha/mẹ: dãy của họ đổi, giữ số nếu không trùng.
+      for (const childId of children)
+        await reconcileChildOrder(tx, treeId, childId, { kind: "keep" });
+    });
     await audit(this.prisma, {
       treeId,
       actorId: userId,

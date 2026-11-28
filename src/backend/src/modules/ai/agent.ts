@@ -90,7 +90,7 @@ export const toolDeclarations: FunctionDeclaration[] = [
   {
     name: "find_person",
     description:
-      "Tìm người trong dòng họ theo tên, tên gọi hoặc bí danh (không phân biệt dấu). Trả về danh sách người khớp kèm personId.",
+      "Tìm người trong dòng họ theo họ tên hoặc tên thường gọi (không phân biệt dấu). Trả về danh sách người khớp kèm personId.",
     parametersJsonSchema: {
       type: "object",
       properties: {
@@ -144,7 +144,7 @@ export const toolDeclarations: FunctionDeclaration[] = [
 const searchContentDeclaration: FunctionDeclaration = {
   name: "search_content",
   description:
-    'Tìm theo nghĩa trong tiểu sử, nghề nghiệp, quê quán, nơi ở, nơi an táng của mọi người trong dòng họ. Dùng cho câu hỏi về nội dung như "ai làm bác sĩ", "ai từng đi bộ đội".',
+    'Tìm theo nghĩa trong tiểu sử, nghề nghiệp, quê quán, nơi an táng của mọi người trong dòng họ. Dùng cho câu hỏi về nội dung như "ai làm bác sĩ", "ai từng đi bộ đội".',
   parametersJsonSchema: {
     type: "object",
     properties: {

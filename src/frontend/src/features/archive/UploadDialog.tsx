@@ -8,8 +8,11 @@ import {
   AlertCircle,
   CheckCircle2,
   FileUp,
+  Globe,
   Link2,
   Loader2,
+  Lock,
+  Plus,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -17,7 +20,6 @@ import { useRef, useState, type DragEvent } from "react";
 import { DialogShell } from "../family-tree/ManagementDialogs";
 import type { PickablePerson } from "../../components/ui/PersonPicker";
 import { Select } from "../../components/ui/Select";
-import { Switch } from "../../components/ui/Switch";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -33,7 +35,7 @@ import {
   uploadAssetFile,
   type AssetTarget,
 } from "./api";
-import { dayToIso, fileSize, kindIcon, kindLabel } from "./asset-utils";
+import { fileSize, kindIcon, kindLabel } from "./asset-utils";
 import { EventTagPicker, PeopleTagPicker, type PickableEvent } from "./TagPickers";
 
 type Item = {
@@ -43,13 +45,22 @@ type Item = {
   message?: string;
 };
 
+type LinkRow = {
+  id: string;
+  url: string;
+  status: "waiting" | "saving" | "done" | "error";
+  message?: string;
+};
+
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
+const newLinkRow = (): LinkRow => ({ id: Math.random().toString(36).slice(2), url: "", status: "waiting" });
+
 /**
- * Tải ảnh, video, tài liệu hoặc thêm liên kết.
+ * Tải ảnh, video, tài liệu hoặc thêm một hay nhiều liên kết, kèm mô tả chung (không bắt buộc).
  * - Kho của gia phả: gắn người, sự kiện, thêm vào album.
- * - Hồ sơ, trang cá nhân: chọn hiện hay ẩn (mặc định ẩn).
+ * - Hồ sơ, trang cá nhân: chọn Công khai hoặc Riêng tư (mặc định Riêng tư).
  */
 export function UploadDialog({
   target,
@@ -80,18 +91,17 @@ export function UploadDialog({
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [takenAt, setTakenAt] = useState("");
+  const [description, setDescription] = useState("");
   const [personIds, setPersonIds] = useState<string[]>(defaultPersonIds ?? []);
   const [eventIds, setEventIds] = useState<string[]>(defaultEventIds ?? []);
   const [albumId, setAlbumId] = useState(defaultAlbumId ?? "");
   const [isVisible, setIsVisible] = useState(false);
-  const [link, setLink] = useState({ url: "", title: "", description: "" });
-  const [linkError, setLinkError] = useState("");
+  const [links, setLinks] = useState<LinkRow[]>(() => [newLinkRow()]);
   const inputRef = useRef<HTMLInputElement>(null);
   const editableAlbums = (albums ?? []).filter((album) => album.canEdit);
 
   const meta = (): AssetMetaInput => ({
-    takenAt: dayToIso(takenAt),
+    description: description.trim() || null,
     ...(isArchive
       ? { personIds, eventIds, albumId: albumId || null }
       : { isVisible }),
@@ -113,13 +123,15 @@ export function UploadDialog({
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
-    if (event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
+    if (!busy && event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
   };
 
   const setItem = (id: string, patch: Partial<Item>) =>
     setItems((current) =>
       current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
     );
+  const setLink = (id: string, patch: Partial<LinkRow>) =>
+    setLinks((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
   const uploadAll = async () => {
     setBusy(true);
@@ -138,27 +150,31 @@ export function UploadDialog({
     setBusy(false);
   };
 
-  const saveLink = async () => {
-    setLinkError("");
+  /** Lưu lần lượt từng liên kết. Liên kết lỗi ở lại để sửa, liên kết đã lưu không gửi lại. */
+  const saveLinks = async () => {
     setBusy(true);
-    try {
-      const asset = await addAssetLink(target, {
-        ...meta(),
-        url: link.url.trim(),
-        title: link.title.trim() || null,
-        description: link.description.trim() || null,
-      });
-      onUploaded(asset);
-      onClose();
-    } catch (error) {
-      setLinkError(errorText(error));
-    } finally {
-      setBusy(false);
+    const payload = meta();
+    let failed = 0;
+    for (const row of links) {
+      if (row.status === "done" || !row.url.trim()) continue;
+      setLink(row.id, { status: "saving", message: undefined });
+      try {
+        const asset = await addAssetLink(target, { ...payload, url: row.url.trim() });
+        setLink(row.id, { status: "done" });
+        onUploaded(asset);
+      } catch (error) {
+        failed += 1;
+        setLink(row.id, { status: "error", message: errorText(error) });
+      }
     }
+    setBusy(false);
+    if (!failed) onClose();
   };
 
   const waiting = items.filter((item) => item.status === "waiting").length;
-  const finished = items.length > 0 && items.every((item) => item.status === "done" || item.status === "error");
+  const finished =
+    items.length > 0 && items.every((item) => item.status === "done" || item.status === "error");
+  const pendingLinks = links.filter((row) => row.status !== "done" && row.url.trim()).length;
 
   return (
     <DialogShell title="Thêm tư liệu" onClose={busy ? () => {} : onClose} wide={isArchive}>
@@ -187,31 +203,34 @@ export function UploadDialog({
         <div className="grid content-start gap-3">
           {tab === "files" ? (
             <>
+              {/* Bấm vào vùng này hoặc kéo thả tệp vào để chọn tệp. */}
               <div
+                role="button"
+                tabIndex={busy ? -1 : 0}
+                aria-disabled={busy}
+                aria-label="Chọn tệp để tải lên"
+                onClick={() => !busy && inputRef.current?.click()}
+                onKeyDown={(event) => {
+                  if (busy || (event.key !== "Enter" && event.key !== " ")) return;
+                  event.preventDefault();
+                  inputRef.current?.click();
+                }}
                 onDragOver={(event) => {
                   event.preventDefault();
                   setDragging(true);
                 }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={onDrop}
-                className={`grid place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors ${dragging ? "border-focus bg-[#eef6f0]" : "border-border-default bg-white"}`}
+                className={`grid cursor-pointer place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors hover:border-focus focus-visible:border-focus focus-visible:outline-none ${dragging ? "border-focus bg-[#eef6f0]" : "border-border-default bg-white"} ${busy ? "cursor-default opacity-60" : ""}`}
               >
                 <Upload size={26} className="text-accent-deep" />
-                <p className="m-0 text-sm font-semibold">Kéo thả tệp vào đây</p>
+                <p className="m-0 text-sm font-semibold">Bấm để chọn tệp, hoặc kéo thả tệp vào đây</p>
                 <p className="m-0 text-xs text-ink-subtle">
                   Ảnh tối đa {Math.round(limits.imageBytes / 1048576)} MB, video{" "}
                   {Math.round(limits.videoBytes / 1048576)} MB, tài liệu (
                   {limits.documentFormats.join(", ")}){" "}
                   {Math.round(limits.documentBytes / 1048576)} MB.
                 </p>
-                <button
-                  type="button"
-                  className={compactSecondaryButtonClass}
-                  disabled={busy}
-                  onClick={() => inputRef.current?.click()}
-                >
-                  Chọn tệp
-                </button>
                 <input
                   ref={inputRef}
                   type="file"
@@ -270,59 +289,68 @@ export function UploadDialog({
               )}
             </>
           ) : (
-            <>
-              <label className={formLabelClass}>
-                Địa chỉ liên kết *
-                <input
-                  className={formInputClass}
-                  type="url"
-                  inputMode="url"
-                  placeholder="https://…"
-                  value={link.url}
+            <div className={formLabelClass}>
+              Địa chỉ liên kết
+              <div className="grid gap-2">
+                {links.map((row, index) => (
+                  <div key={row.id} className="grid gap-1">
+                    <div className="flex items-center gap-2">
+                      <input
+                        className={`${formInputClass} min-w-0 flex-1`}
+                        type="url"
+                        inputMode="url"
+                        aria-label={`Liên kết ${index + 1}`}
+                        placeholder="https://…"
+                        value={row.url}
+                        disabled={busy || row.status === "done"}
+                        onChange={(event) =>
+                          setLink(row.id, { url: event.target.value, status: "waiting", message: undefined })
+                        }
+                      />
+                      {row.status === "saving" && (
+                        <Loader2 size={17} className="animate-spin text-accent-deep" />
+                      )}
+                      {row.status === "done" && <CheckCircle2 size={17} className="text-[#2f7a4d]" />}
+                      {row.status !== "done" && links.length > 1 && !busy && (
+                        <button
+                          type="button"
+                          className="cursor-pointer border-0 bg-transparent text-ink-subtle"
+                          aria-label={`Bỏ liên kết ${index + 1}`}
+                          onClick={() => setLinks((current) => current.filter((entry) => entry.id !== row.id))}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                    {row.status === "error" && (
+                      <span className="text-xs font-normal text-[#a33d32]">{row.message}</span>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className={`${compactSecondaryButtonClass} justify-self-start`}
                   disabled={busy}
-                  onChange={(event) => setLink({ ...link, url: event.target.value })}
-                />
-              </label>
-              <label className={formLabelClass}>
-                Tiêu đề
-                <input
-                  className={formInputClass}
-                  placeholder="Để trống thì lấy tiêu đề của trang"
-                  value={link.title}
-                  maxLength={300}
-                  disabled={busy}
-                  onChange={(event) => setLink({ ...link, title: event.target.value })}
-                />
-              </label>
-              <label className={formLabelClass}>
-                Mô tả
-                <textarea
-                  className={formTextareaClass}
-                  rows={3}
-                  maxLength={5000}
-                  value={link.description}
-                  disabled={busy}
-                  onChange={(event) => setLink({ ...link, description: event.target.value })}
-                />
-              </label>
-              {linkError && <p className="m-0 text-sm text-[#a33d32]">{linkError}</p>}
-            </>
+                  onClick={() => setLinks((current) => [...current, newLinkRow()])}
+                >
+                  <Plus size={15} /> Thêm liên kết
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
         <div className="grid content-start gap-3">
           <label className={formLabelClass}>
-            Ngày của tư liệu
-            <input
-              type="date"
-              className={formInputClass}
-              value={takenAt}
+            Mô tả
+            <textarea
+              className={formTextareaClass}
+              rows={3}
+              maxLength={5000}
+              value={description}
               disabled={busy}
-              onChange={(event) => setTakenAt(event.target.value)}
+              onChange={(event) => setDescription(event.target.value)}
             />
-            <span className="text-xs font-normal text-ink-subtle">
-              Ngày chụp, ngày ban hành… Để trống thì dùng ngày tải lên.
-            </span>
           </label>
           {isArchive ? (
             <>
@@ -362,13 +390,29 @@ export function UploadDialog({
               )}
             </>
           ) : (
-            <Switch
-              checked={isVisible}
-              disabled={busy}
-              onChange={setIsVisible}
-              label="Hiện trong kho lưu trữ"
-              description="Tắt thì chỉ bạn (chủ hồ sơ) thấy. Bật thì mọi thành viên của các gia phả có hồ sơ này đều xem được."
-            />
+            <div className={formLabelClass}>
+              Hiển thị
+              <Select
+                label="Hiển thị"
+                value={isVisible ? "public" : "private"}
+                disabled={busy}
+                onChange={(value) => setIsVisible(value === "public")}
+                options={[
+                  {
+                    value: "private",
+                    label: "Riêng tư",
+                    icon: Lock,
+                    description: "Chỉ bạn (chủ hồ sơ) thấy",
+                  },
+                  {
+                    value: "public",
+                    label: "Công khai",
+                    icon: Globe,
+                    description: "Thành viên các gia phả có hồ sơ này xem được",
+                  },
+                ]}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -391,10 +435,11 @@ export function UploadDialog({
           <button
             type="button"
             className={compactPrimaryButtonClass}
-            disabled={busy || !link.url.trim()}
-            onClick={() => void saveLink()}
+            disabled={busy || !pendingLinks}
+            onClick={() => void saveLinks()}
           >
-            <Link2 size={15} /> {busy ? "Đang lưu…" : "Thêm liên kết"}
+            <Link2 size={15} />{" "}
+            {busy ? "Đang lưu…" : `Thêm${pendingLinks > 1 ? ` ${pendingLinks}` : ""} liên kết`}
           </button>
         )}
       </footer>

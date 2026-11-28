@@ -5,11 +5,13 @@ import type {
   TreeRole,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
-import { redactPerson } from "../access/person-privacy.js";
+import { treeLocation } from "../access/tree-summary.js";
+import { PERSON_DATE_SELECT, toSnapshotRow } from "../ai/tree-snapshot.js";
 import {
   founder,
   treeStats,
   upcomingAnniversaries,
+  UPCOMING_LIMIT,
   type OverviewSnapshot,
 } from "./overview-stats.js";
 
@@ -17,22 +19,14 @@ const personSelect = {
   id: true,
   fullName: true,
   preferredName: true,
-  aliases: true,
   gender: true,
-  birthDate: true,
-  birthDatePrecision: true,
-  deathDate: true,
-  deathDatePrecision: true,
+  ...PERSON_DATE_SELECT,
   isDeceased: true,
   occupation: true,
   hometown: true,
-  currentResidence: true,
   burialPlace: true,
   biography: true,
-  deathLunarDay: true,
-  deathLunarMonth: true,
-  deathLunarLeap: true,
-  hiddenFields: true,
+  privateFields: true,
 } as const;
 
 @Injectable()
@@ -55,52 +49,50 @@ export class OverviewService {
         message: "Không tìm thấy gia phả",
       });
     const now = new Date();
-    const [persons, relationships, events, latestBook] = await Promise.all([
-      this.prisma.person.findMany({
-        where: { familyTrees: { some: { treeId } } },
-        select: personSelect,
-      }),
-      this.prisma.relationship.findMany({
-        where: { treeId },
-        select: {
-          typeCode: true,
-          fromPersonId: true,
-          toPersonId: true,
-          parentKind: true,
-          birthOrder: true,
-          marriageStatus: true,
-          marriageOrder: true,
-        },
-      }),
-      this.prisma.familyEvent.findMany({
-        where: { treeId, startAt: { gte: now } },
-        orderBy: { startAt: "asc" },
-        take: 4,
-        select: {
-          id: true,
-          title: true,
-          category: true,
-          startAt: true,
-          location: true,
-        },
-      }),
-      this.prisma.familyBookFile.findFirst({
-        where: { treeId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, name: true, createdAt: true },
-      }),
-    ]);
-    // Trang tổng quan hiện cho mọi thành viên: trường đang ẩn không được dùng.
+    const [persons, relationships, events, latestBook, linkedAccounts] =
+      await Promise.all([
+        this.prisma.person.findMany({
+          where: { familyTrees: { some: { treeId } } },
+          select: personSelect,
+        }),
+        this.prisma.relationship.findMany({
+          where: { treeId },
+          select: {
+            typeCode: true,
+            fromPersonId: true,
+            toPersonId: true,
+            parentKind: true,
+            birthOrder: true,
+            marriageStatus: true,
+            marriageOrder: true,
+          },
+        }),
+        this.prisma.familyEvent.findMany({
+          where: { treeId, startAt: { gte: now } },
+          orderBy: { startAt: "asc" },
+          take: UPCOMING_LIMIT,
+          select: {
+            id: true,
+            title: true,
+            category: true,
+            startAt: true,
+            location: true,
+          },
+        }),
+        this.prisma.familyBookFile.findFirst({
+          where: { treeId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, name: true, createdAt: true },
+        }),
+        this.prisma.membership.count({
+          where: { treeId, personId: { not: null } },
+        }),
+      ]);
+    // Trang tổng quan hiện cho mọi thành viên: trường Riêng tư không được dùng.
     const snapshot: OverviewSnapshot = {
       treeId,
       treeName: tree.name,
-      persons: persons.map((person) => {
-        const { hiddenFields: _hidden, ...visible } = redactPerson(
-          person,
-          false,
-        );
-        return visible;
-      }),
+      persons: persons.map(toSnapshotRow),
       relationships,
     };
     return {
@@ -109,6 +101,7 @@ export class OverviewService {
         name: tree.name,
         description: tree.description,
         originPlace: tree.originPlace,
+        location: treeLocation(tree),
         originStory: tree.originStory,
         clanRules: tree.clanRules,
         coverUrl: tree.coverUrl,
@@ -117,7 +110,11 @@ export class OverviewService {
         createdBy: { name: tree.createdBy.name },
       },
       myRole: (tree.memberships[0]?.role ?? "GUEST") as TreeRole,
-      stats: treeStats(snapshot, tree._count.memberships),
+      stats: treeStats(
+        snapshot,
+        { total: tree._count.memberships, linked: linkedAccounts },
+        now,
+      ),
       founder: founder(snapshot),
       upcomingAnniversaries: upcomingAnniversaries(snapshot, now),
       upcomingEvents: events.map((event) => ({

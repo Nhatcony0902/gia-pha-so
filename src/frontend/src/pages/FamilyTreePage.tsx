@@ -4,8 +4,8 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
 } from "@family-tree/shared-types";
-import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ImageDown, LoaderCircle, Plus } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -27,6 +27,7 @@ import {
 } from "../features/family-tree/permissions";
 import { FamilyDiagram } from "../features/family-tree/FamilyDiagram";
 import {
+  EmptySidebar,
   PersonSidebar,
   RelationshipSidebar,
 } from "../features/family-tree/PersonSidebar";
@@ -36,6 +37,11 @@ import {
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
 import { RelationshipList } from "../features/family-tree/RelationshipList";
+import {
+  RuleWarningsDeclined,
+  ruleErrorText,
+  withRuleWarnings,
+} from "../features/rules/rule-warnings";
 import { useKinshipTerms, useMyKinship } from "../features/kinship/useKinship";
 import { capitalize } from "@family-tree/shared-types/kinship";
 import {
@@ -60,6 +66,10 @@ export function FamilyTreePage({
   const relationshipKey = searchParams.get("relationship");
   const activeTab = view;
   const [personChoiceOpen, setPersonChoiceOpen] = useState(false);
+  /** Sơ đồ gắn hàm mở hộp xuất ảnh vào đây; nút Xuất ảnh ở thanh trên gọi nó. */
+  const exportRef = useRef<(() => void) | null>(null);
+  /** Bảng thông tin bên phải của sơ đồ: mỗi lần vào trang đều ẩn, bấm nút ở thanh công cụ để mở. */
+  const [panelOpen, setPanelOpen] = useState(false);
   const [relationshipEditor, setRelationshipEditor] = useState<
     PrimitiveRelationship | "new" | null
   >(null);
@@ -77,20 +87,21 @@ export function FamilyTreePage({
   const myKinship = useMyKinship(graph.data);
   const saveRelationship = useMutation({
     mutationFn: (input: RelationshipInput) =>
-      relationshipEditor === "new" || !relationshipEditor
-        ? createRelationship(treeId, input)
-        : updateRelationship(treeId, relationshipEditor.id, input),
+      withRuleWarnings(notice.confirm, (acceptWarnings) =>
+        relationshipEditor === "new" || !relationshipEditor
+          ? createRelationship(treeId, { ...input, acceptWarnings })
+          : updateRelationship(treeId, relationshipEditor.id, { ...input, acceptWarnings }),
+      ),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["tree-graph", treeId] });
       client.invalidateQueries({ queryKey: ["person", treeId] });
       setRelationshipEditor(null);
       notice.toast("Đã lưu quan hệ", "success");
     },
-    onError: (error) =>
-      notice.alert(
-        "Không thể lưu quan hệ",
-        error instanceof Error ? error.message : "Vui lòng thử lại",
-      ),
+    onError: (error) => {
+      if (error instanceof RuleWarningsDeclined) return;
+      notice.alert("Không thể lưu quan hệ", ruleErrorText(error));
+    },
   });
   const deletion = useDeletion(treeId, () => closeSidebar());
   const deletingRelationshipId =
@@ -219,12 +230,17 @@ export function FamilyTreePage({
         graph.data?.nodes.find((node) => node.id === personId)?.fullName ??
         "thành viên này",
     });
-  const selectedOpen = Boolean(selectedId || selectedRelationship);
+  // Trên sơ đồ, bảng thông tin ẩn/hiện như menu: đang ẩn thì bấm vào người chỉ chọn, không mở bảng.
+  // Danh sách thành viên/quan hệ: bấm một dòng là mở bảng như trước.
+  const panelToggleable = activeTab === "tree";
+  const hasSelection = Boolean(selectedId || selectedRelationship);
+  const selectedOpen = panelToggleable ? panelOpen : hasSelection;
+  const hidePanel = panelToggleable ? () => setPanelOpen(false) : closeSidebar;
 
   if (graph.isLoading)
     return (
       <main className={routeStateClass}>
-        <div className="size-10 animate-[spin_0.8s_linear_infinite] rounded-full border-[3px] border-focus border-t-accent" />
+        <LoaderCircle size={36} className="animate-spin text-focus" aria-hidden="true" />
         <p>Đang dựng sơ đồ gia phả…</p>
       </main>
     );
@@ -260,8 +276,8 @@ export function FamilyTreePage({
   return (
     <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
       <PageBreadcrumbBar
-        headerClassName="z-3 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5"
-        contentClassName="w-full justify-between gap-4"
+        headerClassName="@container z-3 border-b border-border-default bg-surface-soft px-5"
+        contentClassName="w-full min-w-0 justify-between gap-4"
         items={[
           { label: graph.data.tree.name, to: `/trees/${treeId}/overview` },
           {
@@ -274,8 +290,12 @@ export function FamilyTreePage({
           },
         ]}
       >
-        <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-[#5d7167] min-[801px]:w-auto">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {/*
+          Header luôn một hàng: hẹp thì ẩn số liệu, hẹp nữa thì nút chỉ còn biểu tượng
+          (đo theo bề ngang header, không theo màn hình, vì còn sidebar trái).
+        */}
+        <div className="flex shrink-0 items-center gap-4 text-[0.84rem] text-[#5d7167]">
+          <div className="flex items-center gap-x-4 whitespace-nowrap @max-[60rem]:hidden">
             {activeTab !== "relationships" && (
               <span>{graph.data.tree.personCount} thành viên</span>
             )}
@@ -283,10 +303,27 @@ export function FamilyTreePage({
               <span>{graph.data.edges.length} quan hệ</span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
+            {activeTab === "tree" && (
+              <button
+                type="button"
+                className={compactSecondaryButtonClass}
+                disabled={!graph.data.nodes.length}
+                title={
+                  graph.data.nodes.length
+                    ? "Xuất sơ đồ đang xem thành ảnh PNG, JPG hoặc SVG"
+                    : "Gia phả chưa có ai để xuất ảnh"
+                }
+                onClick={() => exportRef.current?.()}
+              >
+                <ImageDown size={16} />
+                <span className="whitespace-nowrap @max-[44rem]:sr-only">Xuất ảnh</span>
+              </button>
+            )}
             {canAddPerson && activeTab !== "relationships" && (
               <button
                 type="button"
+                title="Thêm thành viên"
                 className={compactPrimaryButtonClass}
                 onClick={() =>
                   isOwner
@@ -294,7 +331,8 @@ export function FamilyTreePage({
                     : navigate(`/trees/${treeId}/persons/new?mode=new`)
                 }
               >
-                <Plus size={16} /> Thêm thành viên
+                <Plus size={16} />
+                <span className="whitespace-nowrap @max-[44rem]:sr-only">Thêm thành viên</span>
               </button>
             )}
             {canAddRelationship && activeTab !== "members" && (
@@ -306,10 +344,11 @@ export function FamilyTreePage({
                 title={
                   graph.data.nodes.length < 2
                     ? "Cần ít nhất hai thành viên để tạo quan hệ"
-                    : undefined
+                    : "Thêm quan hệ"
                 }
               >
-                <Plus size={16} /> Thêm quan hệ
+                <Plus size={16} />
+                <span className="whitespace-nowrap @max-[44rem]:sr-only">Thêm quan hệ</span>
               </button>
             )}
           </div>
@@ -333,6 +372,9 @@ export function FamilyTreePage({
               }
               kinship={myKinship}
               terms={terms}
+              panelOpen={panelOpen}
+              onPanelToggle={() => setPanelOpen((open) => !open)}
+              exportRef={exportRef}
             />
           </section>
         ) : activeTab === "members" ? (
@@ -357,12 +399,15 @@ export function FamilyTreePage({
             canEdit={relationshipEditable}
           />
         )}
-        {selectedId && (
+        {selectedOpen && !hasSelection && <EmptySidebar />}
+        {selectedOpen && selectedId && (
           <PersonSidebar
             treeId={treeId}
             person={detail.data}
             loading={detail.isLoading}
-            onClose={closeSidebar}
+            onClose={hidePanel}
+            // Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên không cần nút đóng.
+            closable={!panelToggleable}
             onSelectPerson={selectPerson}
             kinship={{
               linked: myKinship.linked,
@@ -377,11 +422,12 @@ export function FamilyTreePage({
               : {})}
           />
         )}
-        {selectedRelationship && (
+        {selectedOpen && selectedRelationship && (
           <RelationshipSidebar
             {...selectedRelationship}
             readOnly={!selectedRelationshipEditable}
-            onClose={closeSidebar}
+            onClose={hidePanel}
+            closable={!panelToggleable}
             onSelectPerson={selectPerson}
             onEdit={setRelationshipEditor}
             onDelete={(relationship) =>
@@ -405,6 +451,7 @@ export function FamilyTreePage({
         <RelationshipFormDialog
           key={relationshipEditor === "new" ? "new" : relationshipEditor.id}
           persons={graph.data.nodes}
+          edges={graph.data.edges}
           relationship={
             relationshipEditor === "new" ? undefined : relationshipEditor
           }

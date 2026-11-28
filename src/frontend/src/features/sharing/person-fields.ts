@@ -1,77 +1,22 @@
-import type { HideablePersonField } from "@family-tree/shared-types";
+import type { PersonPrivacyField } from "@family-tree/shared-types";
+import {
+  privacyFieldLabel,
+  SENSITIVE_PRIVACY_FIELDS,
+} from "@family-tree/shared-types/person";
 
-/** Nhãn của các trường ẩn được, đồng bộ với HIDEABLE_FIELDS ở backend. */
-export const hideableFieldLabel: Record<HideablePersonField, string> = {
+/**
+ * Nhãn của các trường hồ sơ hiện trên thẻ, trang công khai và form (gồm cả tên thường gọi và
+ * ngày giỗ, là trường tính ra từ ngày mất).
+ */
+export const personFieldLabel: Record<
+  PersonPrivacyField | "preferredName" | "email" | "deathLunar",
+  string
+> = {
   preferredName: "Tên thường gọi",
-  aliases: "Tên khác",
-  title: "Danh xưng",
-  maidenName: "Tên thời con gái",
-  birthDate: "Ngày sinh",
-  birthPlace: "Nơi sinh",
-  deathDate: "Ngày mất",
-  deathPlace: "Nơi mất",
-  burialPlace: "Nơi an táng",
-  deathLunar: "Ngày giỗ âm lịch",
-  hometown: "Quê quán",
-  currentResidence: "Nơi ở hiện tại",
-  address: "Địa chỉ",
-  nationality: "Quốc tịch",
-  ethnicity: "Dân tộc",
-  religion: "Tôn giáo",
-  occupation: "Nghề nghiệp",
-  employer: "Nơi làm việc",
-  education: "Học vấn",
-  phone: "Số điện thoại",
+  ...privacyFieldLabel,
   email: "Email",
-  socialLinks: "Mạng xã hội",
-  bloodType: "Nhóm máu",
-  identificationCode: "Số giấy tờ tùy thân",
-  biography: "Tiểu sử",
-  notes: "Ghi chú",
+  deathLunar: "Ngày giỗ",
 };
 
-/** Trường nhạy cảm: mặc định ẩn, hiện thì có cảnh báo. */
-export const SENSITIVE_FIELDS: HideablePersonField[] = [
-  "phone",
-  "email",
-  "address",
-  "currentResidence",
-  "identificationCode",
-  "bloodType",
-  "socialLinks",
-  "employer",
-];
-
-/** Cột của form hồ sơ ứng với khóa ẩn/hiện. */
-export const fieldVisibilityKey: Record<string, HideablePersonField> = {
-  preferredName: "preferredName",
-  aliases: "aliases",
-  title: "title",
-  maidenName: "maidenName",
-  birthDate: "birthDate",
-  birthDatePrecision: "birthDate",
-  birthPlace: "birthPlace",
-  deathDate: "deathDate",
-  deathDatePrecision: "deathDate",
-  deathPlace: "deathPlace",
-  burialPlace: "burialPlace",
-  deathLunarDay: "deathLunar",
-  deathLunarMonth: "deathLunar",
-  deathLunarLeap: "deathLunar",
-  hometown: "hometown",
-  currentResidence: "currentResidence",
-  address: "address",
-  nationality: "nationality",
-  ethnicity: "ethnicity",
-  religion: "religion",
-  occupation: "occupation",
-  employer: "employer",
-  education: "education",
-  phone: "phone",
-  email: "email",
-  socialLinks: "socialLinks",
-  bloodType: "bloodType",
-  identificationCode: "identificationCode",
-  biography: "biography",
-  notes: "notes",
-};
+/** Thông tin liên hệ (trừ email, luôn công khai): mặc định Riêng tư khi tạo hồ sơ. */
+export const SENSITIVE_FIELDS: readonly PersonPrivacyField[] = SENSITIVE_PRIVACY_FIELDS;

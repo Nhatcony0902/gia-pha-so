@@ -278,7 +278,7 @@ export function KinshipSettingsPage() {
     <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <PageBreadcrumbBar
         items={[{ label: "Cách xưng hô" }]}
-        headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+        headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
       />
       <PageHeading title="Cách xưng hô" eyebrow="CÀI ĐẶT TÀI KHOẢN" className="mb-2" />
       <p className="mt-0 mb-5 max-w-3xl text-sm leading-6 text-ink-muted">
@@ -300,7 +300,7 @@ export function KinshipSettingsPage() {
         <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <aside className={`${surfaceCardClass} grid gap-4 p-3 lg:sticky lg:top-[calc(var(--app-header-h)+1rem)]`}>
             <section className="grid gap-1">
-              <h2 className="m-0 px-2 pt-1 text-xs font-bold tracking-[0.1em] text-ink-label uppercase">
+              <h2 className="m-0 px-2 pt-1 text-xs font-bold text-ink-label">
                 Bộ có sẵn
               </h2>
               {KINSHIP_PRESETS.map((item) => (
@@ -316,7 +316,7 @@ export function KinshipSettingsPage() {
             </section>
             <section className="grid gap-1 border-t border-border-default pt-3">
               <div className="flex items-center justify-between gap-2 px-2">
-                <h2 className="m-0 text-xs font-bold tracking-[0.1em] text-ink-label uppercase">
+                <h2 className="m-0 text-xs font-bold text-ink-label">
                   Bộ tự tạo ({rules.length}/{data.maxRules})
                 </h2>
               </div>

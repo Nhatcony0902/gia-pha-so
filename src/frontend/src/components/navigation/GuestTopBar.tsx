@@ -7,7 +7,7 @@ import { compactPrimaryButtonClass } from "../../lib/ui-classes";
 export function GuestTopBar() {
   const { isInitializing } = useAuth();
   return (
-    <header className="sticky top-0 z-30 h-16 border-b border-border-default bg-[rgba(255,255,255,0.96)] text-ink backdrop-blur-[14px]">
+    <header className="sticky top-0 z-30 h-16 border-b border-border-default bg-white text-ink">
       <nav
         className="mx-auto flex h-full max-w-[100rem] items-center gap-3 px-4"
         aria-label="Điều hướng chính"

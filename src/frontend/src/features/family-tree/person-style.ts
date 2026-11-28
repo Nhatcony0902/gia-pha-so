@@ -6,20 +6,17 @@ import type { DiagramColors } from "@family-tree/shared-types/diagram";
  * (không chỉ dựa vào màu), người đã mất bằng viền đứt và dấu †, không làm mờ cả thẻ.
  */
 
-export const UNKNOWN_GENDER_COLOR = "#8a9690";
-
 export const genderSymbol: Record<Gender, string> = {
   MALE: "♂",
   FEMALE: "♀",
   OTHER: "⚧",
-  UNKNOWN: "?",
 };
 
+/** "Khác" gồm cả trường hợp chưa xác định giới tính. */
 export const genderLabel: Record<Gender, string> = {
   MALE: "Nam",
   FEMALE: "Nữ",
   OTHER: "Khác",
-  UNKNOWN: "Chưa rõ",
 };
 
 export const DECEASED_MARK = "†";
@@ -27,8 +24,7 @@ export const DECEASED_MARK = "†";
 export function genderColor(colors: DiagramColors, gender: Gender) {
   if (gender === "MALE") return colors.male;
   if (gender === "FEMALE") return colors.female;
-  if (gender === "OTHER") return colors.other;
-  return UNKNOWN_GENDER_COLOR;
+  return colors.other;
 }
 
 /** Màu của đời (tính từ 0). Hết bảng màu thì lặp lại, nhãn "Đời N" luôn hiện kèm để không nhầm. */

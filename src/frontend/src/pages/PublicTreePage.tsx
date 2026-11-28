@@ -1,16 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import type { HideablePersonField, PersonNode } from "@family-tree/shared-types";
+import type {
+  DeathDate,
+  PartialDate,
+  PersonNode,
+  PersonPrivacyField,
+} from "@family-tree/shared-types";
+import {
+  deathDateSolar,
+  formatDeathDate,
+  formatLunar,
+  formatPartialDate,
+  lunarAnniversaryOf,
+} from "@family-tree/shared-types/person";
 import { Search, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Avatar } from "../components/ui/Avatar";
 import { getPublicPerson, getPublicTree } from "../features/sharing/api";
-import { hideableFieldLabel } from "../features/sharing/person-fields";
+import { personFieldLabel } from "../features/sharing/person-fields";
 import { DialogShell } from "../features/family-tree/ManagementDialogs";
+import { MapLink } from "../features/location/MapLink";
 import { formInputClass, surfaceCardClass } from "../lib/ui-classes";
 
-const year = (value: string | null) => (value ? value.slice(0, 4) : "?");
+const year = (value: PartialDate | null) => (value ? String(value.year) : "?");
 
-/** Xem gia phả công khai, không cần đăng nhập. Chỉ có thông tin chưa bị ẩn. */
+/** Xem gia phả công khai, không cần đăng nhập. Chỉ có thông tin Công khai. */
 export function PublicTreePage() {
   const { treeId = "" } = useParams();
   const [search, setSearch] = useState("");
@@ -72,7 +86,7 @@ export function PublicTreePage() {
           <img src={data.tree.coverUrl} alt="" className="h-40 w-full object-cover" />
         )}
         <div className="grid gap-2 p-5">
-          <p className="m-0 text-xs font-bold tracking-[0.13em] text-accent uppercase">
+          <p className="m-0 text-xs font-bold text-accent">
             Gia phả công khai
           </p>
           <h1 className="m-0 font-display text-3xl">{data.tree.name}</h1>
@@ -81,6 +95,7 @@ export function PublicTreePage() {
             <span className="inline-flex items-center gap-1">
               <Users size={14} /> {data.tree.personCount} người
             </span>
+            {data.tree.location && <MapLink point={data.tree.location} directions />}
           </p>
           {data.tree.description && (
             <p className="m-0 max-w-3xl whitespace-pre-line text-sm">
@@ -111,13 +126,13 @@ export function PublicTreePage() {
                   onClick={() => setSelected(person.id)}
                   className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-default bg-white p-3 text-left hover:border-accent"
                 >
-                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-bold">
-                    {person.avatarUrl ? (
-                      <img src={person.avatarUrl} alt="" className="size-full object-cover" />
-                    ) : (
-                      person.fullName[0]
-                    )}
-                  </span>
+                  <Avatar
+                    name={person.fullName}
+                    src={person.avatarUrl}
+                    gender={person.gender}
+                    deceased={person.isDeceased}
+                    size="md"
+                  />
                   <span className="min-w-0 text-sm">
                     <strong className="block truncate">
                       <small className="mr-1 font-normal text-ink-subtle">
@@ -127,7 +142,7 @@ export function PublicTreePage() {
                     </strong>
                     <span className="text-ink-subtle">
                       {person.birthDate || person.isDeceased
-                        ? `${year(person.birthDate)}${person.isDeceased ? ` – ${year(person.deathDate)}` : ""}`
+                        ? `${year(person.birthDate)}${person.isDeceased ? ` – ${year(deathDateSolar(person.deathDate))}` : ""}`
                         : ""}
                     </span>
                   </span>
@@ -161,15 +176,22 @@ function PublicPersonDialog({
     queryKey: ["public-person", treeId, personId],
     queryFn: () => getPublicPerson(treeId, personId),
   });
-  const show = (value: unknown): string => {
-    if (Array.isArray(value)) return value.join(", ");
-    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value))
-      return new Date(value).toLocaleDateString("vi-VN");
+  const show = (key: PersonPrivacyField, value: unknown): string => {
+    if (key === "birthDate") return formatPartialDate(value as PartialDate) ?? "";
+    if (key === "deathDate") {
+      const death = value as DeathDate;
+      const lunar = lunarAnniversaryOf({ deathDate: death });
+      return [
+        formatDeathDate(death),
+        lunar ? `Ngày giỗ: ${formatLunar(lunar.day, lunar.month, false)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
     if (value && typeof value === "object")
-      return Object.values(value)
-        .filter((item) => item !== null && item !== false && item !== "YEAR" && item !== "DAY" && item !== "MONTH")
-        .map(show)
-        .join(" ");
+      return Object.entries(value)
+        .map(([label, url]) => `${label}: ${String(url)}`)
+        .join("\n");
     return String(value);
   };
   return (
@@ -177,11 +199,11 @@ function PublicPersonDialog({
       {person.isLoading && <p>Đang tải…</p>}
       {person.data && (
         <dl className="m-0 grid gap-2 text-sm sm:grid-cols-[12rem_1fr]">
-          {(Object.entries(person.data.fields) as Array<[HideablePersonField, unknown]>).map(
+          {(Object.entries(person.data.fields) as Array<[PersonPrivacyField, unknown]>).map(
             ([key, value]) => (
               <div key={key} className="contents">
-                <dt className="font-semibold text-ink-muted">{hideableFieldLabel[key]}</dt>
-                <dd className="m-0 whitespace-pre-line">{show(value)}</dd>
+                <dt className="font-semibold text-ink-muted">{personFieldLabel[key]}</dt>
+                <dd className="m-0 whitespace-pre-line">{show(key, value)}</dd>
               </div>
             ),
           )}

@@ -18,7 +18,7 @@
     "@tanstack/react-query": "^5.66.8",
     "@xyflow/react": "^12.12.0",
     "elkjs": "^0.12.0",
-    "jspdf": "^4.2.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.56.0",
     "modern-screenshot": "^4.7.0",
     "react": "^18.3.1",
@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
+    "@types/leaflet": "^1.9.23",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

@@ -1,4 +1,7 @@
 import type { Gender } from "@family-tree/shared-types";
+import type { CSSProperties, ReactNode } from "react";
+import { genderColor, tint } from "../../features/family-tree/person-style";
+import { useDiagramPreferences } from "../../features/family-tree/useDiagramPreferences";
 
 const sizeClass = {
   xs: "size-6 text-[0.6rem]",
@@ -6,25 +9,16 @@ const sizeClass = {
   md: "size-10 text-sm",
   lg: "size-14 text-lg",
   xl: "size-20 text-2xl",
+  "2xl": "size-28 text-3xl",
+  "3xl": "size-35 text-4xl",
 } as const;
 
-const genderTone: Record<Gender, string> = {
-  MALE: "bg-[#dbe8f0] text-[#2f6177]",
-  FEMALE: "bg-[#f3e1e8] text-[#8a4462]",
-  OTHER: "bg-[#e3ebe7] text-ink-soft",
-  UNKNOWN: "bg-[#e3ebe7] text-ink-soft",
-};
+export type AvatarSize = keyof typeof sizeClass;
 
-/** Màu nền cố định theo tên, dùng cho tài khoản (không có giới tính). */
-const accountTones = [
-  "bg-[#f6e7cc] text-[#7a571e]",
-  "bg-[#dcebe3] text-[#2f5c4c]",
-  "bg-[#e1e6f5] text-[#3b4a8a]",
-  "bg-[#f3e1e8] text-[#8a4462]",
-  "bg-[#e6eef2] text-[#2f6177]",
-];
+/** Màu cho tài khoản (không có giới tính): màu chủ đạo của ứng dụng. */
+const ACCOUNT_COLOR = "#52796e";
 
-const initialsOf = (name: string) =>
+export const initialsOf = (name: string) =>
   name
     .trim()
     .split(/\s+/)
@@ -33,30 +27,41 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
-/** Ảnh đại diện tròn; không có ảnh thì hiện chữ cái đầu trên nền theo giới tính hoặc theo tên. */
+/**
+ * Kiểu ảnh đại diện mặc định của mọi màn hình, lấy theo thẻ trên sơ đồ cây: nền nhạt và chữ cái
+ * đầu theo màu giới tính (màu trong cài đặt sơ đồ), không viền; người đã mất thì ngả xám.
+ */
+export function avatarStyle(color: string): CSSProperties {
+  return { background: tint(color, 0.82), color };
+}
+
+/** Ảnh đại diện tròn; không có ảnh thì hiện chữ cái đầu (họ tên: hai chữ cuối). */
 export function Avatar({
   name,
   src,
   gender,
+  deceased = false,
   size = "sm",
   className = "",
+  children,
 }: {
   name: string;
-  src?: string | null;
-  gender?: Gender;
-  size?: keyof typeof sizeClass;
+  src?: string | null | undefined;
+  /** Người trong gia phả. Không có (tài khoản) thì dùng màu chủ đạo. */
+  gender?: Gender | undefined;
+  deceased?: boolean | undefined;
+  size?: AvatarSize;
   className?: string;
+  /** Lớp phủ trong vòng tròn, ví dụ nút đổi ảnh. */
+  children?: ReactNode;
 }) {
-  const tone = gender
-    ? genderTone[gender]
-    : accountTones[
-        [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) %
-          accountTones.length
-      ];
+  const { colors } = useDiagramPreferences().preferences;
+  const color = gender ? genderColor(colors, gender) : ACCOUNT_COLOR;
   return (
     <span
-      className={`grid shrink-0 place-items-center overflow-hidden rounded-full font-bold ${sizeClass[size]} ${src ? "bg-[#e3ebe7]" : tone} ${className}`}
-      aria-hidden="true"
+      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full font-bold ${sizeClass[size]} ${deceased ? "grayscale-[0.85]" : ""} ${className}`}
+      style={avatarStyle(color)}
+      aria-hidden={children ? undefined : true}
     >
       {src ? (
         <img
@@ -68,6 +73,7 @@ export function Avatar({
       ) : (
         initialsOf(name) || "?"
       )}
+      {children}
     </span>
   );
 }

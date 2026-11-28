@@ -109,9 +109,28 @@ export interface FamilyModel {
   /** Đời tính từ 0. */
   generation: Map<string, number>;
   generationCount: number;
-  /** Người giữ nút thu gọn/mở cho con chung của một cặp (tránh hai nút cho cùng một nhà). */
-  toggleOwners: Set<string>;
+  /**
+   * Các "nhà" thu gọn/mở được: mỗi nhóm con chung cha mẹ là một nhà, khóa theo cặp cha mẹ
+   * (hoặc `solo:<id>` khi chỉ ghi một người). Người có hai vợ/chồng nên có hai nút riêng.
+   */
+  families: Map<string, ToggleFamily>;
+  /** Nhà (khóa trong `families`) mà một người là con. */
+  familyOfChild: Map<string, string>;
 }
+
+export type ToggleFamily = {
+  key: string;
+  /** Người giữ nút: người trong họ (có cha mẹ trong cây), rồi người có mã số nhỏ hơn. */
+  ownerId: string;
+  parentIds: string[];
+  childIds: string[];
+};
+
+/** Khóa nhà của một nhóm con theo cha mẹ: cặp cha mẹ, hoặc `solo:<id>` khi chỉ có một người. */
+export const familyKeyOf = (parentIds: readonly string[]) =>
+  parentIds.length >= 2
+    ? pairKey(parentIds[0]!, parentIds[1]!)
+    : `solo:${parentIds[0] ?? ""}`;
 
 export function buildFamilyModel(graph: GraphData): FamilyModel {
   const people = new Map(graph.nodes.map((person) => [person.id, person]));
@@ -149,14 +168,23 @@ export function buildFamilyModel(graph: GraphData): FamilyModel {
     ? Math.max(...generation.values()) + 1
     : 0;
 
-  // Mỗi nhóm anh chị em cùng cha mẹ có một người giữ nút: ưu tiên người có cha mẹ trong cây
-  // (người trong họ), rồi người có mã số nhỏ hơn.
-  const toggleOwners = new Set<string>();
+  // Mỗi nhóm anh chị em cùng cha mẹ là một nhà có nút riêng. Người giữ nút (để đặt nút khi không
+  // có đường vợ chồng, và tính đời của nhà): ưu tiên người trong họ, rồi người có mã số nhỏ hơn.
+  const families = new Map<string, ToggleFamily>();
+  const familyOfChild = new Map<string, string>();
   const ownerScore = (id: string) =>
     (parentsByChild.has(id) ? 0 : 1_000_000) + (people.get(id)?.code ?? 0);
-  for (const parentIds of parentsByChild.values()) {
-    const owner = [...parentIds].sort((a, b) => ownerScore(a) - ownerScore(b))[0];
-    if (owner) toggleOwners.add(owner);
+  for (const [childId, parentIds] of parentsByChild) {
+    const key = familyKeyOf(parentIds);
+    familyOfChild.set(childId, key);
+    const family = families.get(key);
+    if (family) {
+      family.childIds.push(childId);
+      continue;
+    }
+    const ownerId = [...parentIds].sort((a, b) => ownerScore(a) - ownerScore(b))[0];
+    if (ownerId)
+      families.set(key, { key, ownerId, parentIds: [...parentIds], childIds: [childId] });
   }
   return {
     people,
@@ -166,7 +194,8 @@ export function buildFamilyModel(graph: GraphData): FamilyModel {
     partnersByPerson,
     generation,
     generationCount,
-    toggleOwners,
+    families,
+    familyOfChild,
   };
 }
 
@@ -191,8 +220,9 @@ export const descendantsOf = (model: FamilyModel, personId: string) =>
   walk([personId], (id) => model.childrenByParent.get(id));
 
 /**
- * Người bị ẩn khi thu gọn một số người. Con bị ẩn nếu có cha hoặc mẹ đang thu gọn hoặc bị ẩn.
- * Người không có cha mẹ trong cây (dâu, rể) bị ẩn khi mọi vợ/chồng của họ đều bị ẩn.
+ * Người bị ẩn khi thu gọn một số nhà (khóa trong `model.families`). Con bị ẩn nếu nhà của mình
+ * đang thu gọn, hoặc cha/mẹ bị ẩn. Người không có cha mẹ trong cây (dâu, rể) bị ẩn khi mọi
+ * vợ/chồng của họ đều bị ẩn.
  */
 export function hiddenByCollapse(model: FamilyModel, collapsed: ReadonlySet<string>) {
   const hidden = new Set<string>();
@@ -202,7 +232,10 @@ export function hiddenByCollapse(model: FamilyModel, collapsed: ReadonlySet<stri
     changed = false;
     for (const [childId, parentIds] of model.parentsByChild) {
       if (hidden.has(childId)) continue;
-      if (parentIds.some((id) => collapsed.has(id) || hidden.has(id))) {
+      if (
+        collapsed.has(model.familyOfChild.get(childId) ?? "") ||
+        parentIds.some((id) => hidden.has(id))
+      ) {
         hidden.add(childId);
         changed = true;
       }
@@ -219,17 +252,36 @@ export function hiddenByCollapse(model: FamilyModel, collapsed: ReadonlySet<stri
   return hidden;
 }
 
-/** Số người bị ẩn khi chỉ thu gọn một người. */
-export const hiddenCountWhenCollapsed = (model: FamilyModel, personId: string) =>
-  hiddenByCollapse(model, new Set([personId])).size;
+/** Số người bị ẩn khi chỉ thu gọn một nhà. */
+export const hiddenCountWhenCollapsed = (model: FamilyModel, familyKey: string) =>
+  hiddenByCollapse(model, new Set([familyKey])).size;
+
+/** Đời (tính từ 0) của một nhà: đời của người giữ nút. */
+export const familyGeneration = (model: FamilyModel, family: ToggleFamily) =>
+  model.generation.get(family.ownerId) ?? 0;
 
 /** Thu gọn mọi nhà ở đời `generation` (tính từ 0): chỉ còn thấy đời 0…generation. */
 export function collapseFromGeneration(model: FamilyModel, generation: number) {
   return new Set(
-    [...model.toggleOwners].filter(
-      (id) => (model.generation.get(id) ?? 0) === generation,
-    ),
+    [...model.families.values()]
+      .filter((family) => familyGeneration(model, family) === generation)
+      .map((family) => family.key),
   );
+}
+
+/**
+ * Đổi danh sách thu gọn đã lưu sang khóa nhà. Bản cũ lưu id người giữ nút: đổi thành mọi nhà
+ * của người đó. Khóa không còn tồn tại thì bỏ.
+ */
+export function normalizeCollapsed(model: FamilyModel, saved: readonly string[]) {
+  const result = new Set<string>();
+  for (const value of saved) {
+    if (model.families.has(value)) result.add(value);
+    else if (model.people.has(value))
+      for (const family of model.families.values())
+        if (family.ownerId === value) result.add(family.key);
+  }
+  return result;
 }
 
 /** Bỏ thu gọn các nhánh đang che một người, để tìm thấy là nhìn thấy được. */
@@ -244,7 +296,11 @@ export function revealPerson(
     related.add(partnerId);
     for (const id of ancestorsOf(model, partnerId)) related.add(id);
   }
-  for (const id of related) if (id !== personId) next.delete(id);
+  // Mở nhà (nhóm con của cha mẹ) chứa mỗi người trên đường từ tổ tiên xuống người cần thấy.
+  for (const id of related) {
+    const family = model.familyOfChild.get(id);
+    if (family) next.delete(family);
+  }
   return next;
 }
 

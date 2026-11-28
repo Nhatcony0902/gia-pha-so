@@ -21,8 +21,8 @@ import {
   uploadPrivateFile,
 } from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { redactPerson } from "../access/person-privacy.js";
 import { normalizeText } from "../ai/family-graph.js";
+import { PERSON_DATE_SELECT, toSnapshotRow } from "../ai/tree-snapshot.js";
 import { KinshipService } from "../kinship/kinship.service.js";
 import {
   BookError,
@@ -47,32 +47,23 @@ export const BOOK_MAX_PHOTOS = 200;
 const AVATAR_TRANSFORM = "w_240,h_300,c_fill,g_face,f_jpg,q_80";
 const COVER_TRANSFORM = "w_1200,h_900,c_limit,f_jpg,q_85";
 
-/** Chỉ chọn trường được in. Liên hệ, giấy tờ tuỳ thân và ghi chú nội bộ không bao giờ được tải. */
+/** Chỉ chọn trường được in. Liên hệ, địa chỉ và ghi chú nội bộ không bao giờ được tải. */
 const personSelect = {
   id: true,
   fullName: true,
   preferredName: true,
-  aliases: true,
   gender: true,
-  birthDate: true,
-  birthDatePrecision: true,
+  ...PERSON_DATE_SELECT,
   birthPlace: true,
-  deathDate: true,
-  deathDatePrecision: true,
   deathPlace: true,
   isDeceased: true,
   occupation: true,
   title: true,
-  education: true,
   hometown: true,
-  currentResidence: true,
   burialPlace: true,
   biography: true,
   avatarUrl: true,
-  deathLunarDay: true,
-  deathLunarMonth: true,
-  deathLunarLeap: true,
-  hiddenFields: true,
+  privateFields: true,
 } as const;
 
 const fileSelect = {
@@ -201,17 +192,11 @@ export class BookService {
         },
       }),
     ]);
-    // Cuốn gia phả dùng chung cho cả dòng họ: trường đang ẩn không bao giờ được in.
+    // Cuốn gia phả dùng chung cho cả dòng họ: trường Riêng tư không bao giờ được in.
     return {
       treeId,
       treeName,
-      persons: persons.map((person) => {
-        const { hiddenFields: _hidden, ...visible } = redactPerson(
-          person,
-          false,
-        );
-        return visible;
-      }),
+      persons: persons.map(toSnapshotRow),
       relationships,
     };
   }

@@ -41,7 +41,7 @@ export function PersonChip({
       <Avatar
         name={person.fullName}
         src={node?.avatarUrl}
-        gender={node?.gender ?? "UNKNOWN"}
+        {...(node ? { gender: node.gender } : {})}
         size={size}
       />
       <CodeBadge code={person.code} />

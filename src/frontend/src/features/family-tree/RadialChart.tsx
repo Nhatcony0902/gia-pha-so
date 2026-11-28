@@ -42,12 +42,24 @@ export function RadialChart({
   meId,
   selectedId,
   onSelectPerson,
-  onToggleBranch,
+  onSetBranches,
   centerRequest,
   viewRef,
   exportMode,
 }: ChartProps) {
   const colors = preferences.colors;
+  // Sơ đồ tròn chỉ có một nút mỗi người: gộp các nhà của người đó (ví dụ với hai vợ/chồng).
+  const personBranches = useMemo(() => {
+    const result = new Map<string, { collapsed: boolean; hiddenCount: number; keys: string[] }>();
+    for (const [key, state] of branches) {
+      const entry = result.get(state.ownerId) ?? { collapsed: false, hiddenCount: 0, keys: [] };
+      entry.keys.push(key);
+      entry.hiddenCount += state.hiddenCount;
+      entry.collapsed ||= state.collapsed;
+      result.set(state.ownerId, entry);
+    }
+    return result;
+  }, [branches]);
   // Đồ thị đã bỏ người bị thu gọn; đời vẫn lấy theo cả cây.
   const visibleModel = useMemo(() => buildFamilyModel(graph), [graph]);
   const layout = useMemo(
@@ -64,7 +76,7 @@ export function RadialChart({
     panZoom.current?.centerOn(node.x, node.y, 1);
   }, [centerRequest, layout]);
   const snapshot = useMemo<ChartViewSnapshot | null>(
-    () => (exportMode ? null : { visibleArea: () => panZoom.current?.visibleArea() ?? null }),
+    () => (exportMode ? null : {}),
     [exportMode],
   );
   usePublishedView(viewRef, snapshot);
@@ -183,7 +195,7 @@ export function RadialChart({
         const sex = genderColor(colors, person.gender);
         const deceased = person.isDeceased;
         const generation = generationOf(node.id);
-        const branch = node.kind === "blood" ? branches.get(node.id) : undefined;
+        const branch = node.kind === "blood" ? personBranches.get(node.id) : undefined;
         const selected = node.id === selectedId;
         const matched = highlight.matched.has(node.id);
         const isMe = showKinship && node.id === meId;
@@ -253,7 +265,7 @@ export function RadialChart({
               <g
                 onClick={(event) => {
                   event.stopPropagation();
-                  onToggleBranch(node.id);
+                  onSetBranches(branch.keys, !branch.collapsed);
                 }}
                 role="button"
                 aria-label={branch.collapsed ? `Mở nhánh (${branch.hiddenCount} người)` : "Thu gọn nhánh"}

@@ -50,9 +50,17 @@ const directKeys: Record<DirectRole, [KinshipKey, KinshipKey]> = {
   SPOUSE: ["HUSBAND", "WIFE"],
 };
 
+/** Từ trung tính cho người có giới tính "Khác": không dùng chữ phân biệt giới tính. */
+const neutralRoleTerm: Record<DirectRole, string> = {
+  PARENT: "phụ huynh",
+  CHILD: "con",
+  SPOUSE: "bạn đời",
+};
+
 /**
  * Từ chỉ vai trò trực tiếp so với một người bất kỳ (không cần "tôi"):
- * "bố" của X, "con gái" của X. Không rõ giới tính thì ghép hai từ, riêng con thì gọi chung là "con".
+ * "bố" của X, "con gái" của X. Giới tính "Khác" dùng từ trung tính (phụ huynh, con, bạn đời).
+ * Chưa biết người cụ thể (UNKNOWN, dùng làm tiêu đề chung) thì ghép hai từ, riêng con là "con".
  */
 export function directRoleTerm(
   overrides: KinshipOverrides,
@@ -62,8 +70,38 @@ export function directRoleTerm(
   const [male, female] = directKeys[role];
   if (gender === "MALE") return kinshipTerm(overrides, male);
   if (gender === "FEMALE") return kinshipTerm(overrides, female);
+  if (gender === "OTHER") return neutralRoleTerm[role];
   if (role === "CHILD") return "con";
   return kinshipLabel(overrides, [male, female]);
+}
+
+export type MarriageStatusValue = "UNMARRIED" | "MARRIED" | "SEPARATED" | "DIVORCED";
+
+/** Tên trạng thái của một cặp: "Chưa kết hôn", "Kết hôn", "Ly thân", "Ly hôn". */
+export const marriageStatusLabel: Record<MarriageStatusValue, string> = {
+  UNMARRIED: "Chưa kết hôn",
+  MARRIED: "Kết hôn",
+  SEPARATED: "Ly thân",
+  DIVORCED: "Ly hôn",
+};
+
+/**
+ * Nhãn của một người thân trực tiếp: "Bố nuôi", "Vợ", "Chồng cũ" (ly hôn), "Vợ · ly thân",
+ * "Bạn đời" (chưa kết hôn, hoặc giới tính Khác), "Con gái". `Role` trả từ vai trò đã viết hoa.
+ */
+export function directRelativeLabel(
+  Role: (role: DirectRole, gender: KinshipGender) => string,
+  role: DirectRole,
+  gender: KinshipGender,
+  parentKind?: "BIOLOGICAL" | "ADOPTIVE" | null,
+  marriageStatus?: MarriageStatusValue | null,
+): string {
+  if (role === "SPOUSE" && marriageStatus === "UNMARRIED") return "Bạn đời";
+  const base = Role(role, gender);
+  if (role === "PARENT" && parentKind === "ADOPTIVE") return `${base} nuôi`;
+  if (role === "SPOUSE" && marriageStatus === "DIVORCED") return `${base} cũ`;
+  if (role === "SPOUSE" && marriageStatus === "SEPARATED") return `${base} · ly thân`;
+  return base;
 }
 
 /** "Bố/mẹ – con", "Vợ chồng": tên loại quan hệ hiển thị trong form và danh sách quan hệ. */

@@ -1,10 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
-  HideablePersonField,
   MyProfileResponse,
+  PersonPrivacyField,
   ProfileLinkedPerson,
 } from "@family-tree/shared-types";
-import { Camera, Edit3, Info, Mail, Save, Unlink, X } from "lucide-react";
+import {
+  ChevronRight,
+  Edit3,
+  Info,
+  Link2,
+  Mail,
+  Network,
+  Save,
+  Unlink,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
@@ -12,32 +22,40 @@ import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import { getMyAssets, uploadProfileAvatar } from "../features/archive/api";
 import { ProfileAssets } from "../features/archive/ProfileAssets";
+import { CardHeader } from "../features/overview/CardHeader";
 import {
+  emptyProfileForm,
   ProfileSections,
-  toggleHiddenField,
+  togglePrivateField,
   toProfileForm,
   toProfilePayload,
   type ProfileFormState,
 } from "../features/person-profile/ProfileForm";
+import {
+  ProfileHeaderCard,
+  profileColumnsClass,
+} from "../features/person-profile/ProfileHeaderCard";
 import {
   getMyInvitations,
   getMyProfile,
   roleLabel,
   saveMyProfile,
   unlinkMember,
-  updateMyAccount,
 } from "../features/sharing/api";
 import { personLabel } from "../lib/person-label";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
-  formFieldClass,
-  formLabelClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
+import {
+  RuleWarningsDeclined,
+  ruleErrorText,
+  withRuleWarnings,
+} from "../features/rules/rule-warnings";
 
 const pageHeaderClass =
-  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8";
+  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8";
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
@@ -56,25 +74,26 @@ export function ProfilePage() {
   const assets = useQuery({ queryKey: ["my-assets"], queryFn: getMyAssets });
   const details = profile.data?.details;
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<ProfileFormState>({});
+  const [form, setForm] = useState<ProfileFormState>(emptyProfileForm);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   useEffect(() => {
     if (details && !editing) setForm(toProfileForm(details));
   }, [details, editing]);
+  // Họ và tên trên trang cá nhân là tên của tài khoản: cập nhật tên ở thanh trên sau khi lưu.
+  const { updateUser } = useAuth();
+  const account = profile.data?.user;
+  useEffect(() => {
+    if (account) updateUser(account);
+  }, [account, updateUser]);
 
-  const anyPublic = Boolean(
-    profile.data?.trees.some(
-      ({ tree, person }) => person && tree.visibility === "PUBLIC",
-    ),
-  );
   const linkedTrees = (profile.data?.trees ?? []).filter(({ person }) => person);
 
   const save = useMutation({
     mutationFn: () => {
       const payload = toProfilePayload(form);
-      if (!String(payload.fullName ?? "").trim())
-        throw new Error("Họ và tên không được để trống");
-      return saveMyProfile(payload);
+      return withRuleWarnings(notice.confirm, (acceptWarnings) =>
+        saveMyProfile({ ...payload, acceptWarnings }),
+      );
     },
     onSuccess: async () => {
       // Tải lại trước rồi mới thoát chế độ sửa, để form không nháy về giá trị cũ.
@@ -88,8 +107,21 @@ export function ProfilePage() {
         "success",
       );
     },
-    onError: (error) => notice.alert("Không thể lưu", errorText(error)),
+    onError: (error) => {
+      if (error instanceof RuleWarningsDeclined) return;
+      notice.alert("Không thể lưu", ruleErrorText(error));
+    },
   });
+
+  const sectionProps = {
+    form,
+    setForm,
+    editing,
+    lockedEmail: true,
+    privateFields: form.privateFields,
+    onTogglePrivacy: (key: PersonPrivacyField) => togglePrivateField(key, setForm),
+    confirm: notice.confirm,
+  };
 
   const changeAvatar = async (file: File) => {
     setUploadingAvatar(true);
@@ -157,248 +189,116 @@ export function ProfilePage() {
         <p className="text-[#8d3d32]">{errorText(profile.error)}</p>
       )}
       {profile.data && details && (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
-          <aside className="grid gap-5">
-            <AccountCard />
-            <section
-              className={`${surfaceCardClass} flex flex-col items-center gap-3 p-5 text-center`}
-            >
-              <div className="relative grid size-28 shrink-0 place-items-center overflow-hidden rounded-full bg-[#dbe6e0] font-display text-3xl font-bold text-ink-soft">
-                {form.avatarUrl ? (
-                  <img
-                    src={String(form.avatarUrl)}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  String(form.fullName ?? details.fullName)[0]
+        <div className="grid gap-5">
+          <div className={profileColumnsClass}>
+            <aside className="grid content-start gap-5">
+              <ProfileHeaderCard
+                name={String(form.fullName || details.fullName)}
+                avatarUrl={form.avatarUrl ? String(form.avatarUrl) : null}
+                gender={form.gender || "OTHER"}
+                deceased={form.isDeceased}
+                subtitle={`Hồ sơ cá nhân${details.saved ? "" : " (chưa lưu lần nào)"}`}
+                email={profile.data.user.email}
+                onPickAvatar={(file) => void changeAvatar(file)}
+                uploading={uploadingAvatar}
+              >
+                {linkedTrees.length > 0 && (
+                  <p className="mt-2 mb-0 flex items-start gap-2 rounded-xl bg-[#f3f6f4] p-3 text-left text-xs text-ink-soft">
+                    <Info size={15} className="mt-0.5 shrink-0" />
+                    {`Đang liên kết với hồ sơ trong ${linkedTrees.map(({ tree }) => tree.name).join(", ")}. Sửa ở đây sẽ cập nhật cả các hồ sơ đó. Gỡ liên kết thì hồ sơ ở đây vẫn còn.`}
+                  </p>
                 )}
-                <label className="absolute inset-x-0 bottom-0 flex cursor-pointer justify-center bg-black/55 py-1.5 text-white">
-                  <Camera size={16} />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    disabled={uploadingAvatar}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (file) void changeAvatar(file);
-                    }}
-                  />
-                </label>
-              </div>
-              <div>
-                <h2 className="m-0 font-display text-xl">
-                  {String(form.fullName || details.fullName)}
-                </h2>
-                <p className="m-0 text-xs text-ink-subtle">
-                  Hồ sơ cá nhân{details.saved ? "" : " (chưa lưu lần nào)"}
-                </p>
-              </div>
-              <p className="m-0 flex items-start gap-2 rounded-xl bg-[#f3f6f4] p-3 text-left text-xs text-ink-soft">
-                <Info size={15} className="mt-0.5 shrink-0" />
-                {linkedTrees.length
-                  ? `Đang liên kết với hồ sơ trong ${linkedTrees.map(({ tree }) => tree.name).join(", ")}. Sửa ở đây sẽ cập nhật cả các hồ sơ đó. Gỡ liên kết thì hồ sơ ở đây vẫn còn.`
-                  : "Chưa liên kết với hồ sơ nào trong gia phả. Khi bạn chấp nhận lời mời liên kết, thông tin ở đây sẽ ghi đè hồ sơ trong gia phả (bạn được báo trước các trường bị thay)."}
-              </p>
-            </section>
-            <ProfileAssets
-              target={{ type: "me" }}
-              assets={assets.data?.assets ?? []}
-              limits={assets.data?.limits}
-              canUpload
-              title="Ảnh và tài liệu của tôi"
-              onChanged={() =>
-                void Promise.all([
-                  client.invalidateQueries({ queryKey: ["my-assets"] }),
-                  client.invalidateQueries({ queryKey: ["person"] }),
-                  client.invalidateQueries({ queryKey: ["archive"] }),
-                  client.invalidateQueries({ queryKey: ["archive-summary"] }),
-                ])
-              }
-              hint={
-                assets.data?.visibleInTrees.length
-                  ? `Mục mới mặc định ẩn. Bật Hiện thì thành viên của ${assets.data.visibleInTrees.map((tree) => tree.name).join(", ")} xem được trong kho lưu trữ và trong hồ sơ của bạn.`
-                  : "Mục mới mặc định ẩn. Tư liệu đang hiện chỉ xuất hiện trong kho lưu trữ của gia phả mà bạn đã liên kết hồ sơ."
-              }
-            />
-            {(invitations.data?.invitations.length ?? 0) > 0 && (
+              </ProfileHeaderCard>
               <section className={`${surfaceCardClass} p-5`}>
-                <h2 className="mt-0 mb-3 font-display text-xl">
-                  Lời mời đang chờ
-                </h2>
-                <div className="grid gap-2">
-                  {invitations.data!.invitations.map((invitation) => (
+                <CardHeader Icon={Network} title="Gia phả" />
+                {!profile.data.trees.length && (
+                  <p className="m-0 text-sm text-ink-subtle">
+                    Bạn chưa tham gia gia phả nào.
+                  </p>
+                )}
+                <div className="grid gap-1.5">
+                  {profile.data.trees.map(({ tree, person }) => (
                     <Link
-                      key={invitation.id}
-                      to={`/invitations/${invitation.id}`}
-                      className="flex items-center gap-3 rounded-xl border border-border-default bg-white p-3 text-ink no-underline hover:border-accent"
+                      key={tree.id}
+                      to={`/trees/${tree.id}/overview`}
+                      className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2.5 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
                     >
-                      <Mail size={18} className="shrink-0 text-accent-deep" />
-                      <span className="min-w-0 text-sm">
-                        <strong className="block truncate">
-                          {invitation.tree.name}
-                        </strong>
-                        <span className="text-ink-subtle">
-                          {invitation.invitedBy.name} mời
-                          {invitation.person
-                            ? ` · Hồ sơ ${personLabel(invitation.person)}`
+                      <span className="min-w-0 flex-1">
+                        <strong className="block truncate text-sm">{tree.name}</strong>
+                        <small className="block truncate text-xs text-ink-subtle">
+                          {roleLabel[tree.myRole]}
+                          {person ? ` · Hồ sơ: ${personLabel(person)}` : ""}
+                          {tree.canCreateEvent && tree.myRole !== "OWNER"
+                            ? " · Được tạo sự kiện"
                             : ""}
-                        </span>
+                          {!tree.canContributeArchive
+                            ? " · Không tải vào kho lưu trữ"
+                            : ""}
+                        </small>
                       </span>
+                      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-[#82938b]" />
                     </Link>
                   ))}
                 </div>
               </section>
-            )}
-            <section className={`${surfaceCardClass} p-5`}>
-              <h2 className="mt-0 mb-3 font-display text-xl">Gia phả của tôi</h2>
-              {!profile.data.trees.length && (
-                <p className="m-0 text-sm text-ink-subtle">
-                  Bạn chưa tham gia gia phả nào.
-                </p>
+              <ProfileSections {...sectionProps} only={["contact"]} narrow />
+              {(invitations.data?.invitations.length ?? 0) > 0 && (
+                <section className={`${surfaceCardClass} p-5`}>
+                  <CardHeader Icon={Mail} title="Lời mời đang chờ" />
+                  <div className="grid gap-2">
+                    {invitations.data!.invitations.map((invitation) => (
+                      <Link
+                        key={invitation.id}
+                        to={`/invitations/${invitation.id}`}
+                        className="flex items-center gap-3 rounded-xl border border-border-default bg-white p-3 text-ink no-underline hover:border-accent"
+                      >
+                        <Mail size={18} className="shrink-0 text-accent-deep" />
+                        <span className="min-w-0 text-sm">
+                          <strong className="block truncate">
+                            {invitation.tree.name}
+                          </strong>
+                          <span className="text-ink-subtle">
+                            {invitation.invitedBy.name} mời
+                            {invitation.person
+                              ? ` · Hồ sơ ${personLabel(invitation.person)}`
+                              : ""}
+                          </span>
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
               )}
-              <div className="grid gap-2">
-                {profile.data.trees.map(({ tree, person }) => (
-                  <Link
-                    key={tree.id}
-                    to={`/trees/${tree.id}/overview`}
-                    className="rounded-xl border border-border-default bg-white p-3 text-sm text-ink no-underline hover:border-accent"
-                  >
-                    <strong className="block">{tree.name}</strong>
-                    <span className="text-ink-subtle">
-                      {roleLabel[tree.myRole]}
-                      {person ? ` · Hồ sơ: ${personLabel(person)}` : ""}
-                      {tree.canCreateEvent && tree.myRole !== "OWNER"
-                        ? " · Được tạo sự kiện"
-                        : ""}
-                      {!tree.canContributeArchive
-                        ? " · Không tải vào kho lưu trữ"
-                        : ""}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </section>
-            {profile.data.persons.map((linked) => (
-              <LinkedPersonCard
-                key={linked.person.id}
-                linked={linked}
-                trees={profile.data.trees}
-              />
-            ))}
-          </aside>
-          <div className="grid gap-5">
-            {editing && (
-              <p className="m-0 rounded-xl border border-border-default bg-[#eef6f0] p-3 text-sm">
-                Bấm nút Ẩn/Hiện cạnh từng trường để chọn thông tin nào thành viên
-                khác thấy được. Trưởng họ cũng không thấy các trường bạn ẩn.
-              </p>
-            )}
-            <ProfileSections
-              form={form}
-              setForm={setForm}
-              editing={editing}
-              hiddenFields={
-                Array.isArray(form.hiddenFields)
-                  ? (form.hiddenFields as HideablePersonField[])
-                  : []
-              }
-              onToggleHidden={(key) =>
-                void toggleHiddenField(key, form, setForm, notice.confirm, anyPublic)
-              }
-            />
+              {profile.data.persons.map((linked) => (
+                <LinkedPersonCard
+                  key={linked.person.id}
+                  linked={linked}
+                  trees={profile.data.trees}
+                />
+              ))}
+            </aside>
+            <div className="flex flex-col gap-5">
+              <ProfileSections {...sectionProps} only={["basic", "death", "story"]} stretch />
+            </div>
           </div>
+          <ProfileAssets
+            target={{ type: "me" }}
+            assets={assets.data?.assets ?? []}
+            limits={assets.data?.limits}
+            canUpload
+            title="Ảnh và tài liệu của tôi"
+            onChanged={() =>
+              void Promise.all([
+                client.invalidateQueries({ queryKey: ["my-assets"] }),
+                client.invalidateQueries({ queryKey: ["person"] }),
+                client.invalidateQueries({ queryKey: ["archive"] }),
+                client.invalidateQueries({ queryKey: ["archive-summary"] }),
+              ])
+            }
+          />
         </div>
       )}
     </main>
-  );
-}
-
-function AccountCard() {
-  const { user } = useAuth();
-  const client = useQueryClient();
-  const notice = useNotifications();
-  const profile = useQuery({ queryKey: ["my-profile"], queryFn: getMyProfile });
-  const account = profile.data?.user ?? user;
-  const [name, setName] = useState(account?.name ?? "");
-  const [editing, setEditing] = useState(false);
-  useEffect(() => setName(account?.name ?? ""), [account?.name]);
-  const save = useMutation({
-    mutationFn: () => updateMyAccount({ name: name.trim() }),
-    onSuccess: () => {
-      setEditing(false);
-      client.invalidateQueries({ queryKey: ["my-profile"] });
-      notice.toast("Đã lưu tài khoản", "success");
-    },
-    onError: (error) => notice.alert("Không thể lưu", errorText(error)),
-  });
-  if (!account) return null;
-  return (
-    <section className={`${surfaceCardClass} grid gap-3 p-5`}>
-      <div className="flex items-center gap-3">
-        <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full bg-accent font-bold text-ink [&_img]:size-full [&_img]:object-cover">
-          {account.avatarUrl ? (
-            <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" />
-          ) : (
-            account.name[0]
-          )}
-        </span>
-        <div className="min-w-0">
-          <h2 className="m-0 truncate font-display text-xl">{account.name}</h2>
-          <p className="m-0 truncate text-sm text-ink-subtle">{account.email}</p>
-        </div>
-      </div>
-      {editing ? (
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            save.mutate();
-          }}
-        >
-          <label className={formLabelClass}>
-            Tên hiển thị
-            <input
-              className={formFieldClass}
-              value={name}
-              maxLength={120}
-              required
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className={compactSecondaryButtonClass}
-              onClick={() => setEditing(false)}
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              className={compactPrimaryButtonClass}
-              disabled={save.isPending || !name.trim()}
-            >
-              <Save size={15} /> Lưu
-            </button>
-          </div>
-        </form>
-      ) : (
-        <button
-          type="button"
-          className={`${compactSecondaryButtonClass} justify-self-start`}
-          onClick={() => setEditing(true)}
-        >
-          <Edit3 size={15} /> Đổi tên hiển thị
-        </button>
-      )}
-      <p className="m-0 text-xs text-ink-subtle">
-        Tên hiển thị và email của tài khoản đăng nhập. Email dùng để đăng nhập và
-        nhận lời mời, không đổi được ở đây.
-      </p>
-    </section>
   );
 }
 
@@ -429,11 +329,13 @@ function LinkedPersonCard({
   return (
     <section className={`${surfaceCardClass} grid gap-3 p-5`}>
       <header>
-        <p className="m-0 text-xs font-bold tracking-[0.13em] text-accent uppercase">
-          Hồ sơ đã liên kết
-        </p>
-        <h2 className="m-0 font-display text-xl">{personLabel(person)}</h2>
-        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+        <CardHeader
+          Icon={Link2}
+          title={personLabel(person)}
+          subtitle="Hồ sơ đã liên kết"
+          className="mb-1"
+        />
+        <div className="flex flex-wrap gap-x-3 gap-y-1 pl-12 text-sm">
           {linkedTrees.map(({ tree }) => (
             <Link key={tree.id} to={`/trees/${tree.id}/persons/${person.id}`}>
               Xem trong {tree.name}
@@ -445,7 +347,7 @@ function LinkedPersonCard({
         <strong>Gỡ liên kết.</strong> Sau khi gỡ, người khác có quyền sẽ sửa được
         hồ sơ trong gia phả, tư liệu trên trang cá nhân của bạn không còn hiện ở
         gia phả đó. Hồ sơ cá nhân ở trang này vẫn giữ nguyên. Nếu đây là liên kết
-        cuối cùng, dữ liệu các trường đang ẩn của hồ sơ trong gia phả sẽ bị xóa.
+        cuối cùng, dữ liệu các trường Riêng tư của hồ sơ trong gia phả sẽ bị xóa.
         <div className="mt-2 flex flex-wrap gap-2">
           {linkedTrees.map(({ tree }) => (
             <button

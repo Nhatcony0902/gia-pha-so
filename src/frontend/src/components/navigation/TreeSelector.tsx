@@ -63,7 +63,7 @@ export function TreeSelector({
   const group = (title: string, items: FamilyTreeSummary[]) =>
     items.length ? (
       <div className="mb-1 grid gap-0.5">
-        <p className="m-0 px-2 pt-1 pb-1 text-[0.68rem] font-bold tracking-[0.1em] text-ink-subtle uppercase">
+        <p className="m-0 px-2 pt-1 pb-1 text-[0.8rem] font-bold tracking-[0.05em] text-ink-subtle">
           {title}
         </p>
         {items.map((tree) => (
@@ -76,13 +76,14 @@ export function TreeSelector({
             onClick={() => go(`/trees/${tree.id}/${treeView}`)}
           >
             <TreeAvatar tree={tree} className="size-7 rounded-md text-xs" />
-            <span className="grid min-w-0 flex-1">
-              <span className="truncate">{tree.name}</span>
-              <small className="truncate text-[0.68rem] font-normal text-ink-subtle">
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="line-clamp-2 leading-snug break-words" title={tree.name}>
+                {tree.name}
+              </span>
+              <small className="truncate text-xs font-normal text-ink-subtle">
                 {subtitle(tree)}
               </small>
             </span>
-            {tree.id === treeId && <Check size={15} className="shrink-0 text-accent-deep" />}
           </button>
         ))}
       </div>
@@ -95,7 +96,7 @@ export function TreeSelector({
         type="button"
         className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-border-control bg-surface-soft text-left text-ink transition-colors hover:border-focus hover:bg-white focus-visible:outline-2 focus-visible:outline-focus ${collapsed ? "justify-center p-1.5" : "p-2"} ${open ? "border-focus bg-white" : ""}`}
         aria-label={`Chuyển gia phả, đang chọn: ${name}`}
-        title={collapsed ? name : undefined}
+        title={name}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -103,8 +104,9 @@ export function TreeSelector({
         <TreeAvatar tree={selected} />
         {!collapsed && (
           <>
-            <span className="grid min-w-0 flex-1">
-              <strong className="truncate text-sm font-semibold">{name}</strong>
+            {/* Tên dài xuống tối đa 2 dòng thay vì bị cắt cụt; quá 2 dòng mới có dấu "…". */}
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <strong className="line-clamp-2 text-sm leading-snug font-semibold break-words">{name}</strong>
               <small className="truncate text-xs text-ink-subtle">
                 {selected ? subtitle(selected) : `${all.length} gia phả`}
               </small>

@@ -6,15 +6,15 @@ import {
   Download,
   Edit3,
   ExternalLink,
-  Eye,
-  EyeOff,
+  Globe,
+  Lock,
   FolderPlus,
   Save,
   Trash2,
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../../app/providers/NotificationProvider";
@@ -55,8 +55,8 @@ import { EventTagPicker, PeopleTagPicker, type PickableEvent } from "./TagPicker
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
-/** Nội dung lớn của tư liệu: ảnh, video, PDF, liên kết hoặc biểu tượng tài liệu. */
-function AssetStage({ asset }: { asset: ArchiveAsset }) {
+/** Nội dung lớn của tư liệu: ảnh, video, PDF, liên kết hoặc biểu tượng tài liệu (nền tối). */
+export function AssetStage({ asset }: { asset: ArchiveAsset }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const previewPrivate = asset.kind === "DOCUMENT" && asset.contentPath && canPreview(asset);
@@ -157,6 +157,193 @@ function AssetStage({ asset }: { asset: ArchiveAsset }) {
   );
 }
 
+export type AssetForm = {
+  title: string;
+  description: string;
+  takenAt: string;
+  personIds: string[];
+  eventIds: string[];
+};
+
+const formOf = (asset: ArchiveAsset | undefined): AssetForm => ({
+  title: asset?.title ?? "",
+  description: asset?.description ?? "",
+  takenAt: asset?.takenAt ? localDayKey(asset.takenAt) : "",
+  personIds: asset?.people.map((person) => person.id) ?? [],
+  eventIds: asset?.events.map((event) => event.id) ?? [],
+});
+
+/**
+ * Thao tác trên một tư liệu (sửa, đổi Công khai/Riêng tư, xóa, album, tải về), dùng chung cho
+ * trình xem toàn màn hình và hộp thông tin tài liệu, liên kết.
+ */
+export function useAssetActions({
+  asset,
+  place,
+  onChanged,
+  onDeleted,
+}: {
+  asset: ArchiveAsset | undefined;
+  place: AssetPlace;
+  onChanged: (asset: ArchiveAsset) => void;
+  onDeleted: (assetId: string) => void;
+}) {
+  const notice = useNotifications();
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState<AssetForm>(() => formOf(asset));
+
+  useEffect(() => {
+    setEditing(false);
+    if (asset) setForm(formOf(asset));
+  }, [asset?.id]);
+
+  const run = async (action: () => Promise<void>, failure: string) => {
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      notice.alert(failure, errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () =>
+    asset &&
+    run(async () => {
+      const updated = await updateAsset(place, asset.id, {
+        title: form.title.trim() || null,
+        description: form.description.trim() || null,
+        takenAt: dayToIso(form.takenAt),
+        ...(asset.canTag ? { personIds: form.personIds, eventIds: form.eventIds } : {}),
+      });
+      onChanged(updated);
+      setEditing(false);
+      notice.toast("Đã lưu tư liệu", "success");
+    }, "Không thể lưu tư liệu");
+
+  const toggleVisible = () =>
+    asset &&
+    run(async () => {
+      const updated = await updateAsset(place, asset.id, { isVisible: !asset.isVisible });
+      onChanged(updated);
+      notice.toast(
+        updated.isVisible ? "Đã chuyển sang Công khai" : "Đã chuyển sang Riêng tư, chỉ bạn thấy",
+        "success",
+      );
+    }, "Không thể đổi hiển thị");
+
+  const remove = async () => {
+    if (!asset) return;
+    if (
+      !(await notice.confirm(
+        "Xóa tư liệu?",
+        `"${assetTitle(asset)}" sẽ bị xóa vĩnh viễn khỏi mọi nơi đang hiện (kho, hồ sơ, sự kiện, album).`,
+      ))
+    )
+      return;
+    await run(async () => {
+      await deleteAsset(place, asset.id);
+      onDeleted(asset.id);
+      notice.toast("Đã xóa tư liệu", "success");
+    }, "Không thể xóa tư liệu");
+  };
+
+  const toggleAlbum = (album: ArchiveAlbum) =>
+    asset &&
+    run(async () => {
+      if (place === "me") return;
+      const inAlbum = asset.albumIds.includes(album.id);
+      if (inAlbum) await removeFromAlbum(place.treeId, album.id, asset.id);
+      else await addToAlbum(place.treeId, album.id, [asset.id]);
+      onChanged({
+        ...asset,
+        albumIds: inAlbum
+          ? asset.albumIds.filter((id) => id !== album.id)
+          : [...asset.albumIds, album.id],
+      });
+    }, "Không thể cập nhật album");
+
+  const download = () =>
+    asset && run(() => downloadAsset(asset), "Không thể tải về");
+
+  return {
+    editing,
+    setEditing,
+    busy,
+    form,
+    setForm,
+    save,
+    toggleVisible,
+    remove,
+    toggleAlbum,
+    download,
+  };
+}
+
+/** Form sửa tiêu đề, mô tả, ngày, người và sự kiện của tư liệu. */
+export function AssetEditFields({
+  asset,
+  form,
+  setForm,
+  persons,
+  events,
+}: {
+  asset: ArchiveAsset;
+  form: AssetForm;
+  setForm: Dispatch<SetStateAction<AssetForm>>;
+  persons?: PickablePerson[] | undefined;
+  events?: PickableEvent[] | undefined;
+}) {
+  return (
+    <>
+      <label className={formLabelClass}>
+        Tiêu đề
+        <input
+          className={formInputClass}
+          maxLength={300}
+          value={form.title}
+          onChange={(event) => setForm({ ...form, title: event.target.value })}
+        />
+      </label>
+      <label className={formLabelClass}>
+        Mô tả
+        <textarea
+          className={formTextareaClass}
+          rows={4}
+          maxLength={5000}
+          value={form.description}
+          onChange={(event) => setForm({ ...form, description: event.target.value })}
+        />
+      </label>
+      <label className={formLabelClass}>
+        Ngày của tư liệu
+        <input
+          type="date"
+          className={formInputClass}
+          value={form.takenAt}
+          onChange={(event) => setForm({ ...form, takenAt: event.target.value })}
+        />
+      </label>
+      {asset.canTag && persons && (
+        <PeopleTagPicker
+          persons={persons}
+          value={form.personIds}
+          onChange={(personIds) => setForm({ ...form, personIds })}
+        />
+      )}
+      {asset.canTag && events && (
+        <EventTagPicker
+          events={events}
+          value={form.eventIds}
+          onChange={(eventIds) => setForm({ ...form, eventIds })}
+        />
+      )}
+    </>
+  );
+}
+
 /** Xem tư liệu toàn màn hình, kèm bảng thông tin và thao tác bên phải. */
 export function AssetViewer({
   assets,
@@ -184,29 +371,9 @@ export function AssetViewer({
   onChanged: (asset: ArchiveAsset) => void;
   onDeleted: (assetId: string) => void;
 }) {
-  const notice = useNotifications();
   const asset = assets[index];
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    takenAt: "",
-    personIds: [] as string[],
-    eventIds: [] as string[],
-  });
-
-  useEffect(() => {
-    setEditing(false);
-    if (asset)
-      setForm({
-        title: asset.title ?? "",
-        description: asset.description ?? "",
-        takenAt: asset.takenAt ? localDayKey(asset.takenAt) : "",
-        personIds: asset.people.map((person) => person.id),
-        eventIds: asset.events.map((event) => event.id),
-      });
-  }, [asset?.id]);
+  const { editing, setEditing, busy, form, setForm, save, toggleVisible, remove, toggleAlbum, download } =
+    useAssetActions({ asset, place, onChanged, onDeleted });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -225,67 +392,6 @@ export function AssetViewer({
 
   if (!asset) return null;
   const SourceIcon = sourceIcon[asset.source];
-
-  const run = async (action: () => Promise<void>, failure: string) => {
-    setBusy(true);
-    try {
-      await action();
-    } catch (error) {
-      notice.alert(failure, errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = () =>
-    run(async () => {
-      const updated = await updateAsset(place, asset.id, {
-        title: form.title.trim() || null,
-        description: form.description.trim() || null,
-        takenAt: dayToIso(form.takenAt),
-        ...(asset.canTag ? { personIds: form.personIds, eventIds: form.eventIds } : {}),
-      });
-      onChanged(updated);
-      setEditing(false);
-      notice.toast("Đã lưu tư liệu", "success");
-    }, "Không thể lưu tư liệu");
-
-  const toggleVisible = () =>
-    run(async () => {
-      const updated = await updateAsset(place, asset.id, { isVisible: !asset.isVisible });
-      onChanged(updated);
-      notice.toast(updated.isVisible ? "Đã hiện trong kho lưu trữ" : "Đã ẩn, chỉ bạn thấy", "success");
-    }, "Không thể đổi hiển thị");
-
-  const remove = async () => {
-    if (
-      !(await notice.confirm(
-        "Xóa tư liệu?",
-        `"${assetTitle(asset)}" sẽ bị xóa vĩnh viễn khỏi mọi nơi đang hiện (kho, hồ sơ, sự kiện, album).`,
-      ))
-    )
-      return;
-    await run(async () => {
-      await deleteAsset(place, asset.id);
-      onDeleted(asset.id);
-      notice.toast("Đã xóa tư liệu", "success");
-    }, "Không thể xóa tư liệu");
-  };
-
-  const toggleAlbum = (album: ArchiveAlbum) =>
-    run(async () => {
-      if (place === "me") return;
-      const inAlbum = asset.albumIds.includes(album.id);
-      if (inAlbum) await removeFromAlbum(place.treeId, album.id, asset.id);
-      else await addToAlbum(place.treeId, album.id, [asset.id]);
-      onChanged({
-        ...asset,
-        albumIds: inAlbum
-          ? asset.albumIds.filter((id) => id !== album.id)
-          : [...asset.albumIds, album.id],
-      });
-    }, "Không thể cập nhật album");
-
   const editableAlbums = (albums ?? []).filter((album) => album.canEdit);
 
   return createPortal(
@@ -331,48 +437,13 @@ export function AssetViewer({
         {editing ? (
           <div className="grid gap-3">
             <h2 className="m-0 font-display text-xl">Sửa tư liệu</h2>
-            <label className={formLabelClass}>
-              Tiêu đề
-              <input
-                className={formInputClass}
-                maxLength={300}
-                value={form.title}
-                onChange={(event) => setForm({ ...form, title: event.target.value })}
-              />
-            </label>
-            <label className={formLabelClass}>
-              Mô tả
-              <textarea
-                className={formTextareaClass}
-                rows={4}
-                maxLength={5000}
-                value={form.description}
-                onChange={(event) => setForm({ ...form, description: event.target.value })}
-              />
-            </label>
-            <label className={formLabelClass}>
-              Ngày của tư liệu
-              <input
-                type="date"
-                className={formInputClass}
-                value={form.takenAt}
-                onChange={(event) => setForm({ ...form, takenAt: event.target.value })}
-              />
-            </label>
-            {asset.canTag && persons && (
-              <PeopleTagPicker
-                persons={persons}
-                value={form.personIds}
-                onChange={(personIds) => setForm({ ...form, personIds })}
-              />
-            )}
-            {asset.canTag && events && (
-              <EventTagPicker
-                events={events}
-                value={form.eventIds}
-                onChange={(eventIds) => setForm({ ...form, eventIds })}
-              />
-            )}
+            <AssetEditFields
+              asset={asset}
+              form={form}
+              setForm={setForm}
+              persons={persons}
+              events={events}
+            />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -395,7 +466,7 @@ export function AssetViewer({
         ) : (
           <div className="grid gap-4">
             <header>
-              <p className="m-0 text-xs font-bold tracking-[0.12em] text-accent uppercase">
+              <p className="m-0 text-xs font-bold text-accent">
                 {kindLabel[asset.kind]}
                 {asset.format && asset.kind !== "LINK" ? ` · ${asset.format}` : ""}
                 {asset.bytes ? ` · ${fileSize(asset.bytes)}` : ""}
@@ -449,14 +520,14 @@ export function AssetViewer({
               {asset.source === "PROFILE" && (
                 <div className="flex items-start gap-2">
                   {asset.isVisible ? (
-                    <Eye size={16} className="mt-0.5 shrink-0 text-accent-deep" />
+                    <Globe size={16} className="mt-0.5 shrink-0 text-accent-deep" />
                   ) : (
-                    <EyeOff size={16} className="mt-0.5 shrink-0 text-[#8a5a1c]" />
+                    <Lock size={16} className="mt-0.5 shrink-0 text-[#8a5a1c]" />
                   )}
                   <span>
                     {asset.isVisible
-                      ? "Đang hiện trong kho lưu trữ"
-                      : "Đang ẩn: chỉ chủ hồ sơ thấy"}
+                      ? "Công khai: thành viên các gia phả có hồ sơ này xem được"
+                      : "Riêng tư: chỉ chủ hồ sơ thấy"}
                   </span>
                 </div>
               )}
@@ -514,7 +585,7 @@ export function AssetViewer({
                   type="button"
                   className={compactPrimaryButtonClass}
                   disabled={busy}
-                  onClick={() => void run(() => downloadAsset(asset), "Không thể tải về")}
+                  onClick={() => void download()}
                 >
                   <Download size={15} /> Tải về
                 </button>
@@ -536,8 +607,8 @@ export function AssetViewer({
                   disabled={busy}
                   onClick={() => void toggleVisible()}
                 >
-                  {asset.isVisible ? <EyeOff size={15} /> : <Eye size={15} />}
-                  {asset.isVisible ? "Ẩn" : "Hiện"}
+                  {asset.isVisible ? <Lock size={15} /> : <Globe size={15} />}
+                  {asset.isVisible ? "Chuyển sang Riêng tư" : "Chuyển sang Công khai"}
                 </button>
               )}
               {asset.canDelete && (

@@ -1,5 +1,5 @@
 import type { ArchiveAsset } from "@family-tree/shared-types";
-import { Check, EyeOff, Link2, Play } from "lucide-react";
+import { Check, Globe, Link2, Lock, Play } from "lucide-react";
 import {
   assetTitle,
   documentIcon,
@@ -9,6 +9,19 @@ import {
   sourceLabel,
 } from "./asset-utils";
 
+/** Biểu tượng tròn nhỏ: khóa là Riêng tư, quả cầu là Công khai. */
+export function PrivacyIcon({ isPublic, className = "" }: { isPublic: boolean; className?: string }) {
+  return (
+    <span
+      className={`grid size-5 shrink-0 place-items-center rounded-full text-white ${isPublic ? "bg-[#2f6b55]/90" : "bg-[#8a5a1c]/90"} ${className}`}
+      title={isPublic ? "Công khai" : "Riêng tư: chỉ chủ hồ sơ thấy"}
+      aria-label={isPublic ? "Công khai" : "Riêng tư"}
+    >
+      {isPublic ? <Globe size={11} /> : <Lock size={11} />}
+    </span>
+  );
+}
+
 /** Một ô vuông trong lưới tư liệu. */
 export function AssetTile({
   asset,
@@ -17,6 +30,7 @@ export function AssetTile({
   selecting = false,
   onToggleSelect,
   showSource = true,
+  privacyIcon = false,
 }: {
   asset: ArchiveAsset;
   onOpen: () => void;
@@ -25,6 +39,8 @@ export function AssetTile({
   selecting?: boolean;
   onToggleSelect?: () => void;
   showSource?: boolean;
+  /** Tư liệu hồ sơ: chỉ hiện biểu tượng khóa (Riêng tư) hoặc quả cầu (Công khai). */
+  privacyIcon?: boolean;
 }) {
   const title = assetTitle(asset);
   const SourceIcon = sourceIcon[asset.source];
@@ -107,13 +123,17 @@ export function AssetTile({
             {sourceLabel[asset.source]}
           </span>
         )}
-        {hidden && (
-          <span
-            className="inline-flex items-center gap-1 rounded-full bg-[#8a5a1c]/90 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white"
-            title="Đang ẩn: chỉ chủ hồ sơ thấy"
-          >
-            <EyeOff size={11} /> Ẩn
-          </span>
+        {privacyIcon && asset.source === "PROFILE" ? (
+          <PrivacyIcon isPublic={asset.isVisible} />
+        ) : (
+          hidden && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full bg-[#8a5a1c]/90 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white"
+              title="Riêng tư: chỉ chủ hồ sơ thấy"
+            >
+              <Lock size={11} /> Riêng tư
+            </span>
+          )
         )}
       </span>
       {onToggleSelect && (

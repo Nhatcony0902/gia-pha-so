@@ -10,20 +10,17 @@ export type DiagramArea = { minX: number; minY: number; width: number; height: n
 /** Tâm và số đời đang hiện của vòng hậu duệ. */
 export type SunburstView = { rootId: string | null; levels: number };
 
-/** Sơ đồ đang hiện báo ra ngoài phần đang xem, để xuất ảnh giống màn hình. */
+/** Sơ đồ đang hiện báo ra ngoài trạng thái xem, để ảnh xuất ra giống màn hình. */
 export type ChartViewSnapshot = {
-  /** Phần sơ đồ đang nằm trong khung nhìn, null nếu chưa vẽ xong. */
-  visibleArea: () => DiagramArea | null;
   sunburst?: SunburstView;
 };
 
 /**
- * Vẽ sơ đồ để chụp thành ảnh: ở mức phóng 100%, không nút bấm, không lớp phủ, không kéo thả.
- * Vẽ xong thì gọi `onReady` với phần tử cần chụp (kích thước đúng bằng `area`).
+ * Vẽ toàn bộ sơ đồ đang hiện (bỏ các nhánh đang thu gọn) để chụp thành ảnh: ở mức phóng 100%,
+ * không nút bấm, không lớp phủ, không kéo thả. Vẽ xong thì gọi `onReady` với phần tử cần chụp
+ * (kích thước đúng bằng `area`).
  */
 export type ChartExportMode = {
-  /** Vùng cần chụp; null là toàn bộ sơ đồ. */
-  area: DiagramArea | null;
   sunburst?: SunburstView;
   onReady: (element: HTMLElement, area: DiagramArea) => void;
 };
@@ -38,7 +35,14 @@ export type DiagramHighlight = {
   lineage: ReadonlySet<string>;
 };
 
-export type BranchState = { collapsed: boolean; hiddenCount: number };
+/** Nút thu gọn/mở của một nhà (nhóm con chung cha mẹ). ownerId: người giữ nút. */
+export type BranchState = { collapsed: boolean; hiddenCount: number; ownerId: string };
+
+/**
+ * Nút theo đời ở nhãn đời bên trái sơ đồ cây; bấm là chỉ hiện từ đời 1 tới đời đó.
+ * `active`: đời đang hiện (tô màu của đời); không thì đang ẩn (tô xám).
+ */
+export type GenerationBranchState = { active: boolean };
 
 export type ChartProps = {
   treeId: string;
@@ -46,8 +50,10 @@ export type ChartProps = {
   model: FamilyModel;
   /** Đồ thị đã bỏ những người đang bị thu gọn. */
   graph: GraphData;
-  /** Nút thu gọn/mở theo người giữ nút. */
+  /** Nút thu gọn/mở theo nhà (khóa trong `model.families`). */
   branches: ReadonlyMap<string, BranchState>;
+  /** Nút thu gọn/mở theo đời (tính từ 0); đời không có nhánh nào thì không có. */
+  generationBranches: ReadonlyMap<number, GenerationBranchState>;
   preferences: DiagramPreferences;
   details: ReadonlyMap<string, PersonListItem>;
   showKinship: boolean;
@@ -58,11 +64,14 @@ export type ChartProps = {
   relationshipKey: string | null;
   onSelectPerson: (personId: string) => void;
   onSelectRelationship: (relationshipKey: string) => void;
-  onToggleBranch: (personId: string) => void;
+  onToggleBranch: (familyKey: string) => void;
+  /** Đặt cùng lúc trạng thái nhiều nhà (sơ đồ tỏa tròn gộp các nhà của một người). */
+  onSetBranches: (familyKeys: readonly string[], collapsed: boolean) => void;
+  onToggleGeneration: (generation: number) => void;
   /** Yêu cầu đưa một người vào giữa khung nhìn; nonce đổi là bay lại. */
   centerRequest: { personId: string; nonce: number } | null;
   terms: KinshipTerms;
-  /** Sơ đồ đang hiện ghi phần đang xem vào đây (dùng khi xuất ảnh vùng đang xem). */
+  /** Sơ đồ đang hiện ghi trạng thái xem vào đây (dùng khi xuất ảnh). */
   viewRef?: MutableRefObject<ChartViewSnapshot | null>;
   /** Có giá trị là bản vẽ để xuất ảnh, không phải sơ đồ tương tác. */
   exportMode?: ChartExportMode;

@@ -5,6 +5,7 @@ import {
   Images,
   LayoutDashboard,
   List,
+  ListChecks,
   MessagesSquare,
   Network,
   ShieldCheck,
@@ -31,6 +32,7 @@ export const treeNavItems: TreeNavItem[] = [
   { view: "chat", label: "Hỏi đáp AI", Icon: Sparkles },
   { view: "book", label: "Xuất gia phả", Icon: BookOpen },
   { view: "permissions", label: "Phân quyền", Icon: ShieldCheck, delegateOnly: true },
+  { view: "rules", label: "Quy tắc gia phả", Icon: ListChecks },
 ];
 
 export type GeneralNavItem = {

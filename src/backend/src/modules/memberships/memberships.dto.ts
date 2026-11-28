@@ -13,8 +13,8 @@ import {
   Min,
   ArrayMaxSize,
 } from "class-validator";
-import type { HideablePersonField } from "@family-tree/shared-types";
-import { HIDEABLE_KEYS } from "../access/person-privacy.js";
+import type { PersonPrivacyField } from "@family-tree/shared-types";
+import { PRIVACY_KEYS } from "../access/person-privacy.js";
 
 export class CreateInvitationDto {
   @IsEmail() @MaxLength(320) email!: string;
@@ -67,6 +67,6 @@ export class AccountUpdateDto {
 
 export class VisibilityDto {
   @IsArray()
-  @IsIn(HIDEABLE_KEYS, { each: true })
-  hiddenFields!: HideablePersonField[];
+  @IsIn([...PRIVACY_KEYS], { each: true })
+  privateFields!: PersonPrivacyField[];
 }

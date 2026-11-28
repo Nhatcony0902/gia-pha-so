@@ -6,7 +6,13 @@ import {
   validateKinshipOverrides,
   type KinshipOverrides,
 } from "@family-tree/shared-types/kinship";
+import type {
+  DeathCalendar,
+  DeathDate,
+  PartialDate,
+} from "@family-tree/shared-types/person";
 import { redactPerson } from "../access/person-privacy.js";
+import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 
 /**
  * Ảnh chụp một dòng họ trong bộ nhớ. Tool của chatbot chỉ đọc từ đây, nên không thể chạm tới dòng họ khác.
@@ -16,19 +22,65 @@ export type SnapshotPerson = {
   id: string;
   fullName: string;
   preferredName: string | null;
-  aliases: string[];
-  gender: "MALE" | "FEMALE" | "OTHER" | "UNKNOWN";
-  birthDate: Date | null;
-  birthDatePrecision: "YEAR" | "MONTH" | "DAY" | null;
-  deathDate: Date | null;
-  deathDatePrecision: "YEAR" | "MONTH" | "DAY" | null;
+  gender: "MALE" | "FEMALE" | "OTHER";
+  birthDate: PartialDate | null;
+  /** Theo lịch đã nhập. Cần dương lịch thì dùng `deathDateSolar`. */
+  deathDate: DeathDate | null;
   isDeceased: boolean;
   occupation: string | null;
   hometown: string | null;
-  currentResidence: string | null;
   burialPlace: string | null;
   biography: string | null;
 };
+
+/** Cột ngày sinh và ngày mất của Person, gộp thành `birthDate`/`deathDate` trong ảnh chụp. */
+export const PERSON_DATE_SELECT = {
+  birthYear: true,
+  birthMonth: true,
+  birthDay: true,
+  deathCalendar: true,
+  deathYear: true,
+  deathMonth: true,
+  deathDay: true,
+  deathLeap: true,
+} as const;
+
+type PersonDateColumns = {
+  birthYear: number | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+  deathCalendar: DeathCalendar | null;
+  deathYear: number | null;
+  deathMonth: number | null;
+  deathDay: number | null;
+  deathLeap: boolean;
+};
+
+/**
+ * Xóa các trường Riêng tư (luôn coi người xem là không được thấy), rồi gộp cột ngày thành
+ * `birthDate`/`deathDate` và bỏ `privateFields`. Dùng cho ảnh chụp của chatbot, sách, tổng quan.
+ */
+export function toSnapshotRow<T extends PersonDateColumns & { privateFields: string[] }>(
+  person: T,
+): Omit<T, keyof PersonDateColumns | "privateFields"> & {
+  birthDate: PartialDate | null;
+  deathDate: DeathDate | null;
+} {
+  const visible = redactPerson(person, false);
+  const {
+    privateFields: _private,
+    birthYear: _birthYear,
+    birthMonth: _birthMonth,
+    birthDay: _birthDay,
+    deathCalendar: _deathCalendar,
+    deathYear: _deathYear,
+    deathMonth: _deathMonth,
+    deathDay: _deathDay,
+    deathLeap: _deathLeap,
+    ...rest
+  } = visible;
+  return { ...rest, birthDate: birthDateOf(visible), deathDate: deathDateOf(visible) };
+}
 
 export type SnapshotRelationship = {
   typeCode: string;
@@ -36,7 +88,7 @@ export type SnapshotRelationship = {
   toPersonId: string;
   parentKind: "BIOLOGICAL" | "ADOPTIVE" | null;
   birthOrder: number | null;
-  marriageStatus: "MARRIED" | "DIVORCED" | "SEPARATED" | "WIDOWED" | null;
+  marriageStatus: "UNMARRIED" | "MARRIED" | "SEPARATED" | "DIVORCED" | null;
   marriageOrder: number | null;
 };
 
@@ -61,19 +113,14 @@ const personSelect = {
   id: true,
   fullName: true,
   preferredName: true,
-  aliases: true,
   gender: true,
-  birthDate: true,
-  birthDatePrecision: true,
-  deathDate: true,
-  deathDatePrecision: true,
+  ...PERSON_DATE_SELECT,
   isDeceased: true,
   occupation: true,
   hometown: true,
-  currentResidence: true,
   burialPlace: true,
   biography: true,
-  hiddenFields: true,
+  privateFields: true,
 } as const;
 
 /**
@@ -109,10 +156,7 @@ export async function loadTreeSnapshot(
   return {
     treeId,
     treeName: tree.name,
-    persons: persons.map((person) => {
-      const { hiddenFields: _hidden, ...visible } = redactPerson(person, false);
-      return visible;
-    }),
+    persons: persons.map(toSnapshotRow),
     relationships,
   };
 }

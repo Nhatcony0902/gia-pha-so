@@ -22,6 +22,7 @@ import { InvitationPage } from "../pages/InvitationPage";
 import { ProfilePage } from "../pages/ProfilePage";
 import { KinshipSettingsPage } from "../pages/KinshipSettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
+import { TreeRulesPage } from "../pages/TreeRulesPage";
 import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
@@ -111,6 +112,14 @@ export function App() {
                     element={
                       <ProtectedRoute>
                         <PermissionsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/rules"
+                    element={
+                      <ProtectedRoute>
+                        <TreeRulesPage />
                       </ProtectedRoute>
                     }
                   />

@@ -164,10 +164,7 @@ export function SunburstChart({
     () =>
       exportMode
         ? null
-        : {
-            visibleArea: () => panZoom.current?.visibleArea() ?? null,
-            sunburst: { rootId, levels },
-          },
+        : { sunburst: { rootId, levels } },
     [exportMode, rootId, levels],
   );
   usePublishedView(viewRef, snapshot);
@@ -200,7 +197,7 @@ export function SunburstChart({
   const parentOfRoot = rootId ? parentBranchOf.get(rootId) : undefined;
 
   const overlay = (
-    <div className="absolute top-3 left-3 z-10 grid max-w-[min(22rem,calc(100%-1.5rem))] gap-2 rounded-xl border border-[#bdccc4] bg-[rgba(249,251,250,0.96)] p-3 text-[0.78rem] text-ink-strong shadow-sm">
+    <div className="absolute top-3 left-3 z-10 grid max-w-[min(22rem,calc(100%-1.5rem))] gap-2 rounded-xl border border-[#bdccc4] bg-surface-soft p-3 text-[0.78rem] text-ink-strong shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-ink-subtle">Tâm:</span>
         <b className="truncate">{rootPerson ? rootPerson.fullName : "Toàn dòng họ"}</b>

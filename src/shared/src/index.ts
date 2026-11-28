@@ -1,4 +1,14 @@
 import type { KinshipOverrides, KinshipPresetId } from "./kinship/catalog.js";
+import type { DeathDate, PartialDate, PersonPrivacyField } from "./person/index.js";
+import type { RuleSettings } from "./rules/definitions.js";
+
+export type {
+  DeathCalendar,
+  DeathDate,
+  PartialDate,
+  PartialDatePrecision,
+  PersonPrivacyField,
+} from "./person/index.js";
 
 export interface HealthResponse {
   status: "ok" | "degraded";
@@ -24,18 +34,42 @@ export interface MeResponse extends AuthUser {
   memberships: unknown[];
 }
 
+/** Một vi phạm quy tắc gia phả trả về khi thao tác bị chặn hoặc cần xác nhận. */
+export interface RuleViolationView {
+  rule: string;
+  level: "ENFORCE" | "WARN";
+  message: string;
+  personIds: string[];
+}
+
 export interface ApiErrorResponse {
   error: {
     code: string;
     message: string;
     details?: Array<{ field: string; message: string }>;
+    /**
+     * `RULE_VIOLATION` (400): các vi phạm chặn thao tác. `RULE_WARNINGS` (409): các cảnh báo, gửi lại với `acceptWarnings: true` để vẫn lưu.
+     * `RULE_SETTINGS_CONFLICT` (409): chuyển quy tắc sang Áp dụng trong khi cây đang có dữ liệu vi phạm.
+     */
+    violations?: RuleViolationView[];
   };
 }
 
-export type Gender = "MALE" | "FEMALE" | "OTHER" | "UNKNOWN";
-export type DatePrecision = "YEAR" | "MONTH" | "DAY";
+/** `GET/PUT /trees/{treeId}/rules`: cài đặt quy tắc của một gia phả. */
+export interface TreeRuleSettingsResponse {
+  treeName: string;
+  /** Chỉ trưởng họ đổi được. */
+  canEdit: boolean;
+  /** Chỉ gồm phần khác mặc định. */
+  settings: RuleSettings;
+  updatedAt: string | null;
+}
+
+/** Nam, nữ, khác. "Khác" gồm cả trường hợp chưa xác định giới tính. */
+export type Gender = "MALE" | "FEMALE" | "OTHER";
 export type ParentKind = "BIOLOGICAL" | "ADOPTIVE";
-export type MarriageStatus = "MARRIED" | "DIVORCED" | "SEPARATED" | "WIDOWED";
+/** Chưa kết hôn: sống chung, có con chung nhưng chưa cưới. Không có trạng thái góa. */
+export type MarriageStatus = "UNMARRIED" | "MARRIED" | "SEPARATED" | "DIVORCED";
 export type PrimitiveRelationshipType = "PARENT_CHILD" | "SPOUSE";
 /**
  * Quan hệ của tài khoản với gia phả. OWNER là người tạo, duy nhất, có mọi quyền.
@@ -47,41 +81,21 @@ export type TreeRole = "OWNER" | "MEMBER" | "GUEST";
 export type TreeVisibility = "PRIVATE" | "PUBLIC";
 export type GrantSource = "ASSIGNED" | "MAPPED_DEFAULT";
 
-/** Các trường hồ sơ có thể ẩn. Họ tên, giới tính, ảnh đại diện và quan hệ không ẩn được. */
-export type HideablePersonField =
-  | "preferredName"
-  | "aliases"
-  | "title"
-  | "maidenName"
-  | "birthDate"
-  | "birthPlace"
-  | "deathDate"
-  | "deathPlace"
-  | "burialPlace"
-  | "deathLunar"
-  | "hometown"
-  | "currentResidence"
-  | "address"
-  | "nationality"
-  | "ethnicity"
-  | "religion"
-  | "occupation"
-  | "employer"
-  | "education"
-  | "phone"
-  | "email"
-  | "socialLinks"
-  | "bloodType"
-  | "identificationCode"
-  | "biography"
-  | "notes";
+/** Một điểm trên bản đồ, tọa độ WGS 84 (như GPS, Google Maps, OpenStreetMap). */
+export interface GeoPoint {
+  latitude: number;
+  longitude: number;
+}
 
 export interface FamilyTreeSummary {
   id: string;
   name: string;
   description: string | null;
   coverUrl: string | null;
+  /** Địa chỉ dạng chữ của dòng họ (quê gốc, nhà thờ họ). */
   originPlace: string | null;
+  /** Vị trí dòng họ trên bản đồ. */
+  location: GeoPoint | null;
   personCount: number;
   updatedAt: string;
   myRole: TreeRole;
@@ -132,6 +146,7 @@ export interface FamilyTreeInput {
   description?: string | null;
   coverUrl?: string | null;
   originPlace?: string | null;
+  location?: GeoPoint | null;
 }
 
 export type FamilyTreeUpdateInput = Partial<FamilyTreeInput>;
@@ -144,10 +159,8 @@ export interface PersonNode {
   preferredName: string | null;
   gender: Gender;
   avatarUrl: string | null;
-  birthDate: string | null;
-  birthDatePrecision: DatePrecision | null;
-  deathDate: string | null;
-  deathDatePrecision: DatePrecision | null;
+  birthDate: PartialDate | null;
+  deathDate: DeathDate | null;
   isDeceased: boolean;
 }
 
@@ -157,13 +170,14 @@ export interface PrimitiveRelationship {
   fromPersonId: string;
   toPersonId: string;
   parentKind: ParentKind | null;
+  /**
+   * Thứ tự con trong cặp cha mẹ, 1 là con lớn nhất. Con chung có cùng số ở cả hai cạnh cha và mẹ.
+   * Con chỉ có một cha/mẹ trong cây có dãy số riêng của người đó.
+   */
   birthOrder: number | null;
   marriageStatus: MarriageStatus | null;
+  /** Cặp thứ mấy của người trong dòng (vợ/chồng thứ mấy). */
   marriageOrder: number | null;
-  startedAt: string | null;
-  startedAtPrecision: DatePrecision | null;
-  endedAt: string | null;
-  endedAtPrecision: DatePrecision | null;
 }
 
 export interface RelationshipInput {
@@ -174,10 +188,8 @@ export interface RelationshipInput {
   birthOrder?: number | null;
   marriageStatus?: MarriageStatus | null;
   marriageOrder?: number | null;
-  startedAt?: string | null;
-  startedAtPrecision?: DatePrecision | null;
-  endedAt?: string | null;
-  endedAtPrecision?: DatePrecision | null;
+  /** Đã xem và chấp nhận các cảnh báo quy tắc (lần gửi trước nhận `RULE_WARNINGS`). */
+  acceptWarnings?: boolean;
 }
 
 export type RelationshipUpdateInput = Partial<RelationshipInput>;
@@ -196,8 +208,7 @@ export interface RelatedPerson {
   gender: Gender;
   avatarUrl: string | null;
   isDeceased: boolean;
-  birthDate: string | null;
-  birthDatePrecision: DatePrecision | null;
+  birthDate: PartialDate | null;
 }
 
 export interface PersonParent {
@@ -226,32 +237,19 @@ export interface PersonVisibleTree extends FamilyTreeSummary {
 }
 
 export interface PersonSidebarDetail extends PersonNode {
-  aliases: string[];
   birthPlace: string | null;
   deathPlace: string | null;
   hometown: string | null;
-  currentResidence: string | null;
-  nationality: string | null;
-  ethnicity: string | null;
-  religion: string | null;
   occupation: string | null;
   title: string | null;
-  maidenName: string | null;
-  education: string | null;
-  employer: string | null;
   phone: string | null;
   email: string | null;
   address: string | null;
-  bloodType: string | null;
-  identificationCode: string | null;
-  socialLinks: Record<string, string> | null;
+  /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
+  addressLocation: GeoPoint | null;
   biography: string | null;
   notes: string | null;
   burialPlace: string | null;
-  /** Ngày giỗ âm lịch nhập tay. Trống thì cuốn gia phả tự đổi từ ngày mất. */
-  deathLunarDay: number | null;
-  deathLunarMonth: number | null;
-  deathLunarLeap: boolean;
   /**
    * Ảnh, file, liên kết trong hồ sơ. Người chưa map: tư liệu của hồ sơ. Người đã map ở gia phả
    * này: tư liệu trên trang cá nhân của tài khoản đó. Mục đang ẩn chỉ người sửa được hồ sơ thấy.
@@ -269,8 +267,8 @@ export interface PersonSidebarDetail extends PersonNode {
   canAddRelatives: boolean;
   /** Người này chưa map và người xem có quyền gửi lời mời map. */
   canInvite: boolean;
-  /** Các trường đang ẩn. Chỉ trả cho người sửa được hồ sơ, người khác nhận null. */
-  hiddenFields: HideablePersonField[] | null;
+  /** Các trường Riêng tư. Chỉ trả cho người sửa được hồ sơ, người khác nhận null. */
+  privateFields: PersonPrivacyField[] | null;
   /** Hồ sơ còn ở gia phả khác: sửa ở đây thì gia phả kia cũng đổi theo. */
   otherTreeCount: number;
 }
@@ -283,32 +281,18 @@ export interface PersonListItem {
   preferredName: string | null;
   gender: Gender;
   avatarUrl: string | null;
-  birthDate: string | null;
+  birthDate: PartialDate | null;
   birthPlace: string | null;
-  deathDate: string | null;
+  deathDate: DeathDate | null;
   deathPlace: string | null;
   isDeceased: boolean;
   hometown: string | null;
-  currentResidence: string | null;
-  nationality: string | null;
-  ethnicity: string | null;
-  religion: string | null;
   occupation: string | null;
   phone: string | null;
   email: string | null;
-  birthDatePrecision: DatePrecision | null;
-  deathDatePrecision: DatePrecision | null;
-  aliases: string[];
   title: string | null;
-  maidenName: string | null;
-  education: string | null;
-  employer: string | null;
   address: string | null;
-  bloodType: string | null;
   burialPlace: string | null;
-  deathLunarDay: number | null;
-  deathLunarMonth: number | null;
-  deathLunarLeap: boolean;
 }
 
 export interface PersonListResponse {
@@ -327,41 +311,30 @@ export interface PersonLinkCandidatesResponse {
 export type PersonUpdateInput = Partial<{
   fullName: string;
   preferredName: string | null;
-  aliases: string[];
   gender: Gender;
-  birthDate: string | null;
-  birthDatePrecision: DatePrecision | null;
+  birthDate: PartialDate | null;
   birthPlace: string | null;
-  deathDate: string | null;
-  deathDatePrecision: DatePrecision | null;
-  deathPlace: string | null;
+  /** Người còn sống (false) thì server xóa mọi thông tin về mất. */
   isDeceased: boolean;
+  deathDate: DeathDate | null;
+  deathPlace: string | null;
   hometown: string | null;
-  currentResidence: string | null;
-  nationality: string | null;
-  ethnicity: string | null;
-  religion: string | null;
   occupation: string | null;
   title: string | null;
-  maidenName: string | null;
-  education: string | null;
-  employer: string | null;
   phone: string | null;
   email: string | null;
   address: string | null;
-  bloodType: string | null;
-  identificationCode: string | null;
-  socialLinks: Record<string, string> | null;
+  /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
+  addressLocation: GeoPoint | null;
   biography: string | null;
   notes: string | null;
   burialPlace: string | null;
-  deathLunarDay: number | null;
-  deathLunarMonth: number | null;
-  deathLunarLeap: boolean;
   avatarUrl: string | null;
   avatarPublicId: string | null;
-  /** Chỉ người sửa được hồ sơ gửi được. */
-  hiddenFields: HideablePersonField[];
+  /** Các trường Riêng tư. Chỉ người sửa được hồ sơ gửi được. */
+  privateFields: PersonPrivacyField[];
+  /** Đã xem và chấp nhận các cảnh báo quy tắc (lần gửi trước nhận `RULE_WARNINGS`). */
+  acceptWarnings: boolean;
 }>;
 
 /**
@@ -382,11 +355,13 @@ export interface PersonCreateRelation {
 
 export type PersonCreateInput = PersonUpdateInput & {
   fullName: string;
+  /** Bắt buộc, không có giá trị mặc định. */
+  gender: Gender;
   relation?: PersonCreateRelation | null;
 };
 
 export interface PersonVisibilityInput {
-  hiddenFields: HideablePersonField[];
+  privateFields: PersonPrivacyField[];
 }
 
 /** Ảnh hưởng của việc xóa một người hoặc một quan hệ. */
@@ -717,37 +692,23 @@ export interface MyProfileResponse {
 export interface PersonProfileFields {
   fullName: string;
   preferredName: string | null;
-  aliases: string[];
   gender: Gender;
-  birthDate: string | null;
-  birthDatePrecision: DatePrecision | null;
+  birthDate: PartialDate | null;
   birthPlace: string | null;
-  deathDate: string | null;
-  deathDatePrecision: DatePrecision | null;
+  deathDate: DeathDate | null;
   deathPlace: string | null;
   isDeceased: boolean;
   hometown: string | null;
-  currentResidence: string | null;
-  nationality: string | null;
-  ethnicity: string | null;
-  religion: string | null;
   occupation: string | null;
   title: string | null;
-  maidenName: string | null;
-  education: string | null;
-  employer: string | null;
   phone: string | null;
   email: string | null;
   address: string | null;
-  bloodType: string | null;
-  identificationCode: string | null;
-  socialLinks: Record<string, string> | null;
+  /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
+  addressLocation: GeoPoint | null;
   biography: string | null;
   notes: string | null;
   burialPlace: string | null;
-  deathLunarDay: number | null;
-  deathLunarMonth: number | null;
-  deathLunarLeap: boolean;
   avatarUrl: string | null;
 }
 
@@ -755,9 +716,11 @@ export interface PersonProfileFields {
  * `GET /me/profile` → `details`. Đã liên kết hồ sơ thì sửa ở đây ghi luôn vào các hồ sơ đó.
  * Gỡ liên kết thì bản này vẫn còn.
  */
-export interface UserProfileDetail extends PersonProfileFields {
+export interface UserProfileDetail extends Omit<PersonProfileFields, "gender"> {
+  /** Null khi chưa lưu hồ sơ lần nào và chưa liên kết: giới tính không có giá trị mặc định. */
+  gender: Gender | null;
   avatarPublicId: string | null;
-  hiddenFields: HideablePersonField[];
+  privateFields: PersonPrivacyField[];
   /** Người dùng đã lưu hồ sơ ít nhất một lần (hoặc đã liên kết). Chưa thì là bản gợi ý. */
   saved: boolean;
 }
@@ -776,6 +739,7 @@ export interface PublicTreeGraph {
     description: string | null;
     coverUrl: string | null;
     originPlace: string | null;
+    location: GeoPoint | null;
     personCount: number;
   };
   nodes: PersonNode[];
@@ -789,7 +753,7 @@ export interface PublicPersonDetail {
   gender: Gender;
   avatarUrl: string | null;
   isDeceased: boolean;
-  fields: Partial<Record<HideablePersonField, unknown>>;
+  fields: Partial<Record<PersonPrivacyField, unknown>>;
 }
 
 // ── Trang tổng quan gia phả ────────────────────────────────────────────────
@@ -800,7 +764,10 @@ export interface TreeProfile {
   name: string;
   /** Giới thiệu chung, in thành lời giới thiệu của cuốn gia phả. */
   description: string | null;
+  /** Địa chỉ dạng chữ của dòng họ. */
   originPlace: string | null;
+  /** Vị trí dòng họ trên bản đồ. */
+  location: GeoPoint | null;
   originStory: string | null;
   clanRules: string | null;
   coverUrl: string | null;
@@ -813,7 +780,7 @@ export interface TreeStats {
   personCount: number;
   maleCount: number;
   femaleCount: number;
-  /** Chưa rõ hoặc giới tính khác. */
+  /** Giới tính khác (gồm cả chưa xác định). */
   otherGenderCount: number;
   livingCount: number;
   deceasedCount: number;
@@ -825,7 +792,7 @@ export interface TreeStats {
     count: number;
     maleCount: number;
     femaleCount: number;
-    /** Chưa rõ hoặc giới tính khác. */
+    /** Giới tính khác (gồm cả chưa xác định). */
     otherGenderCount: number;
     livingCount: number;
   }>;
@@ -833,6 +800,33 @@ export interface TreeStats {
   birthDecades: Array<{ decade: number; count: number }>;
   /** Tuổi thọ trung bình (năm) của người đã mất có đủ năm sinh và năm mất. */
   averageLifespan: { years: number; basedOn: number } | null;
+  /** Tuổi trung bình của người còn sống có năm sinh. */
+  averageAge: { years: number; basedOn: number } | null;
+  /** Người còn sống lớn tuổi nhất (theo năm sinh). */
+  oldestLiving: { personId: string; name: string; age: number } | null;
+  /** Người đã mất sống thọ nhất (đủ năm sinh và năm mất). */
+  longestLived: { personId: string; name: string; years: number } | null;
+  /** Gia đình là một nhóm con chung cha mẹ (hoặc chung một cha/mẹ khi chỉ ghi một người). */
+  families: {
+    count: number;
+    /** Số con trung bình mỗi gia đình, làm tròn 1 chữ số thập phân. */
+    averageChildren: number | null;
+    maxChildren: number;
+  };
+  /** Số tài khoản đã liên kết với một hồ sơ trong gia phả. */
+  linkedAccountCount: number;
+  /**
+   * Tháp tuổi của người còn sống có năm sinh: nhóm 10 tuổi (from = 0, 10, 20…; nhóm 90 gộp
+   * từ 90 tuổi trở lên), chia theo giới tính. Gồm các nhóm từ 0 tới nhóm cao nhất có người.
+   */
+  ageGroups: Array<{
+    from: number;
+    maleCount: number;
+    femaleCount: number;
+    otherGenderCount: number;
+  }>;
+  /** Số gia đình theo số con, ví dụ { children: 2, families: 7 }: 7 gia đình có 2 con. */
+  childrenDistribution: Array<{ children: number; families: number }>;
 }
 
 export interface UpcomingAnniversary {
@@ -860,8 +854,9 @@ export interface TreeOverview {
   stats: TreeStats;
   /** Tổ tiên đời đầu của dòng họ. */
   founder: { personId: string; name: string } | null;
-  /** Ngày giỗ trong 60 ngày tới. */
+  /** 5 ngày giỗ gần nhất sắp tới (trong vòng một năm âm lịch). */
   upcomingAnniversaries: UpcomingAnniversary[];
+  /** 5 sự kiện gần nhất sắp diễn ra. */
   upcomingEvents: UpcomingEvent[];
   latestBook: { id: string; name: string; createdAt: string } | null;
 }
@@ -870,6 +865,8 @@ export interface TreeProfileUpdateInput {
   name?: string;
   description?: string | null;
   originPlace?: string | null;
+  /** null là bỏ vị trí trên bản đồ. */
+  location?: GeoPoint | null;
   originStory?: string | null;
   clanRules?: string | null;
   coverUrl?: string | null;
@@ -1129,6 +1126,8 @@ export interface ArchiveSummary {
   people: Array<{
     person: LinkedPerson;
     avatarUrl: string | null;
+    gender: Gender;
+    isDeceased: boolean;
     count: number;
   }>;
   events: Array<{

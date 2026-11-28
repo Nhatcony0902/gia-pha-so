@@ -1,7 +1,9 @@
 import {
   directRoleTerm,
   type KinshipGender,
+  type MarriageStatusValue,
 } from "@family-tree/shared-types/kinship";
+import { comparePartialDates } from "@family-tree/shared-types/person";
 import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
 
 /**
@@ -47,7 +49,7 @@ export function findPerson(graph: FamilyGraph, args: { name: string }) {
     .map((person) => ({
       person,
       score: Math.max(
-        ...[person.fullName, person.preferredName ?? "", ...person.aliases]
+        ...[person.fullName, person.preferredName ?? ""]
           .filter(Boolean)
           .map(score),
       ),
@@ -68,7 +70,7 @@ export function findPerson(graph: FamilyGraph, args: { name: string }) {
   return {
     matches: matches.map(({ person }) => ({
       ...graph.summary(person),
-      aliases: person.aliases,
+      preferredName: person.preferredName,
       occupation: person.occupation,
     })),
     ...(matches.length > 1
@@ -85,10 +87,10 @@ type Relation = (typeof RELATIONS)[number];
 const kindLabel = (kind: string | null) =>
   kind === "ADOPTIVE" ? "con nuôi" : "con ruột";
 const marriageLabel: Record<string, string> = {
+  UNMARRIED: "chưa kết hôn (là bạn đời, sống chung hoặc có con chung)",
   MARRIED: "đang là vợ chồng",
   DIVORCED: "đã ly hôn",
   SEPARATED: "đã ly thân",
-  WIDOWED: "đến khi một người mất",
 };
 
 export function getRelatives(
@@ -99,12 +101,16 @@ export function getRelatives(
     throw new ToolError(`relation phải là một trong: ${RELATIONS.join(", ")}`);
   const person = graph.person(args.personId);
   const id = person.id;
-  const byBirth = <T extends { born: string | null }>(items: T[]) =>
+  // Theo ngày sinh, người chưa rõ ngày sinh xếp sau.
+  const byBirth = <T extends { personId: string }>(items: T[]) =>
     [...items].sort((a, b) =>
-      (a.born ?? "9999").localeCompare(b.born ?? "9999"),
+      comparePartialDates(
+        graph.person(a.personId).birthDate,
+        graph.person(b.personId).birthDate,
+      ),
     );
 
-  let relatives: Array<Record<string, unknown> & { born: string | null }>;
+  let relatives: Array<Record<string, unknown> & { personId: string }>;
   if (args.relation === "parents")
     relatives = graph.parentsOf(id).map((edge) => ({
       ...graph.summary(graph.person(edge.personId)),
@@ -243,17 +249,22 @@ function shortestPath(
   return steps;
 }
 
-/** "mẹ", "con trai", "chồng"… theo bộ xưng hô của người hỏi. */
+/**
+ * "mẹ", "con trai", "chồng"… theo bộ xưng hô của người hỏi. Cặp chưa kết hôn gọi là "bạn đời".
+ */
 const stepLabel = (
   graph: FamilyGraph,
   via: Step["via"],
   gender: KinshipGender,
+  marriageStatus: MarriageStatusValue | null = null,
 ) =>
-  directRoleTerm(
-    graph.context.kinship ?? {},
-    via === "parent" ? "PARENT" : via === "child" ? "CHILD" : "SPOUSE",
-    gender,
-  );
+  via === "spouse" && marriageStatus === "UNMARRIED"
+    ? "bạn đời"
+    : directRoleTerm(
+        graph.context.kinship ?? {},
+        via === "parent" ? "PARENT" : via === "child" ? "CHILD" : "SPOUSE",
+        gender,
+      );
 
 export function findRelationship(
   graph: FamilyGraph,
@@ -273,11 +284,16 @@ export function findRelationship(
       note: "Không tìm thấy đường quan hệ nào giữa hai người trong dòng họ.",
     };
 
-  let previousName = from.fullName;
+  let previous = from;
   const path = steps.map((step) => {
     const person = graph.person(step.id);
-    const line = `${person.fullName} là ${stepLabel(graph, step.via, person.gender)} của ${previousName}`;
-    previousName = person.fullName;
+    const status =
+      step.via === "spouse"
+        ? (graph.spousesOf(previous.id).find((s) => s.personId === person.id)
+            ?.status ?? null)
+        : null;
+    const line = `${person.fullName} là ${stepLabel(graph, step.via, person.gender, status)} của ${previous.fullName}`;
+    previous = person;
     return line;
   });
 
@@ -400,7 +416,7 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
     case "oldest_living":
     case "youngest_living": {
       const known = living.filter((p) => p.birthDate);
-      known.sort((a, b) => a.birthDate!.getTime() - b.birthDate!.getTime());
+      known.sort((a, b) => comparePartialDates(a.birthDate, b.birthDate));
       if (args.metric === "youngest_living") known.reverse();
       return {
         metric: args.metric,

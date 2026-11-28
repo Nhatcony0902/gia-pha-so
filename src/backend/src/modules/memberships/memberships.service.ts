@@ -33,7 +33,7 @@ import {
   type TreeAccess,
 } from "../access/tree-access.service.js";
 import { audit } from "../access/audit.js";
-import { hiddenColumns } from "../access/person-privacy.js";
+import { privateColumns } from "../access/person-privacy.js";
 import { linkedPersons, personLabel } from "../access/person-code.js";
 import { UserProfileService } from "../profile/user-profile.service.js";
 import type {
@@ -94,15 +94,9 @@ const outsideBranch = () =>
     "Bạn chỉ giao được nhánh nằm trong nhánh mình đang quản lý",
   );
 
-/** Giá trị rỗng của một cột Person khi xóa dữ liệu trường đã ẩn. */
+/** Giá trị rỗng của một cột Person khi xóa dữ liệu trường Riêng tư. */
 const emptyColumn = (column: string): unknown =>
-  column === "aliases"
-    ? []
-    : column === "deathLunarLeap"
-      ? false
-      : column === "socialLinks"
-        ? Prisma.JsonNull
-        : null;
+  column === "deathLeap" ? false : null;
 
 @Injectable()
 export class MembershipsService {
@@ -668,7 +662,7 @@ export class MembershipsService {
     return { success: true, wipedFieldCount: wiped };
   }
 
-  /** Xóa giá trị các trường đang ẩn nếu người này không còn map với tài khoản nào khác. */
+  /** Xóa giá trị các trường Riêng tư nếu người này không còn map với tài khoản nào khác. */
   private async wipeHiddenIfLastLink(
     tx: Prisma.TransactionClient,
     personId: string,
@@ -680,10 +674,10 @@ export class MembershipsService {
     if (otherLinks) return 0;
     const person = await tx.person.findUnique({
       where: { id: personId },
-      select: { hiddenFields: true },
+      select: { privateFields: true },
     });
-    const columns = hiddenColumns(person?.hiddenFields);
-    const data: Record<string, unknown> = { hiddenFields: [] };
+    const columns = privateColumns(person?.privateFields);
+    const data: Record<string, unknown> = { privateFields: [] };
     for (const column of columns) data[column] = emptyColumn(column);
     await tx.person.update({
       where: { id: personId },

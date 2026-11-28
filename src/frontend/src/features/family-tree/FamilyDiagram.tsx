@@ -1,15 +1,22 @@
 import type { FamilyTreeGraph } from "@family-tree/shared-types";
-import { DIAGRAM_DETAIL_ROWS } from "@family-tree/shared-types/diagram";
+import { isDiagramDetailField } from "@family-tree/shared-types/diagram";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
 import { getTreePersons } from "./api";
 import type {
   BranchState,
   ChartProps,
   ChartViewSnapshot,
-  DiagramArea,
   DiagramHighlight,
+  GenerationBranchState,
   SunburstView,
 } from "./chart-types";
 import { ExportDialog } from "./ExportDialog";
@@ -27,6 +34,7 @@ import {
   descendantsOf,
   hiddenByCollapse,
   hiddenCountWhenCollapsed,
+  normalizeCollapsed,
   revealPerson,
   visibleGraph,
   type FamilyModel,
@@ -43,6 +51,7 @@ const AUTO_COLLAPSE_GENERATION = 3;
 type ViewState = { collapsed: Set<string>; meView: boolean };
 
 const NO_BRANCHES: ReadonlyMap<string, BranchState> = new Map();
+const NO_GENERATION_BRANCHES: ReadonlyMap<number, GenerationBranchState> = new Map();
 const NOBODY: ReadonlySet<string> = new Set();
 const noop = () => {};
 const viewKey = (treeId: string) => `gia-pha:tree-view:${treeId}`;
@@ -54,7 +63,8 @@ function useTreeViewState(treeId: string, model: FamilyModel) {
       const saved = JSON.parse(localStorage.getItem(viewKey(treeId)) ?? "null");
       if (saved && Array.isArray(saved.collapsed))
         return {
-          collapsed: new Set(
+          collapsed: normalizeCollapsed(
+            model,
             saved.collapsed.filter((id: unknown): id is string => typeof id === "string"),
           ),
           meView: saved.meView !== false,
@@ -92,7 +102,18 @@ export function FamilyDiagram({
   onSelectRelationship,
   kinship,
   terms,
+  panelOpen,
+  onPanelToggle,
+  exportRef,
 }: {
+  /**
+   * Trang chứa gọi `exportRef.current()` để mở hộp xuất ảnh (nút Xuất ảnh nằm ở thanh trên của
+   * trang, cạnh nút thêm thành viên).
+   */
+  exportRef?: MutableRefObject<(() => void) | null> | undefined;
+  /** Bảng thông tin bên phải đang mở; nút ẩn/hiện nằm cuối thanh công cụ. */
+  panelOpen?: boolean | undefined;
+  onPanelToggle?: (() => void) | undefined;
   treeId: string;
   graph: FamilyTreeGraph;
   selectedId: string | null;
@@ -104,7 +125,7 @@ export function FamilyDiagram({
 }) {
   const { preferences, update } = useDiagramPreferences();
   const model = useMemo(() => buildFamilyModel(graph), [graph]);
-  const needsDetails = DIAGRAM_DETAIL_ROWS[preferences.cardSize] > 0;
+  const needsDetails = preferences.fields.some(isDiagramDetailField);
   const persons = useQuery({
     queryKey: ["tree-persons", treeId],
     queryFn: () => getTreePersons(treeId),
@@ -127,23 +148,49 @@ export function FamilyDiagram({
   const hiddenCounts = useMemo(
     () =>
       new Map(
-        [...model.toggleOwners].map((id) => [id, hiddenCountWhenCollapsed(model, id)]),
+        [...model.families.keys()].map((key) => [key, hiddenCountWhenCollapsed(model, key)]),
       ),
     [model],
   );
   const branches = useMemo(
     () =>
       new Map<string, BranchState>(
-        [...hiddenCounts].map(([id, hiddenCount]) => [
-          id,
-          { collapsed: view.collapsed.has(id), hiddenCount },
+        [...model.families.values()].map((family) => [
+          family.key,
+          {
+            collapsed: view.collapsed.has(family.key),
+            hiddenCount: hiddenCounts.get(family.key) ?? 0,
+            ownerId: family.ownerId,
+          },
         ]),
       ),
-    [hiddenCounts, view.collapsed],
+    [model, hiddenCounts, view.collapsed],
   );
-  const collapsedCount = [...view.collapsed].filter(
-    (id) => model.toggleOwners.has(id) && !hidden.has(id),
-  ).length;
+  /**
+   * Chọn đời ở cột nhãn luôn đưa cây về "hiện từ đời 1 tới đời x": các đời 1…x đang hiện (active),
+   * các đời sau đang ẩn.
+   */
+  const deepestVisible = useMemo(() => {
+    let deepest = -1;
+    for (const [personId, generation] of model.generation)
+      if (!hidden.has(personId)) deepest = Math.max(deepest, generation);
+    return deepest;
+  }, [model, hidden]);
+  const generationBranches = useMemo(() => {
+    const result = new Map<number, GenerationBranchState>();
+    for (let generation = 0; generation < model.generationCount; generation += 1)
+      result.set(generation, { active: generation <= deepestVisible });
+    return result;
+  }, [model.generationCount, deepestVisible]);
+  // Hiện đời 0…generation: mở mọi nhà ở các đời trên, thu gọn mọi nhà ở đời này.
+  const toggleGeneration = useCallback(
+    (generation: number) =>
+      setView((current) => ({
+        ...current,
+        collapsed: collapseFromGeneration(model, generation),
+      })),
+    [model, setView],
+  );
 
   const showKinship = kinship.linked && view.meView;
   const highlight = useMemo<DiagramHighlight>(() => {
@@ -160,12 +207,10 @@ export function FamilyDiagram({
         : null;
     const dimmed = new Set<string>();
     for (const person of model.people.values()) {
-      const generation = model.generation.get(person.id) ?? 0;
       const passes =
         filters.genders.includes(person.gender) &&
         (filters.status === "all" ||
-          (filters.status === "deceased") === person.isDeceased) &&
-        (filters.generation === null || filters.generation === generation);
+          (filters.status === "deceased") === person.isDeceased);
       if (
         (filtering && !passes) ||
         (query.trim() && !matched.has(person.id)) ||
@@ -182,11 +227,23 @@ export function FamilyDiagram({
   }, [model, query, filters, focus, selectedId, showKinship, kinship.meId]);
 
   const toggleBranch = useCallback(
-    (personId: string) =>
+    (familyKey: string) =>
       setView((current) => {
         const collapsed = new Set(current.collapsed);
-        if (collapsed.has(personId)) collapsed.delete(personId);
-        else collapsed.add(personId);
+        if (collapsed.has(familyKey)) collapsed.delete(familyKey);
+        else collapsed.add(familyKey);
+        return { ...current, collapsed };
+      }),
+    [setView],
+  );
+  const setBranches = useCallback(
+    (familyKeys: readonly string[], collapse: boolean) =>
+      setView((current) => {
+        const collapsed = new Set(current.collapsed);
+        for (const key of familyKeys) {
+          if (collapse) collapsed.add(key);
+          else collapsed.delete(key);
+        }
         return { ...current, collapsed };
       }),
     [setView],
@@ -204,7 +261,12 @@ export function FamilyDiagram({
   );
 
   // Chọn một người đang bị thu gọn (ví dụ bấm tên trong thanh bên) thì mở nhánh để thấy người đó.
+  // Chỉ làm khi người được chọn đổi: tự thu gọn (theo đời, theo nhánh) che người đang chọn thì
+  // giữ nguyên, không mở lại các đời vừa thu.
+  const revealedFor = useRef<string | null>(null);
   useEffect(() => {
+    if (selectedId === revealedFor.current) return;
+    revealedFor.current = selectedId;
     if (selectedId && hidden.has(selectedId)) reveal(selectedId);
   }, [selectedId, hidden, reveal]);
 
@@ -214,6 +276,7 @@ export function FamilyDiagram({
     model,
     graph: visible,
     branches,
+    generationBranches,
     preferences,
     details,
     showKinship,
@@ -225,6 +288,8 @@ export function FamilyDiagram({
     onSelectPerson,
     onSelectRelationship,
     onToggleBranch: toggleBranch,
+    onSetBranches: setBranches,
+    onToggleGeneration: toggleGeneration,
     centerRequest,
     terms,
     viewRef,
@@ -236,11 +301,8 @@ export function FamilyDiagram({
         ? SunburstChart
         : TreeChart;
 
-  // Xuất ảnh: chụp lúc mở hộp thoại phần đang xem, rồi vẽ lại sơ đồ đó ngoài màn hình để chụp.
-  const [exportView, setExportView] = useState<{
-    visibleArea: DiagramArea | null;
-    sunburst?: SunburstView;
-  } | null>(null);
+  // Xuất ảnh: vẽ lại toàn bộ sơ đồ đang hiện (đúng các nhánh đang thu gọn) ngoài màn hình để chụp.
+  const [exportView, setExportView] = useState<{ sunburst?: SunburstView } | null>(null);
   // Ảnh xuất giữ huyết thống "của tôi" nếu đang bật, bỏ người đang chọn, tìm kiếm và bộ lọc.
   const exportHighlight = useMemo<DiagramHighlight>(
     () => ({ dimmed: NOBODY, matched: NOBODY, lineage: highlight.lineage }),
@@ -249,18 +311,26 @@ export function FamilyDiagram({
   const exportProps: ChartProps = {
     ...chartProps,
     branches: NO_BRANCHES,
+    generationBranches: NO_GENERATION_BRANCHES,
+    onToggleGeneration: noop,
     highlight: exportHighlight,
     selectedId: null,
     relationshipKey: null,
     onSelectPerson: noop,
     onSelectRelationship: noop,
     onToggleBranch: noop,
+    onSetBranches: noop,
     centerRequest: null,
   };
   delete exportProps.viewRef;
+  const startExport = () => {
+    const snapshot = viewRef.current;
+    setExportView(snapshot?.sunburst ? { sunburst: snapshot.sunburst } : {});
+  };
+  if (exportRef) exportRef.current = startExport;
 
   return (
-    <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
       <DiagramToolbar
         model={model}
         preferences={preferences}
@@ -273,28 +343,14 @@ export function FamilyDiagram({
         }}
         filters={filters}
         onFiltersChange={setFilters}
-        collapsedCount={collapsedCount}
-        onExpandAll={() => setView((current) => ({ ...current, collapsed: new Set() }))}
-        onCollapseFrom={(generation) =>
-          setView((current) => ({
-            ...current,
-            collapsed: collapseFromGeneration(model, generation),
-          }))
-        }
         focus={focus}
         onFocusChange={setFocus}
         canFocus={Boolean(selectedId)}
         meView={view.meView}
         onMeViewChange={(meView) => setView((current) => ({ ...current, meView }))}
         canMeView={kinship.linked}
-        canExport={model.people.size > 0}
-        onExport={() => {
-          const snapshot = viewRef.current;
-          setExportView({
-            visibleArea: snapshot?.visibleArea() ?? null,
-            ...(snapshot?.sunburst ? { sunburst: snapshot.sunburst } : {}),
-          });
-        }}
+        panelOpen={panelOpen}
+        onPanelToggle={onPanelToggle}
       />
       <div className="relative min-h-0 min-w-0 overflow-hidden">
         <Chart {...chartProps} />
@@ -303,7 +359,6 @@ export function FamilyDiagram({
         <ExportDialog
           treeName={graph.tree.name}
           chart={preferences.chart}
-          visibleArea={exportView.visibleArea}
           {...(exportView.sunburst ? { sunburst: exportView.sunburst } : {})}
           preparing={needsDetails && preferences.chart === "tree" && persons.isLoading}
           renderChart={(exportMode) => <Chart {...exportProps} exportMode={exportMode} />}

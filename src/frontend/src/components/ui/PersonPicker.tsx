@@ -1,4 +1,5 @@
-import type { Gender } from "@family-tree/shared-types";
+import type { DeathDate, Gender, PartialDate } from "@family-tree/shared-types";
+import { deathDateSolar } from "@family-tree/shared-types/person";
 import { ChevronDown, Search, UserRound, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -12,8 +13,8 @@ export type PickablePerson = {
   fullName: string;
   gender: Gender;
   avatarUrl: string | null;
-  birthDate?: string | null;
-  deathDate?: string | null;
+  birthDate?: PartialDate | null;
+  deathDate?: DeathDate | null;
   isDeceased?: boolean;
 };
 
@@ -26,9 +27,9 @@ const normalize = (value: string) =>
     .toLocaleLowerCase("vi");
 
 const lifespan = (person: PickablePerson) => {
-  const year = (value?: string | null) => (value ? value.slice(0, 4) : null);
+  const year = (value?: PartialDate | null) => (value ? String(value.year) : null);
   const birth = year(person.birthDate);
-  const death = year(person.deathDate);
+  const death = year(deathDateSolar(person.deathDate ?? null));
   if (!birth && !death) return person.isDeceased ? "Đã mất" : "";
   return `${birth ?? "?"}${person.isDeceased || death ? ` – ${death ?? "?"}` : ""}`;
 };

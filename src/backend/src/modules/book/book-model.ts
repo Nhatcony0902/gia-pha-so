@@ -4,23 +4,22 @@ import type {
   SnapshotPerson,
   SnapshotRelationship,
 } from "../ai/tree-snapshot.js";
-import { solarToLunar } from "./lunar.js";
+import {
+  comparePartialDates,
+  deathDateLunar,
+} from "@family-tree/shared-types/person";
 
 /**
  * Mô hình cuốn gia phả: ai được in, mã số từng người, gia đình của từng người, ngày mất. Toàn hàm
  * thuần trên ảnh chụp dòng họ, không đụng DB, để test được và để phần vẽ PDF chỉ việc đọc.
  */
 
-/** Chỉ gồm trường được in. Số điện thoại, email, giấy tờ, ghi chú nội bộ không bao giờ được tải. */
+/** Chỉ gồm trường được in. Số điện thoại, email, địa chỉ, ghi chú nội bộ không bao giờ được tải. */
 export type BookPerson = SnapshotPerson & {
   title: string | null;
-  education: string | null;
   birthPlace: string | null;
   deathPlace: string | null;
   avatarUrl: string | null;
-  deathLunarDay: number | null;
-  deathLunarMonth: number | null;
-  deathLunarLeap: boolean;
 };
 
 export type BookSnapshot = {
@@ -48,12 +47,12 @@ export type Partner = {
 /** Các con của một người, gom theo người cha/mẹ còn lại (null: không rõ). */
 export type FamilyGroup = { partnerId: string | null; childIds: string[] };
 
-/** Ngày mất theo âm lịch. Năm null khi chỉ biết ngày giỗ nhập tay. */
+/** Ngày mất theo âm lịch (ngày, tháng là ngày giỗ). */
 export type LunarDeathDate = {
   day: number;
   month: number;
   leap: boolean;
-  year: number | null;
+  year: number;
 };
 
 export type DeathRow = {
@@ -109,11 +108,10 @@ const ORDINALS = [
 /** "đầu", "thứ hai", …, quá mười thì "thứ 11". */
 export const ordinalWord = (n: number) => ORDINALS[n] ?? `thứ ${n}`;
 
+/** Theo ngày sinh (người chưa rõ ngày sinh xếp sau), hai người đều chưa rõ thì theo tên. */
 const byBirth = (a: BookPerson, b: BookPerson) => {
-  if (a.birthDate && b.birthDate)
-    return a.birthDate.getTime() - b.birthDate.getTime();
-  if (a.birthDate) return -1;
-  if (b.birthDate) return 1;
+  if (a.birthDate || b.birthDate)
+    return comparePartialDates(a.birthDate, b.birthDate);
   return a.fullName.localeCompare(b.fullName, "vi");
 };
 
@@ -130,37 +128,17 @@ const byOrder = (
   return byBirth(a, b);
 };
 
-type LunarSource = Pick<
-  BookPerson,
-  | "deathDate"
-  | "deathDatePrecision"
-  | "deathLunarDay"
-  | "deathLunarMonth"
-  | "deathLunarLeap"
->;
-
 /**
- * Ngày mất âm lịch của người đã mất: đổi từ ngày mất đủ ngày tháng năm, có ngày giỗ nhập tay thì
- * dùng ngày nhập tay (năm âm lịch vẫn lấy từ ngày mất nếu có). Null nếu chưa rõ ngày.
+ * Ngày mất âm lịch của người đã mất: nhập âm lịch thì giữ nguyên, nhập dương lịch thì đổi sang.
+ * Null nếu ngày mất chưa đủ ngày, tháng, năm.
  */
-export function lunarDeathDateOf(person: LunarSource): LunarDeathDate | null {
-  const exact =
-    person.deathDate &&
-    (person.deathDatePrecision === "DAY" || person.deathDatePrecision === null)
-      ? solarToLunar(
-          person.deathDate.getUTCDate(),
-          person.deathDate.getUTCMonth() + 1,
-          person.deathDate.getUTCFullYear(),
-        )
-      : null;
-  if (person.deathLunarDay && person.deathLunarMonth)
-    return {
-      day: person.deathLunarDay,
-      month: person.deathLunarMonth,
-      leap: person.deathLunarLeap,
-      year: exact?.year ?? null,
-    };
-  return exact;
+export function lunarDeathDateOf(
+  person: Pick<BookPerson, "deathDate">,
+): LunarDeathDate | null {
+  const lunar = deathDateLunar(person.deathDate);
+  return lunar
+    ? { day: lunar.day, month: lunar.month, leap: lunar.leap, year: lunar.year }
+    : null;
 }
 
 export function compareCodes(a: string, b: string) {
@@ -236,11 +214,10 @@ export class BookModel {
 
   /** Còn sống nếu chưa có dấu hiệu đã mất và chưa quá 120 tuổi. Chỉ dùng để chọn cách ghi năm sinh, năm mất. */
   isLiving(person: BookPerson) {
-    if (person.isDeceased || person.deathDate || person.deathLunarDay)
-      return false;
+    if (person.isDeceased || person.deathDate) return false;
     if (
       person.birthDate &&
-      this.now.getUTCFullYear() - person.birthDate.getUTCFullYear() > 120
+      this.now.getUTCFullYear() - person.birthDate.year > 120
     )
       return false;
     return true;

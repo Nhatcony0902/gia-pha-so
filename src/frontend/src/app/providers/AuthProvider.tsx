@@ -21,6 +21,8 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isInitializing: boolean;
   acceptSession: (result: AuthResponse) => void;
+  /** Cập nhật tên, ảnh của tài khoản đang đăng nhập (sau khi lưu trang cá nhân). */
+  updateUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
 };
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -64,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user),
       isInitializing,
       acceptSession,
+      updateUser: setUser,
       logout,
     }),
     [user, isInitializing, acceptSession, logout],

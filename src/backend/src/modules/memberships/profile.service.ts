@@ -152,7 +152,7 @@ export class ProfileService {
         code: "PERSON_NOT_LINKED",
         message: "Hồ sơ này không liên kết với tài khoản của bạn",
       });
-    await this.profiles.save(userId, { hiddenFields: body.hiddenFields });
+    await this.profiles.save(userId, { privateFields: body.privateFields });
     return this.trees.person(linked.treeId, personId, userId);
   }
 }

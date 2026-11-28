@@ -4,6 +4,7 @@ import type {
 } from "@family-tree/shared-types";
 import { Columns3, FilterX, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { PageHeading } from "../../components/PageHeader";
 import {
@@ -16,7 +17,7 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
-import { capitalize } from "@family-tree/shared-types/kinship";
+import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
 import { useKinshipTerms, type KinshipTerms } from "../kinship/useKinship";
 
 type Row = {
@@ -27,8 +28,6 @@ type Row = {
   status: string;
   birthOrder: number | null;
   marriageOrder: number | null;
-  startedAt: string | null;
-  endedAt: string | null;
   first?: PersonNode;
   second?: PersonNode;
 };
@@ -37,7 +36,6 @@ type Column = {
   key: Key;
   label: string;
   default?: boolean;
-  date?: boolean;
   enumValues?: Array<[string, string]>;
 };
 type Filter = ColumnFilter;
@@ -62,40 +60,22 @@ function relationshipColumns(terms: KinshipTerms): Column[] {
       enumValues: [
         `${parent} ruột`,
         `${parent} nuôi`,
-        "Kết hôn",
-        "Ly hôn",
-        "Ly thân",
-        "Góa",
+        ...Object.values(marriageStatusLabel),
       ].map((value) => [value, value]),
     },
-    { key: "birthOrder", label: "Thứ tự sinh" },
-    { key: "marriageOrder", label: "Lần kết hôn" },
-    { key: "startedAt", label: "Ngày bắt đầu", date: true, default: true },
-    { key: "endedAt", label: "Ngày kết thúc", date: true, default: true },
+    { key: "birthOrder", label: "Con thứ", default: true },
+    { key: "marriageOrder", label: "Lần kết hôn", default: true },
   ];
 }
 
 const statusLabel = (relationship: PrimitiveRelationship, terms: KinshipTerms) => {
   if (relationship.type === "PARENT_CHILD")
     return `${capitalize(terms.parentWord)} ${relationship.parentKind === "ADOPTIVE" ? "nuôi" : "ruột"}`;
-  switch (relationship.marriageStatus) {
-    case "DIVORCED":
-      return "Ly hôn";
-    case "SEPARATED":
-      return "Ly thân";
-    case "WIDOWED":
-      return "Góa";
-    default:
-      return "Kết hôn";
-  }
+  return marriageStatusLabel[relationship.marriageStatus ?? "MARRIED"];
 };
 const valueOf = (row: Row, key: Key) => row[key];
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
-  if (column.date)
-    return new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" }).format(
-      new Date(String(value)),
-    );
   return String(value);
 };
 const normalizeSearch = (value: unknown) =>
@@ -135,17 +115,13 @@ function PersonCell({
       onClick={() => onSelect(person.id)}
       className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-1 text-left text-ink-strong hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
     >
-      {person.avatarUrl ? (
-        <img
-          src={person.avatarUrl}
-          alt=""
-          className="size-9 shrink-0 rounded-full object-cover"
-        />
-      ) : (
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#dbe6e0] font-bold">
-          {person.fullName[0]}
-        </span>
-      )}
+      <Avatar
+        name={person.fullName}
+        src={person.avatarUrl}
+        gender={person.gender}
+        deceased={person.isDeceased}
+        size="md"
+      />
       <span className="min-w-0">
         <strong className="block truncate">
           <small className="mr-1 font-normal text-ink-subtle">
@@ -199,8 +175,6 @@ export function RelationshipList({
         status: statusLabel(relationship, terms),
         birthOrder: relationship.birthOrder,
         marriageOrder: relationship.marriageOrder,
-        startedAt: relationship.startedAt,
-        endedAt: relationship.endedAt,
         first: people.get(relationship.fromPersonId),
         second: people.get(relationship.toPersonId),
       })),

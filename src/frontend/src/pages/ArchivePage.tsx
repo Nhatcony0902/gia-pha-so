@@ -73,7 +73,7 @@ import {
 type View = "all" | "albums" | "people" | "events";
 
 const pageHeaderClass =
-  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8";
+  "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8";
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 const KINDS: AssetKind[] = ["IMAGE", "VIDEO", "DOCUMENT", "LINK"];
@@ -351,7 +351,13 @@ export function ArchivePage() {
               onClick={() => update({ personId: item.person.id })}
               className={`${surfaceCardClass} flex cursor-pointer flex-col items-center gap-2 p-4 text-center hover:border-focus`}
             >
-              <Avatar name={item.person.fullName} src={item.avatarUrl} size="xl" />
+              <Avatar
+                name={item.person.fullName}
+                src={item.avatarUrl}
+                gender={item.gender}
+                deceased={item.isDeceased}
+                size="xl"
+              />
               <span className="flex items-center gap-1 text-sm font-semibold text-ink">
                 {item.person.code && <CodeBadge code={item.person.code} />}
                 <span className="line-clamp-2">{item.person.fullName}</span>
@@ -655,7 +661,7 @@ export function ArchivePage() {
           <div className="grid gap-6">
             {groups.map((group) => (
               <section key={group.key}>
-                <h3 className="sticky top-[var(--app-header-h,0px)] z-2 m-0 mb-2 bg-surface-page/95 py-1 text-sm font-bold text-ink-soft">
+                <h3 className="sticky top-[var(--app-header-h,0px)] z-2 m-0 mb-2 bg-surface-page py-1 text-sm font-bold text-ink-soft">
                   {group.label}
                   <span className="ml-2 font-normal text-ink-subtle">{group.assets.length}</span>
                 </h3>

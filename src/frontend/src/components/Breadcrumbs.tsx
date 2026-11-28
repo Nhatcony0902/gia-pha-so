@@ -35,7 +35,8 @@ export function Breadcrumbs({
             {!current && item.to ? (
               <Link
                 to={item.to}
-                className={`shrink-0 whitespace-nowrap font-medium no-underline transition-colors ${linkClass}`}
+                title={item.label}
+                className={`min-w-0 max-w-[45%] truncate font-medium no-underline transition-colors ${linkClass}`}
               >
                 {item.label}
               </Link>

@@ -91,7 +91,7 @@ export function InvitationPage() {
             className="-mx-6 -mt-6 mb-2 h-36 w-[calc(100%+3rem)] max-w-none object-cover"
           />
         )}
-        <p className="m-0 text-xs font-bold tracking-[0.13em] text-accent uppercase">
+        <p className="m-0 text-xs font-bold text-accent">
           Lời mời tham gia gia phả
         </p>
         <h1 className="m-0 font-display text-3xl leading-tight">
@@ -190,7 +190,7 @@ export function InvitationPage() {
           { label: "Thông tin cá nhân", to: "/profile" },
           { label: "Lời mời" },
         ]}
-        headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+        headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
       />
       <section
         className={`${surfaceCardClass} mx-auto grid max-w-xl gap-4 overflow-hidden p-6`}

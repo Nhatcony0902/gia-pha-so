@@ -9,11 +9,13 @@ import {
   buildKinshipGraph,
   capitalize,
   createKinshipResolver,
+  directRelativeLabel,
   directRoleTerm,
   kinshipLabel,
   kinshipTerm,
   relationshipTypeLabel,
   type DirectRole,
+  type KinshipGender,
   type KinshipKey,
   type KinshipOverrides,
 } from "@family-tree/shared-types/kinship";
@@ -28,9 +30,9 @@ export type KinshipTerms = {
   term: (key: KinshipKey) => string;
   label: (keys: readonly KinshipKey[]) => string;
   /** Từ vai trò trực tiếp, viết thường: "bố", "con gái", "bố/mẹ". */
-  role: (role: DirectRole, gender: Gender) => string;
+  role: (role: DirectRole, gender: KinshipGender) => string;
   /** Như role nhưng viết hoa chữ đầu, dùng làm nhãn. */
-  Role: (role: DirectRole, gender: Gender) => string;
+  Role: (role: DirectRole, gender: KinshipGender) => string;
   /** "Bố/mẹ – con", "Vợ chồng". */
   typeLabel: (type: "PARENT_CHILD" | "SPOUSE") => string;
   /** "bố/mẹ" */
@@ -40,7 +42,7 @@ export type KinshipTerms = {
 };
 
 export function makeKinshipTerms(overrides: KinshipOverrides): KinshipTerms {
-  const role = (value: DirectRole, gender: Gender) => directRoleTerm(overrides, value, gender);
+  const role = (value: DirectRole, gender: KinshipGender) => directRoleTerm(overrides, value, gender);
   return {
     overrides,
     term: (key) => kinshipTerm(overrides, key),
@@ -107,14 +109,10 @@ export function useMyKinship(graph: FamilyTreeGraph | undefined) {
   return { meId, linked: Boolean(resolver), callOf };
 }
 
-const marriageWord: Record<MarriageStatus, string> = {
-  MARRIED: "kết hôn",
-  DIVORCED: "đã ly hôn",
-  SEPARATED: "ly thân",
-  WIDOWED: "góa",
-};
-
-/** Nhãn người thân trong một gia phả: "Ba nuôi", "Vợ · kết hôn", "Con gái". */
+/**
+ * Nhãn người thân trong một gia phả: "Ba nuôi", "Vợ", "Chồng cũ", "Bạn đời · ly thân", "Con gái".
+ * Giới tính "Khác" dùng từ trung tính. Chưa kết hôn thì gọi là bạn đời với mọi giới tính.
+ */
 export function relativeRoleLabel(
   terms: KinshipTerms,
   relative: {
@@ -124,9 +122,11 @@ export function relativeRoleLabel(
     marriageStatus?: MarriageStatus | null;
   },
 ) {
-  const base = terms.Role(relative.role, relative.person.gender);
-  if (relative.role === "PARENT" && relative.parentKind === "ADOPTIVE") return `${base} nuôi`;
-  if (relative.role === "SPOUSE")
-    return `${base} · ${marriageWord[relative.marriageStatus ?? "MARRIED"]}`;
-  return base;
+  return directRelativeLabel(
+    (role, gender) => terms.Role(role, gender),
+    relative.role,
+    relative.person.gender,
+    relative.parentKind,
+    relative.marriageStatus,
+  );
 }

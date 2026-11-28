@@ -4,18 +4,19 @@
  * hồ sơ của mình và quản lý nhánh của mình.
  */
 import {
-  DatePrecision,
   Gender,
   MarriageStatus,
   ParentKind,
   type PrismaClient,
 } from "@prisma/client";
+import { deathDateFromParts, deathDateParts } from "@family-tree/shared-types/person";
 import {
   canonicalSpousePair,
   validateParentRelationships,
 } from "../../src/modules/trees/relationship-validation.js";
 import { ensureTreePerson } from "../../src/modules/access/person-code.js";
 import { seedLinkedAccount } from "./accounts.js";
+import { SEED_PRIVATE_FIELDS } from "./le-dinh-family.js";
 
 export const ROYAL_TREE_ID = "seed-tree-british-royal-family";
 const TREE_ID = ROYAL_TREE_ID;
@@ -25,7 +26,6 @@ type SeedPerson = {
   name: string;
   gender: Gender;
   year?: number;
-  aliases?: string[];
   deceased?: boolean;
   deathYear?: number;
 };
@@ -63,13 +63,7 @@ const people: SeedPerson[] = [
   { key: "william", name: "William", gender: Gender.MALE, year: 1982 },
   { key: "harry", name: "Harry", gender: Gender.MALE, year: 1984 },
   { key: "peter", name: "Peter Phillips", gender: Gender.MALE, year: 1977 },
-  {
-    key: "zara",
-    name: "Zara Tindall",
-    gender: Gender.FEMALE,
-    year: 1981,
-    aliases: ["Zara Phillips"],
-  },
+  { key: "zara", name: "Zara Tindall", gender: Gender.FEMALE, year: 1981 },
   { key: "beatrice", name: "Beatrice", gender: Gender.FEMALE, year: 1988 },
   { key: "eugenie", name: "Eugenie", gender: Gender.FEMALE, year: 1990 },
   {
@@ -163,7 +157,6 @@ const people: SeedPerson[] = [
 ];
 
 const personId = (key: string) => `seed-person-${key}`;
-const yearDate = (year: number) => new Date(Date.UTC(year, 0, 1));
 
 type ParentLink = [parent: string, child: string, order: number];
 const parentLinks: ParentLink[] = [];
@@ -261,8 +254,6 @@ type SpouseLink = {
   second: string;
   status?: MarriageStatus;
   order?: number;
-  startYear?: number;
-  endYear?: number;
 };
 const spouseLinks: SpouseLink[] = [
   { first: "philip", second: "elizabeth" },
@@ -271,22 +262,19 @@ const spouseLinks: SpouseLink[] = [
     second: "diana",
     status: MarriageStatus.DIVORCED,
     order: 1,
-    endYear: 1996,
   },
-  { first: "charles", second: "camilla", order: 2, startYear: 2005 },
+  { first: "charles", second: "camilla", order: 2 },
   {
     first: "anne",
     second: "mark",
     status: MarriageStatus.DIVORCED,
     order: 1,
-    endYear: 1992,
   },
-  { first: "anne", second: "timothy", order: 2, startYear: 1992 },
+  { first: "anne", second: "timothy", order: 2 },
   {
     first: "andrew",
     second: "sarah",
     status: MarriageStatus.DIVORCED,
-    endYear: 1996,
   },
   { first: "edward", second: "sophie" },
   { first: "william", second: "catherine" },
@@ -295,7 +283,6 @@ const spouseLinks: SpouseLink[] = [
     first: "peter",
     second: "autumn",
     status: MarriageStatus.DIVORCED,
-    endYear: 2021,
   },
   { first: "zara", second: "mike" },
   { first: "beatrice", second: "edoardo" },
@@ -335,13 +322,23 @@ export async function seedBritishRoyalFamily(
     const data = {
       fullName: person.name,
       email: `${person.key}@example.com`,
-      aliases: person.aliases ?? [],
       gender: person.gender,
-      birthDate: person.year ? yearDate(person.year) : null,
-      birthDatePrecision: person.year ? DatePrecision.YEAR : null,
+      birthYear: person.year ?? null,
+      birthMonth: null,
+      birthDay: null,
       isDeceased: person.deceased ?? false,
-      deathDate: person.deathYear ? yearDate(person.deathYear) : null,
-      deathDatePrecision: person.deathYear ? DatePrecision.YEAR : null,
+      // Người còn sống không có thông tin về mất. Năm mất trong seed là dương lịch.
+      ...deathDateParts(
+        deathDateFromParts(
+          "SOLAR",
+          person.deceased ? person.deathYear : null,
+          null,
+          null,
+          false,
+        ),
+      ),
+      // Thông tin liên hệ mặc định Riêng tư, như hồ sơ tạo trên giao diện.
+      privateFields: [...SEED_PRIVATE_FIELDS],
     };
     await prisma.person.upsert({
       where: { id: personId(person.key) },
@@ -375,10 +372,6 @@ export async function seedBritishRoyalFamily(
     const data = {
       marriageStatus: link.status ?? MarriageStatus.MARRIED,
       marriageOrder: link.order ?? 1,
-      startedAt: link.startYear ? yearDate(link.startYear) : null,
-      startedAtPrecision: link.startYear ? DatePrecision.YEAR : null,
-      endedAt: link.endYear ? yearDate(link.endYear) : null,
-      endedAtPrecision: link.endYear ? DatePrecision.YEAR : null,
     };
     await prisma.relationship.upsert({
       where: { id },

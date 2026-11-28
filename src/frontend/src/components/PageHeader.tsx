@@ -6,7 +6,7 @@ export function PageBreadcrumbBar({
   children,
   sticky = true,
   breadcrumbClassName,
-  headerClassName = "border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5",
+  headerClassName = "border-b border-border-default bg-surface-soft px-5",
   contentClassName = "w-full justify-between gap-4",
 }: {
   items: BreadcrumbItem[];

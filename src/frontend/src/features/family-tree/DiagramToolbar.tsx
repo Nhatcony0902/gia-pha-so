@@ -1,12 +1,10 @@
 import type { Gender } from "@family-tree/shared-types";
 import {
-  DEFAULT_DIAGRAM_COLORS,
   DIAGRAM_COLOR_PRESETS,
   DIAGRAM_DETAIL_FIELDS,
-  DIAGRAM_DETAIL_ROWS,
   DIAGRAM_HEADER_FIELDS,
   DIAGRAM_MAX_GENERATION_COLORS,
-  type DiagramCardSize,
+  presetColors,
   type DiagramChart,
   type DiagramColors,
   type DiagramField,
@@ -15,30 +13,26 @@ import {
 import {
   Crosshair,
   Filter,
-  GitFork,
-  ImageDown,
   LayoutGrid,
   ListTree,
   Network,
   Palette,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   SunMedium,
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
 import { StyledCheckbox } from "./ListFilterControls";
 import { normalizeSearch, type FamilyModel } from "./model";
-import {
-  contrastRatio,
-  genderLabel,
-  genderSymbol,
-  readableText,
-} from "./person-style";
+import { genderLabel, genderSymbol, readableText } from "./person-style";
 import {
   PanelHeading,
   Segmented,
@@ -46,25 +40,21 @@ import {
   toolbarActiveClass,
   toolbarButtonClass,
   toolbarIdleClass,
+  toolbarLabelClass,
 } from "./ToolbarPopover";
 
 export type DiagramFilters = {
   genders: Gender[];
   status: "all" | "living" | "deceased";
-  /** Đời tính từ 0, null là mọi đời. */
-  generation: number | null;
 };
 
-const ALL_GENDERS: Gender[] = ["MALE", "FEMALE", "OTHER", "UNKNOWN"];
+const ALL_GENDERS: Gender[] = ["MALE", "FEMALE", "OTHER"];
 export const NO_FILTERS: DiagramFilters = {
   genders: ALL_GENDERS,
   status: "all",
-  generation: null,
 };
 export const filtersActive = (filters: DiagramFilters) =>
-  filters.genders.length < ALL_GENDERS.length ||
-  filters.status !== "all" ||
-  filters.generation !== null;
+  filters.genders.length < ALL_GENDERS.length || filters.status !== "all";
 
 export const chartOptions: ReadonlyArray<{
   value: DiagramChart;
@@ -75,9 +65,6 @@ export const chartOptions: ReadonlyArray<{
   { value: "radial", label: "Cây tỏa tròn", icon: <Network size={15} /> },
   { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
 ];
-
-const selectClass =
-  "min-h-8 w-full cursor-pointer rounded-control border border-border-control bg-white px-2 text-sm text-ink focus:border-focus focus:outline-none";
 
 /** Người khớp chuỗi tìm (họ tên, tên thường gọi, mã số), không phân biệt dấu. */
 export function searchPeople(model: FamilyModel, query: string) {
@@ -125,7 +112,10 @@ function PersonSearch({
     inputRef.current?.blur();
   };
   return (
-    <div className="relative w-[min(14.5rem,100%)]" title="Tìm theo họ tên, tên thường gọi hoặc #mã số. Phím tắt Ctrl+K">
+    <div
+      className="relative w-[15rem] min-w-[8.5rem] shrink group-data-[wrap=true]/toolbar:w-full group-data-[wrap=true]/toolbar:basis-full"
+      title="Tìm theo họ tên, tên thường gọi hoặc #mã số. Phím tắt Ctrl+K"
+    >
       <Search
         size={15}
         className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-subtle"
@@ -180,7 +170,7 @@ function PersonSearch({
         <ul
           id="diagram-search-results"
           role="listbox"
-          className="absolute top-full left-0 z-40 m-0 mt-1 w-full list-none rounded-xl border border-border-control bg-white p-1 shadow-[0_12px_32px_rgba(24,51,46,0.16)]"
+          className="absolute top-full left-0 z-40 m-0 mt-1 w-full min-w-[16rem] list-none rounded-xl border border-border-control bg-white p-1 shadow-[0_12px_32px_rgba(24,51,46,0.16)]"
         >
           {shown.map((person, index) => (
             <li
@@ -195,13 +185,13 @@ function PersonSearch({
               className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm ${index === active ? "bg-surface-hover" : ""}`}
             >
               <span className="min-w-0 truncate">
-                <small className="mr-1 text-ink-subtle">#{person.code}</small>
+                <small className="mr-1 font-semibold text-ink-soft">#{person.code}</small>
                 {person.fullName}
-                {person.isDeceased ? " †" : ""}
               </span>
               <span className="shrink-0 text-[0.7rem] text-ink-subtle">
                 Đời {(model.generation.get(person.id) ?? 0) + 1}
                 {lifespanText(person) ? ` · ${lifespanText(person)}` : ""}
+                {person.isDeceased ? " · đã mất" : ""}
               </span>
             </li>
           ))}
@@ -219,11 +209,9 @@ function PersonSearch({
 function FilterPanel({
   filters,
   onChange,
-  generationCount,
 }: {
   filters: DiagramFilters;
   onChange: (filters: DiagramFilters) => void;
-  generationCount: number;
 }) {
   return (
     <div className="grid gap-3">
@@ -261,26 +249,6 @@ function FilterPanel({
           ]}
         />
       </div>
-      <label className="grid gap-1">
-        <PanelHeading>Đời</PanelHeading>
-        <select
-          className={selectClass}
-          value={filters.generation ?? ""}
-          onChange={(event) =>
-            onChange({
-              ...filters,
-              generation: event.target.value === "" ? null : Number(event.target.value),
-            })
-          }
-        >
-          <option value="">Mọi đời</option>
-          {Array.from({ length: generationCount }, (_, index) => (
-            <option key={index} value={index}>
-              Đời {index + 1}
-            </option>
-          ))}
-        </select>
-      </label>
       <p className="m-0 text-xs text-ink-subtle">
         Người không khớp được làm mờ, vẫn giữ nguyên vị trí trên sơ đồ.
       </p>
@@ -295,12 +263,6 @@ function FilterPanel({
     </div>
   );
 }
-
-const cardSizeOptions: ReadonlyArray<{ value: DiagramCardSize; label: string }> = [
-  { value: "compact", label: "Gọn" },
-  { value: "standard", label: "Chuẩn" },
-  { value: "detailed", label: "Chi tiết" },
-];
 
 type PreferencesChange =
   | Partial<DiagramPreferences>
@@ -322,19 +284,8 @@ function DisplayPanel({
         ? current.fields.filter((item) => item !== field)
         : [...current.fields, field],
     }));
-  const maxRows = DIAGRAM_DETAIL_ROWS[preferences.cardSize];
-  const chosenDetails = DIAGRAM_DETAIL_FIELDS.filter((field) => fields.has(field)).length;
   return (
     <div className="grid gap-3">
-      <div>
-        <PanelHeading>Cỡ thẻ</PanelHeading>
-        <Segmented
-          label="Cỡ thẻ"
-          value={preferences.cardSize}
-          onChange={(cardSize) => onChange({ cardSize })}
-          options={cardSizeOptions}
-        />
-      </div>
       <div>
         <PanelHeading>Phần đầu thẻ</PanelHeading>
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
@@ -345,7 +296,6 @@ function DisplayPanel({
               checked={fields.has(field)}
               onChange={() => toggle(field)}
               label={headerFieldLabel[field]}
-              disabled={field === "status" && preferences.cardSize === "compact"}
             />
           ))}
         </div>
@@ -353,9 +303,7 @@ function DisplayPanel({
       <div>
         <PanelHeading>Thông tin hồ sơ</PanelHeading>
         <p className="mt-0 mb-1.5 text-xs text-ink-subtle">
-          {maxRows === 0
-            ? "Thẻ gọn chỉ có tên và năm. Chọn cỡ Chuẩn hoặc Chi tiết để hiện thêm."
-            : `Thẻ ${preferences.cardSize === "standard" ? "chuẩn" : "chi tiết"} có ${maxRows} hàng (đã chọn ${chosenDetails}). Mỗi người hiện các trường có dữ liệu theo thứ tự dưới đây; trường trống hoặc bị ẩn thì bỏ qua.`}
+          Thẻ tự giãn cho vừa mọi thông tin đã chọn. Trường trống hoặc Riêng tư thì bỏ qua.
         </p>
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
           {DIAGRAM_DETAIL_FIELDS.map((field) => (
@@ -384,13 +332,12 @@ function ColorInput({
   label: string;
   onRemove?: () => void;
 }) {
-  const weak = contrastRatio(value, "#ffffff") < 2;
   return (
     <span className="relative inline-flex items-center">
       <label
         className="grid size-9 cursor-pointer place-items-center rounded-lg border border-border-control text-[0.65rem] font-bold"
         style={{ background: value, color: readableText(value) }}
-        title={`${label}: ${value}${weak ? " (nhạt, khó nhìn trên nền trắng)" : ""}`}
+        title={`${label}: ${value}`}
       >
         {label.replace("Đời ", "")}
         <input
@@ -401,14 +348,6 @@ function ColorInput({
           aria-label={label}
         />
       </label>
-      {weak && (
-        <span
-          className="absolute -top-1.5 -left-1.5 grid size-4 place-items-center rounded-full bg-[#f3b45a] text-[0.6rem] font-bold text-white"
-          aria-hidden="true"
-        >
-          !
-        </span>
-      )}
       {onRemove && (
         <button
           type="button"
@@ -423,167 +362,206 @@ function ColorInput({
   );
 }
 
+function Swatches({ colors }: { colors: DiagramColors }) {
+  return (
+    <span className="flex gap-0.5" aria-hidden="true">
+      {colors.generations.slice(0, 6).map((color, index) => (
+        <span key={index} className="size-3.5 rounded-sm" style={{ background: color }} />
+      ))}
+      <span className="ml-1 size-3.5 rounded-full" style={{ background: colors.male }} />
+      <span className="size-3.5 rounded-full" style={{ background: colors.female }} />
+    </span>
+  );
+}
+
+/**
+ * Bộ màu: ba bộ có sẵn và "Điều chỉnh" (bộ người dùng tự chỉnh). Bộ tự chỉnh được giữ lại khi
+ * chuyển sang bộ có sẵn, bấm "Điều chỉnh" là quay lại đúng các màu đã chỉnh.
+ */
 function ColorPanel({
-  colors,
+  preferences,
   onChange,
 }: {
-  colors: DiagramColors;
-  onChange: (colors: DiagramColors) => void;
+  preferences: DiagramPreferences;
+  onChange: (change: PreferencesChange) => void;
 }) {
-  const sameColors = (a: DiagramColors, b: DiagramColors) =>
-    JSON.stringify(a) === JSON.stringify(b);
+  const custom = preferences.colorPreset === "custom";
+  const colors = preferences.colors;
+  const editCustom = (next: DiagramColors) =>
+    onChange((current) => ({
+      ...current,
+      colorPreset: "custom",
+      colors: next,
+      customColors: next,
+    }));
   const genderEntries: Array<{ key: "male" | "female" | "other"; gender: Gender }> = [
     { key: "male", gender: "MALE" },
     { key: "female", gender: "FEMALE" },
     { key: "other", gender: "OTHER" },
   ];
+  const optionClass = (selected: boolean) =>
+    `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-[#eef5f1] font-bold" : "border-transparent hover:bg-surface-hover"}`;
   return (
     <div className="grid gap-3">
-      <div>
-        <PanelHeading>Bộ màu có sẵn</PanelHeading>
-        <div className="grid gap-1">
-          {DIAGRAM_COLOR_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => onChange(preset.colors)}
-              className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${sameColors(colors, preset.colors) ? "border-focus bg-[#eef5f1] font-bold" : "border-transparent hover:bg-surface-hover"}`}
-            >
-              {preset.name}
-              <span className="flex gap-0.5" aria-hidden="true">
-                {preset.colors.generations.slice(0, 6).map((color, index) => (
-                  <span key={index} className="size-3.5 rounded-sm" style={{ background: color }} />
-                ))}
-                <span className="ml-1 size-3.5 rounded-full" style={{ background: preset.colors.male }} />
-                <span className="size-3.5 rounded-full" style={{ background: preset.colors.female }} />
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div>
-        <PanelHeading>Màu từng đời</PanelHeading>
-        <div className="flex flex-wrap items-center gap-2">
-          {colors.generations.map((color, index) => (
-            <ColorInput
-              key={index}
-              label={`Đời ${index + 1}`}
-              value={color}
-              onChange={(value) =>
-                onChange({
-                  ...colors,
-                  generations: colors.generations.map((item, at) => (at === index ? value : item)),
-                })
-              }
-              {...(colors.generations.length > 1
-                ? {
-                    onRemove: () =>
-                      onChange({
-                        ...colors,
-                        generations: colors.generations.filter((_, at) => at !== index),
-                      }),
-                  }
-                : {})}
-            />
-          ))}
-          {colors.generations.length < DIAGRAM_MAX_GENERATION_COLORS && (
-            <button
-              type="button"
-              className="grid size-9 cursor-pointer place-items-center rounded-lg border border-dashed border-border-control text-ink-muted hover:border-focus"
-              aria-label="Thêm màu đời"
-              onClick={() =>
-                onChange({
-                  ...colors,
-                  generations: [
-                    ...colors.generations,
-                    DIAGRAM_COLOR_PRESETS[1]!.colors.generations[colors.generations.length] ??
-                      "#4f6d7a",
-                  ],
-                })
-              }
-            >
-              <Plus size={15} />
-            </button>
+      <div role="radiogroup" aria-label="Bộ màu" className="grid gap-1">
+        {DIAGRAM_COLOR_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            role="radio"
+            aria-checked={preferences.colorPreset === preset.id}
+            onClick={() =>
+              onChange((current) => ({
+                ...current,
+                colorPreset: preset.id,
+                colors: presetColors(preset.id),
+              }))
+            }
+            className={optionClass(preferences.colorPreset === preset.id)}
+          >
+            {preset.name}
+            <Swatches colors={preset.colors} />
+          </button>
+        ))}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={custom}
+          onClick={() =>
+            onChange((current) => {
+              // Lần đầu điều chỉnh thì bắt đầu từ bộ đang dùng.
+              const base = current.customColors ?? current.colors;
+              return { ...current, colorPreset: "custom", colors: base, customColors: base };
+            })
+          }
+          className={optionClass(custom)}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <SlidersHorizontal size={14} /> Điều chỉnh
+          </span>
+          {preferences.customColors ? (
+            <Swatches colors={preferences.customColors} />
+          ) : (
+            <span className="text-[0.72rem] font-normal text-ink-subtle">Tự chọn màu</span>
           )}
-        </div>
-        <p className="mt-1.5 mb-0 text-xs text-ink-subtle">
-          Nhiều đời hơn số màu thì màu lặp lại từ đầu; nhãn "Đời N" luôn hiện kèm.
-        </p>
+        </button>
       </div>
-      <div>
-        <PanelHeading>Màu giới tính</PanelHeading>
-        <div className="flex flex-wrap gap-3">
-          {genderEntries.map(({ key, gender }) => (
-            <span key={key} className="flex items-center gap-1.5 text-[0.8rem]">
-              <ColorInput
-                label={genderLabel[gender]}
-                value={colors[key]}
-                onChange={(value) => onChange({ ...colors, [key]: value })}
-              />
-              {genderSymbol[gender]} {genderLabel[gender]}
-            </span>
-          ))}
-        </div>
-        <p className="mt-1.5 mb-0 text-xs text-ink-subtle">
-          Chưa rõ giới tính luôn dùng màu xám. Dấu ! là màu quá nhạt trên nền trắng.
-        </p>
-      </div>
-      <button
-        type="button"
-        className={`${compactSecondaryButtonClass} justify-self-start`}
-        disabled={sameColors(colors, DEFAULT_DIAGRAM_COLORS)}
-        onClick={() => onChange(DEFAULT_DIAGRAM_COLORS)}
-      >
-        <RotateCcw size={14} /> Khôi phục mặc định
-      </button>
+      {custom && (
+        <>
+          <div>
+            <PanelHeading>Màu từng đời</PanelHeading>
+            <div className="flex flex-wrap items-center gap-2">
+              {colors.generations.map((color, index) => (
+                <ColorInput
+                  key={index}
+                  label={`Đời ${index + 1}`}
+                  value={color}
+                  onChange={(value) =>
+                    editCustom({
+                      ...colors,
+                      generations: colors.generations.map((item, at) =>
+                        at === index ? value : item,
+                      ),
+                    })
+                  }
+                  {...(colors.generations.length > 1
+                    ? {
+                        onRemove: () =>
+                          editCustom({
+                            ...colors,
+                            generations: colors.generations.filter((_, at) => at !== index),
+                          }),
+                      }
+                    : {})}
+                />
+              ))}
+              {colors.generations.length < DIAGRAM_MAX_GENERATION_COLORS && (
+                <button
+                  type="button"
+                  className="grid size-9 cursor-pointer place-items-center rounded-lg border border-dashed border-border-control text-ink-muted hover:border-focus"
+                  aria-label="Thêm màu đời"
+                  onClick={() =>
+                    editCustom({
+                      ...colors,
+                      generations: [
+                        ...colors.generations,
+                        presetColors("default").generations[
+                          colors.generations.length % presetColors("default").generations.length
+                        ]!,
+                      ],
+                    })
+                  }
+                >
+                  <Plus size={15} />
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 mb-0 text-xs text-ink-subtle">
+              Nhiều đời hơn số màu thì màu lặp lại từ đầu.
+            </p>
+          </div>
+          <div>
+            <PanelHeading>Màu giới tính</PanelHeading>
+            <div className="flex flex-wrap gap-3">
+              {genderEntries.map(({ key, gender }) => (
+                <span key={key} className="flex items-center gap-1.5 text-[0.8rem]">
+                  <ColorInput
+                    label={genderLabel[gender]}
+                    value={colors[key]}
+                    onChange={(value) => editCustom({ ...colors, [key]: value })}
+                  />
+                  {genderSymbol[gender]} {genderLabel[gender]}
+                </span>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function BranchPanel({
-  generationCount,
-  onExpandAll,
-  onCollapseFrom,
-  collapsedCount,
-}: {
-  generationCount: number;
-  onExpandAll: () => void;
-  onCollapseFrom: (generation: number) => void;
-  collapsedCount: number;
-}) {
-  return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={compactSecondaryButtonClass} onClick={onExpandAll} disabled={!collapsedCount}>
-          Mở tất cả
-        </button>
-        <button type="button" className={compactSecondaryButtonClass} onClick={() => onCollapseFrom(0)}>
-          Thu gọn tất cả
-        </button>
-      </div>
-      <label className="grid gap-1">
-        <PanelHeading>Chỉ mở đến đời</PanelHeading>
-        <select
-          className={selectClass}
-          value=""
-          onChange={(event) => {
-            if (event.target.value !== "") onCollapseFrom(Number(event.target.value));
-          }}
-        >
-          <option value="">Chọn đời…</option>
-          {Array.from({ length: Math.max(0, generationCount - 1) }, (_, index) => (
-            <option key={index} value={index}>
-              Đời {index + 1}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="m-0 text-xs text-ink-subtle">
-        Bấm nút −/+ dưới mỗi người để thu gọn hoặc mở riêng nhánh đó.
-        {collapsedCount ? ` Đang thu gọn ${collapsedCount} nhánh.` : ""}
-      </p>
-    </div>
-  );
+/** Các mức gọn của thanh công cụ, thử lần lượt tới khi mọi nút nằm trong thanh. */
+const FIT_LEVELS = [
+  { seg: "", labels: "", wrap: "" },
+  { seg: "hidden", labels: "", wrap: "" },
+  { seg: "hidden", labels: "hidden", wrap: "" },
+  { seg: "hidden", labels: "hidden", wrap: "true" },
+] as const;
+
+/**
+ * Đo thật thay vì đoán theo bề ngang: đặt từng mức gọn lên thanh (thuộc tính data-*, các nút
+ * đọc qua `group-data-*`) và giữ mức đầu tiên mà nhóm nút cuối không vượt mép phải của thanh.
+ * Chạy lại sau mỗi lần vẽ (nút đổi theo kiểu sơ đồ, quyền) và khi khung chứa đổi cỡ.
+ * Đo vị trí nhóm nút cuối chứ không đo scrollWidth, để bảng tùy chọn đang mở không bị tính là tràn.
+ */
+function useToolbarFit() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const fit = useCallback(() => {
+    const root = rootRef.current;
+    const row = rowRef.current;
+    const end = endRef.current;
+    if (!root || !row || !end) return;
+    for (const level of FIT_LEVELS) {
+      root.dataset.seg = level.seg;
+      root.dataset.labels = level.labels;
+      root.dataset.wrap = level.wrap;
+      if (end.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5) return;
+    }
+  }, []);
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
+    const container = rootRef.current?.parentElement;
+    if (!container) return;
+    const observer = new ResizeObserver(() => fit());
+    observer.observe(container);
+    // Phông chữ tải xong làm chữ rộng ra: đo lại.
+    void document.fonts?.ready.then(() => fit());
+    return () => observer.disconnect();
+  }, [fit]);
+  return { rootRef, rowRef, endRef };
 }
 
 export function DiagramToolbar({
@@ -595,18 +573,18 @@ export function DiagramToolbar({
   onPickPerson,
   filters,
   onFiltersChange,
-  collapsedCount,
-  onExpandAll,
-  onCollapseFrom,
   focus,
   onFocusChange,
   canFocus,
   meView,
   onMeViewChange,
   canMeView,
-  onExport,
-  canExport,
+  panelOpen,
+  onPanelToggle,
 }: {
+  /** Bảng thông tin bên phải đang mở (ẩn/hiện như menu). Không truyền thì không có nút. */
+  panelOpen?: boolean | undefined;
+  onPanelToggle?: (() => void) | undefined;
   model: FamilyModel;
   preferences: DiagramPreferences;
   onPreferencesChange: (change: PreferencesChange) => void;
@@ -615,108 +593,100 @@ export function DiagramToolbar({
   onPickPerson: (personId: string) => void;
   filters: DiagramFilters;
   onFiltersChange: (filters: DiagramFilters) => void;
-  collapsedCount: number;
-  onExpandAll: () => void;
-  onCollapseFrom: (generation: number) => void;
   focus: boolean;
   onFocusChange: (value: boolean) => void;
   canFocus: boolean;
   meView: boolean;
   onMeViewChange: (value: boolean) => void;
   canMeView: boolean;
-  onExport: () => void;
-  canExport: boolean;
 }) {
   const chart = preferences.chart;
+  const { rootRef, rowRef, endRef } = useToolbarFit();
   return (
-    <div className="@container relative z-20 flex flex-wrap items-center gap-2 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-3 py-2">
-      <PersonSearch
-        model={model}
-        query={query}
-        onQueryChange={onQueryChange}
-        onPick={onPickPerson}
-      />
-      <ToolbarPopover label="Lọc" icon={<Filter size={14} />} active={filtersActive(filters)} width={300}>
-        <FilterPanel
-          filters={filters}
-          onChange={onFiltersChange}
-          generationCount={model.generationCount}
-        />
-      </ToolbarPopover>
-      {chart === "tree" && (
-        <ToolbarPopover label="Hiển thị" icon={<LayoutGrid size={14} />} width={360}>
-          <DisplayPanel preferences={preferences} onChange={onPreferencesChange} />
-        </ToolbarPopover>
-      )}
-      <ToolbarPopover label="Màu sắc" icon={<Palette size={14} />} width={320}>
-        <ColorPanel
-          colors={preferences.colors}
-          onChange={(colors) => onPreferencesChange({ colors })}
-        />
-      </ToolbarPopover>
-      {chart !== "sunburst" && (
-        <ToolbarPopover
-          label="Nhánh"
-          icon={<GitFork size={14} />}
-          active={collapsedCount > 0}
-          width={280}
-        >
-          <BranchPanel
-            generationCount={model.generationCount}
-            onExpandAll={onExpandAll}
-            onCollapseFrom={onCollapseFrom}
-            collapsedCount={collapsedCount}
-          />
-        </ToolbarPopover>
-      )}
-      <button
-        type="button"
-        aria-pressed={focus}
-        disabled={!canFocus}
-        title={
-          canFocus
-            ? "Chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
-            : "Chọn một người trên sơ đồ để dùng chế độ tập trung"
-        }
-        className={`${toolbarButtonClass} ${focus && canFocus ? toolbarActiveClass : toolbarIdleClass}`}
-        onClick={() => onFocusChange(!focus)}
+    // Rộng: một hàng đủ chữ. Hẹp dần: kiểu sơ đồ chỉ còn biểu tượng, rồi mọi nút chỉ còn biểu
+    // tượng, rồi ô tìm kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
+    <div
+      ref={rootRef}
+      className="group/toolbar relative z-20 border-b border-border-default bg-surface-soft px-3 py-2"
+    >
+      <div
+        ref={rowRef}
+        className="flex items-center gap-2 group-data-[wrap=true]/toolbar:flex-wrap"
       >
-        <Crosshair size={14} />
-        <span className="@max-[44rem]:sr-only">Tập trung</span>
-      </button>
-      {canMeView && (
-        <button
-          type="button"
-          aria-pressed={meView}
-          title="Hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
-          className={`${toolbarButtonClass} ${meView ? toolbarActiveClass : toolbarIdleClass}`}
-          onClick={() => onMeViewChange(!meView)}
-        >
-          <UserRound size={14} />
-          <span className="@max-[44rem]:sr-only">Góc nhìn của tôi</span>
-        </button>
-      )}
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={!canExport}
-          title={
-            canExport
-              ? "Xuất sơ đồ đang xem thành ảnh PNG, JPG hoặc file PDF"
-              : "Gia phả chưa có ai để xuất ảnh"
-          }
-          className={`${toolbarButtonClass} ${toolbarIdleClass}`}
-          onClick={onExport}
-        >
-          <ImageDown size={14} />
-          <span className="@max-[44rem]:sr-only">Xuất ảnh</span>
-        </button>
-        <Segmented
-          label="Kiểu sơ đồ"
-          value={chart}
-          onChange={(value) => onPreferencesChange({ chart: value })}
-          options={chartOptions}
+        <PersonSearch
+          model={model}
+          query={query}
+          onQueryChange={onQueryChange}
+          onPick={onPickPerson}
         />
+        <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[wrap=true]/toolbar:basis-full group-data-[wrap=true]/toolbar:justify-between group-data-[wrap=true]/toolbar:gap-1">
+          <ToolbarPopover
+            label="Lọc"
+            icon={<Filter size={14} />}
+            active={filtersActive(filters)}
+            width={300}
+          >
+            <FilterPanel filters={filters} onChange={onFiltersChange} />
+          </ToolbarPopover>
+          {chart === "tree" && (
+            <ToolbarPopover label="Hiển thị" icon={<LayoutGrid size={14} />} width={360}>
+              <DisplayPanel preferences={preferences} onChange={onPreferencesChange} />
+            </ToolbarPopover>
+          )}
+          <ToolbarPopover label="Màu sắc" icon={<Palette size={14} />} width={320}>
+            <ColorPanel preferences={preferences} onChange={onPreferencesChange} />
+          </ToolbarPopover>
+          <button
+            type="button"
+            aria-pressed={focus}
+            disabled={!canFocus}
+            title={
+              canFocus
+                ? "Chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
+                : "Chọn một người trên sơ đồ để dùng chế độ tập trung"
+            }
+            className={`${toolbarButtonClass} ${focus && canFocus ? toolbarActiveClass : toolbarIdleClass}`}
+            onClick={() => onFocusChange(!focus)}
+          >
+            <Crosshair size={14} />
+            <span className={toolbarLabelClass}>Tập trung</span>
+          </button>
+          {canMeView && (
+            <button
+              type="button"
+              aria-pressed={meView}
+              title="Hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
+              className={`${toolbarButtonClass} ${meView ? toolbarActiveClass : toolbarIdleClass}`}
+              onClick={() => onMeViewChange(!meView)}
+            >
+              <UserRound size={14} />
+              <span className={toolbarLabelClass}>Góc nhìn của tôi</span>
+            </button>
+          )}
+          <div
+            ref={endRef}
+            className="ml-auto flex shrink-0 items-center gap-2 group-data-[wrap=true]/toolbar:ml-0 group-data-[wrap=true]/toolbar:gap-1"
+          >
+            <Segmented
+              label="Kiểu sơ đồ"
+              value={chart}
+              onChange={(value) => onPreferencesChange({ chart: value })}
+              options={chartOptions}
+            />
+            {onPanelToggle && (
+              <button
+                type="button"
+                aria-pressed={panelOpen}
+                title={panelOpen ? "Ẩn bảng thông tin bên phải" : "Hiện bảng thông tin bên phải"}
+                aria-label={panelOpen ? "Ẩn bảng thông tin" : "Hiện bảng thông tin"}
+                className={`${toolbarButtonClass} ${panelOpen ? toolbarActiveClass : toolbarIdleClass}`}
+                onClick={onPanelToggle}
+              >
+                {panelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

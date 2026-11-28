@@ -2,7 +2,8 @@ import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { UserProfileDetail } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
-import { SENSITIVE_FIELDS } from "../access/person-privacy.js";
+import { DEFAULT_PRIVATE_FIELDS } from "../access/person-privacy.js";
+import { guardRules, treesOfPersons } from "../trees/rule-guard.js";
 import {
   assertProfileWrite,
   copyProfile,
@@ -41,61 +42,95 @@ export class UserProfileService {
     return personId ? db.person.findUnique({ where: { id: personId } }) : null;
   }
 
-  async detail(userId: string): Promise<UserProfileDetail> {
-    const row = await this.prisma.userProfile.findUnique({ where: { userId } });
-    if (row) return toProfileDetail(row as unknown as ProfileValues, true);
-    const person = await this.firstLinkedPerson(this.prisma, userId);
-    if (person) return toProfileDetail(person as unknown as ProfileValues, false);
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { name: true },
-    });
+  /** Email của hồ sơ cá nhân luôn là email đăng ký tài khoản, không sửa được. */
+  private async accountEmail(db: Db, userId: string) {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
     if (!user)
       throw new NotFoundException({
         code: "USER_NOT_FOUND",
         message: "Không tìm thấy tài khoản",
       });
+    return user.email;
+  }
+
+  async detail(userId: string): Promise<UserProfileDetail> {
+    const email = await this.accountEmail(this.prisma, userId);
+    const row = await this.prisma.userProfile.findUnique({ where: { userId } });
+    if (row) return { ...toProfileDetail(row as unknown as ProfileValues, true), email };
+    const person = await this.firstLinkedPerson(this.prisma, userId);
+    if (person)
+      return { ...toProfileDetail(person as unknown as ProfileValues, false), email };
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { name: true },
+    });
     return toProfileDetail(
-      { fullName: user.name, hiddenFields: SENSITIVE_FIELDS } as ProfileValues,
+      { fullName: user.name, email, privateFields: DEFAULT_PRIVATE_FIELDS },
       false,
     );
   }
 
-  /** Dòng UserProfile, tạo từ hồ sơ đã liên kết đầu tiên (hoặc tên tài khoản) nếu chưa có. */
-  private async ensure(db: Db, userId: string) {
+  /**
+   * Dòng UserProfile, tạo từ hồ sơ đã liên kết đầu tiên nếu chưa có. Chưa liên kết hồ sơ nào thì
+   * tạo từ tên tài khoản, khi đó giới tính lấy từ body (bắt buộc, không có giá trị mặc định).
+   */
+  private async ensure(db: Db, userId: string, body: ProfileWriteInput) {
     const row = await db.userProfile.findUnique({ where: { userId } });
     if (row) return row;
     const person = await this.firstLinkedPerson(db, userId);
+    const email = await this.accountEmail(db, userId);
     if (person)
       return db.userProfile.create({
-        data: { ...copyProfile(person as unknown as ProfileValues), userId },
+        data: { ...copyProfile(person as unknown as ProfileValues), email, userId },
       });
+    assertProfileWrite(body, null);
     const user = await db.user.findUniqueOrThrow({
       where: { id: userId },
       select: { name: true },
     });
     return db.userProfile.create({
-      data: { userId, fullName: user.name, hiddenFields: SENSITIVE_FIELDS },
+      data: {
+        userId,
+        fullName: user.name,
+        email,
+        gender: body.gender!,
+        privateFields: DEFAULT_PRIVATE_FIELDS,
+      },
     });
   }
 
-  /** Lưu trang cá nhân và ghi luôn vào mọi hồ sơ tài khoản đang liên kết. */
-  async save(userId: string, body: ProfileWriteInput): Promise<UserProfileDetail> {
+  /**
+   * Lưu trang cá nhân và ghi luôn vào mọi hồ sơ tài khoản đang liên kết. Họ và tên cũng là tên
+   * của tài khoản. Email luôn là email đăng ký tài khoản (giá trị gửi lên bị bỏ qua).
+   */
+  async save(
+    userId: string,
+    body: ProfileWriteInput & { acceptWarnings?: boolean },
+  ): Promise<UserProfileDetail> {
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.ensure(tx, userId);
+      const current = await this.ensure(tx, userId, body);
       assertProfileWrite(body, current);
-      const data = profileWriteData(body);
+      const email = await this.accountEmail(tx, userId);
+      const data: Record<string, unknown> = {
+        ...profileWriteData({ ...body, email: undefined }),
+        email,
+      };
       const row = await tx.userProfile.update({
         where: { userId },
         data: data as Prisma.UserProfileUpdateInput,
       });
+      if (typeof data.fullName === "string" && data.fullName)
+        await tx.user.update({ where: { id: userId }, data: { name: data.fullName } });
       const personIds = await this.linkedPersonIds(tx, userId);
+      // Hồ sơ đã liên kết đổi theo: kiểm tra quy tắc ở mọi gia phả chứa các hồ sơ đó.
       if (personIds.length && Object.keys(data).length)
-        await tx.person.updateMany({
-          where: { id: { in: personIds } },
-          data: data as Prisma.PersonUpdateManyMutationInput,
-        });
-      return toProfileDetail(row as unknown as ProfileValues, true);
+        await guardRules(tx, await treesOfPersons(tx, personIds), body.acceptWarnings, () =>
+          tx.person.updateMany({
+            where: { id: { in: personIds } },
+            data: data as Prisma.PersonUpdateManyMutationInput,
+          }),
+        );
+      return { ...toProfileDetail(row as unknown as ProfileValues, true), email };
     });
   }
 
@@ -108,12 +143,20 @@ export class UserProfileService {
       tx.userProfile.findUnique({ where: { userId } }),
       tx.person.findUniqueOrThrow({ where: { id: personId } }),
     ]);
+    const email = await this.accountEmail(tx, userId);
     if (!profile) {
       await tx.userProfile.create({
-        data: { ...copyProfile(person as unknown as ProfileValues), userId },
+        data: { ...copyProfile(person as unknown as ProfileValues), email, userId },
       });
+      // Tên tài khoản là họ và tên của hồ sơ; email của hồ sơ là email tài khoản.
+      await tx.user.update({ where: { id: userId }, data: { name: person.fullName } });
+      if (person.email !== email)
+        await tx.person.update({ where: { id: personId }, data: { email } });
       return [];
     }
+    if (profile.email !== email)
+      await tx.userProfile.update({ where: { userId }, data: { email } });
+    profile.email = email;
     const plan = mergePlan(
       profile as unknown as ProfileValues,
       person as unknown as ProfileValues,

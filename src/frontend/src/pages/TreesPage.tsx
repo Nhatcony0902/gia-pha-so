@@ -29,6 +29,7 @@ import { useActiveTree } from "../components/navigation/useActiveTree";
 import { createTree, getTrees } from "../features/family-tree/api";
 import { TreeFormDialog } from "../features/family-tree/ManagementDialogs";
 import { TreeAvatar } from "../features/family-tree/TreeAvatar";
+import { MapLink } from "../features/location/MapLink";
 import { getMyInvitations, roleLabel } from "../features/sharing/api";
 import {
   compactPrimaryButtonClass,
@@ -72,7 +73,7 @@ function Hero({
       <FamilyTreeArt className="absolute -right-6 -bottom-4 hidden h-[115%] md:block" />
       <div className="relative grid max-w-2xl gap-5">
         <div>
-          <p className="m-0 text-xs font-bold tracking-[0.12em] text-accent-deep uppercase">
+          <p className="m-0 text-sm font-bold text-accent-deep">
             {todayLabel()}
           </p>
           <h1 className="mt-2 mb-1.5 font-display text-[clamp(1.6rem,3vw,2.2rem)] leading-tight font-semibold">
@@ -112,7 +113,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
   ];
   return (
     <section aria-labelledby="continue-title" className="grid gap-3">
-      <h2 id="continue-title" className="m-0 text-xs font-bold tracking-[0.12em] text-ink-subtle uppercase">
+      <h2 id="continue-title" className="m-0 text-md font-bold text-ink-subtle">
         Tiếp tục làm việc
       </h2>
       <div className={`${surfaceCardClass} grid overflow-hidden md:grid-cols-[17rem_minmax(0,1fr)]`}>
@@ -147,6 +148,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
               <span className="inline-flex items-center gap-1.5">
                 <MapPin size={14} /> {tree.originPlace ?? "Chưa cập nhật quê gốc"}
               </span>
+              {tree.location && <MapLink point={tree.location} />}
               <span className="inline-flex items-center gap-1.5">
                 <Users size={14} /> {tree.personCount} thành viên
               </span>
@@ -173,7 +175,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
 function InvitationStrip({ invitations }: { invitations: MyInvitation[] }) {
   return (
     <section aria-labelledby="invitations-title" className="grid gap-3">
-      <h2 id="invitations-title" className="m-0 text-xs font-bold tracking-[0.12em] text-ink-subtle uppercase">
+      <h2 id="invitations-title" className="m-0 text-xs font-bold text-ink-subtle">
         Lời mời đang chờ ({invitations.length})
       </h2>
       <div className="grid gap-2 md:grid-cols-2">
@@ -364,7 +366,7 @@ export function TreesPage() {
 
         {entries.length > 0 && (
           <section aria-labelledby="all-trees-title" className="grid gap-3">
-            <h2 id="all-trees-title" className="m-0 text-xs font-bold tracking-[0.12em] text-ink-subtle uppercase">
+            <h2 id="all-trees-title" className="m-0 text-md font-bold text-ink-subtle">
               Tất cả gia phả
             </h2>
             <div className={`${surfaceCardClass} overflow-hidden`}>

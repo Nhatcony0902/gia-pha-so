@@ -190,7 +190,7 @@ export function NotificationBell({
                 }}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="mb-0.5 block text-[0.7rem] font-bold tracking-wide text-accent-deep uppercase">
+                  <span className="mb-0.5 block text-xs font-bold text-accent-deep">
                     {notificationTypeLabel(item.type)}
                   </span>
                   <strong className="block truncate text-sm">

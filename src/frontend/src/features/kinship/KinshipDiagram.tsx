@@ -105,7 +105,7 @@ export function KinshipDiagram({
             <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3 px-3 py-3">
               {row.groups.map((group) => (
                 <section key={group.title} className="grid justify-items-center gap-1.5">
-                  <h4 className="m-0 text-[0.68rem] font-bold tracking-[0.06em] text-ink-subtle uppercase">
+                  <h4 className="m-0 text-xs font-bold text-ink-subtle">
                     {group.title}
                   </h4>
                   <div className="flex flex-wrap justify-center gap-2">

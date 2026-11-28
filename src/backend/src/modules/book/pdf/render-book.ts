@@ -1,10 +1,12 @@
 import type { BookPaperSize, BookSection } from "@family-tree/shared-types";
 import {
   capitalize,
+  directRelativeLabel,
   directRoleTerm,
   kinshipTerm,
   type KinshipOverrides,
 } from "@family-tree/shared-types/kinship";
+import type { SnapshotRelationship } from "../../ai/tree-snapshot.js";
 import {
   layoutChart,
   planCharts,
@@ -21,7 +23,14 @@ import {
   type BookPerson,
   type Partner,
 } from "../book-model.js";
-import { formatLunar } from "../lunar.js";
+import {
+  deathDateSolar,
+  formatDeathDate,
+  formatLunar,
+  formatPartialDate,
+  isCertainlyBefore,
+  parentSetKey,
+} from "@family-tree/shared-types/person";
 import { COLORS, FONT, MARGIN, PAPER_SIZES, PdfWriter } from "./writer.js";
 
 /** Thông tin chung của dòng họ (trang tổng quan gia phả). */
@@ -88,20 +97,6 @@ export function exportedLabel(date: Date) {
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value ?? "";
   return `${part("day")}/${part("month")}/${part("year")} lúc ${part("hour")}:${part("minute")}`;
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** Ngày theo độ chính xác đã nhập: "12/03/1905", "03/1905" hoặc "1905". */
-function formatDate(
-  date: Date | null,
-  precision: BookPerson["birthDatePrecision"],
-) {
-  if (!date) return null;
-  const year = date.getUTCFullYear();
-  if (precision === "YEAR") return String(year);
-  if (precision === "MONTH") return `${pad(date.getUTCMonth() + 1)}/${year}`;
-  return `${pad(date.getUTCDate())}/${pad(date.getUTCMonth() + 1)}/${year}`;
 }
 
 const join = (
@@ -183,9 +178,21 @@ class BookRenderer {
     return this.input.kinship ?? {};
   }
 
-  /** "Chồng", "Vợ" (hoặc từ của bộ xưng hô người tạo sách). */
-  private partnerWord(person: BookPerson) {
-    return capitalize(directRoleTerm(this.kinship, "SPOUSE", person.gender));
+  /**
+   * "Chồng", "Vợ" (hoặc từ của bộ xưng hô người tạo sách). Cặp chưa kết hôn: "Bạn đời".
+   * Ly hôn, ly thân ghi riêng ở phần chú thích nên không thêm vào đây.
+   */
+  private partnerWord(
+    person: BookPerson,
+    status: SnapshotRelationship["marriageStatus"] = null,
+  ) {
+    return directRelativeLabel(
+      (role, gender) => capitalize(directRoleTerm(this.kinship, role, gender)),
+      "SPOUSE",
+      person.gender,
+      null,
+      status === "UNMARRIED" ? status : null,
+    );
   }
 
   /** "vợ/chồng" */
@@ -194,9 +201,10 @@ class BookRenderer {
   }
 
   private years(person: BookPerson) {
-    const birth = person.birthDate?.getUTCFullYear();
+    const birth = person.birthDate?.year;
     if (this.living(person)) return birth ? `Sinh ${birth}` : "";
-    const death = person.deathDate?.getUTCFullYear();
+    // Năm dương lịch, để khớp với năm sinh.
+    const death = deathDateSolar(person.deathDate)?.year;
     if (!birth && !death) return "";
     return `${birth ?? "?"} – ${death ?? "?"}`;
   }
@@ -594,7 +602,7 @@ class BookRenderer {
     const word =
       status === "CO_PARENT"
         ? "Có con chung"
-        : `${this.partnerWord(person)}${total > 1 ? ` ${index + 1}` : ""}`;
+        : `${this.partnerWord(person, status)}${total > 1 ? ` ${index + 1}` : ""}`;
     const note =
       status === "DIVORCED"
         ? "đã ly hôn"
@@ -645,13 +653,27 @@ class BookRenderer {
       return member.generation === 1 ? "Tổ tiên đời đầu của dòng họ." : null;
     const main =
       parents.find(({ person: p }) => this.code(p.id)) ?? parents[0]!;
-    const siblings = this.model.sortedChildren(main.person.id);
+    // Thứ tự con tính trong cùng cặp cha mẹ (con với mỗi vợ/chồng đánh số từ 1).
+    const parentsKey = (id: string) =>
+      parentSetKey(this.model.graph.parentsOf(id).map((edge) => edge.personId));
+    const ownKey = parentsKey(person.id);
+    const siblings = this.model
+      .sortedChildren(main.person.id)
+      .filter(({ person: s }) => parentsKey(s.id) === ownKey);
     const gender = capitalize(directRoleTerm(this.kinship, "CHILD", person.gender));
     let ordinal: string | null = null;
     if (siblings.length === 1) ordinal = "duy nhất";
     else if (main.edge.birthOrder !== null)
       ordinal = ordinalWord(main.edge.birthOrder);
-    else if (siblings.every(({ person: s }) => s.birthDate))
+    else if (
+      // Chỉ suy ra thứ tự từ ngày sinh khi chắc chắn ai sinh trước ai ("1978" và "05/1978" thì chưa rõ).
+      siblings.every(
+        ({ person: s }, index) =>
+          s.birthDate &&
+          (index === 0 ||
+            isCertainlyBefore(siblings[index - 1]!.person.birthDate!, s.birthDate)),
+      )
+    )
       ordinal = ordinalWord(
         siblings.findIndex(({ person: s }) => s.id === person.id) + 1,
       );
@@ -669,11 +691,12 @@ class BookRenderer {
   }
 
   private dateLine(person: BookPerson, kind: "birth" | "death") {
-    const date = kind === "birth" ? person.birthDate : person.deathDate;
-    const precision =
-      kind === "birth" ? person.birthDatePrecision : person.deathDatePrecision;
     const place = kind === "birth" ? person.birthPlace : person.deathPlace;
-    const text = formatDate(date, precision);
+    // "12/03/1905", "03/1905" hoặc "1905", theo phần đã biết. Ngày mất âm lịch: "12/02/1988 âm lịch".
+    const text =
+      kind === "birth"
+        ? formatPartialDate(person.birthDate)
+        : formatDeathDate(person.deathDate);
     const at = place?.trim() ? `tại ${place.trim()}` : null;
     if (!text && !at) return null;
     return join([text, at], " ");
@@ -775,7 +798,6 @@ class BookRenderer {
     const field = (label: string, value: string | null | undefined) => {
       if (value?.trim()) this.w.labeled(label, value.trim(), x, width);
     };
-    if (person.aliases.length) field("Tên khác", person.aliases.join(", "));
     field("Danh xưng", person.title);
     field("Sinh", this.dateLine(person, "birth"));
     field("Mất", this.dateLine(person, "death"));
@@ -784,11 +806,12 @@ class BookRenderer {
       field("Ngày giỗ", formatLunar(lunar.day, lunar.month, lunar.leap));
     field("Nơi an táng", person.burialPlace);
     field("Quê quán", person.hometown);
-    field("Nơi ở", person.currentResidence);
     field("Nghề nghiệp", person.occupation);
-    field("Học vấn", person.education);
     for (const { person: spouse, edge } of this.model.spouses(person.id))
-      field(this.partnerWord(spouse), this.spouseLine(spouse, edge.status));
+      field(
+        this.partnerWord(spouse, edge.status),
+        this.spouseLine(spouse, edge.status),
+      );
     const children = this.childrenLines(member);
     if (children.length === 1) field("Con", children[0]);
     else if (children.length > 1) {
@@ -876,9 +899,8 @@ class BookRenderer {
         });
         this.doc.y += 2;
       }
-      const lunar = `${row.lunar.day}/${row.lunar.month}${row.lunar.year ? `/${row.lunar.year}` : ""}${row.lunar.leap ? " (nhuận)" : ""}`;
-      const solar =
-        formatDate(row.person.deathDate, row.person.deathDatePrecision) ?? "–";
+      const lunar = `${row.lunar.day}/${row.lunar.month}/${row.lunar.year}${row.lunar.leap ? " (nhuận)" : ""}`;
+      const solar = formatPartialDate(deathDateSolar(row.person.deathDate)) ?? "–";
       this.tableRow(
         [
           lunar,

@@ -1,8 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import type { PersonListItem } from "@family-tree/shared-types";
+import type { DeathDate, PartialDate, PersonListItem } from "@family-tree/shared-types";
+import {
+  comparePartialDates,
+  deathDateSolar,
+  formatDeathDate,
+  formatPartialDate,
+} from "@family-tree/shared-types/person";
 import { Columns3, FilterX, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeading } from "../../components/PageHeader";
+import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import {
@@ -34,7 +41,6 @@ const allColumns: Column[] = [
       ["MALE", "Nam"],
       ["FEMALE", "Nữ"],
       ["OTHER", "Khác"],
-      ["UNKNOWN", "Chưa rõ"],
     ],
   },
   { key: "birthDate", label: "Ngày sinh", date: true, default: true },
@@ -51,13 +57,11 @@ const allColumns: Column[] = [
   { key: "deathDate", label: "Ngày mất", date: true },
   { key: "deathPlace", label: "Nơi mất" },
   { key: "hometown", label: "Quê quán", default: true },
-  { key: "currentResidence", label: "Nơi ở hiện tại" },
-  { key: "nationality", label: "Quốc tịch" },
-  { key: "ethnicity", label: "Dân tộc" },
-  { key: "religion", label: "Tôn giáo" },
+  { key: "title", label: "Chức danh" },
   { key: "occupation", label: "Nghề nghiệp", default: true },
   { key: "phone", label: "Điện thoại" },
   { key: "email", label: "Email" },
+  { key: "address", label: "Địa chỉ" },
 ];
 
 type Filter = ColumnFilter;
@@ -72,6 +76,9 @@ const isFilterActive = (filter?: Filter) => {
   );
 };
 const valueOf = (person: MemberRow, key: Key) => person[key];
+/** Ngày dương lịch để sắp xếp (ngày mất âm lịch được đổi sang dương lịch). */
+const solarDateOf = (person: MemberRow, key: Key): PartialDate | null =>
+  key === "deathDate" ? deathDateSolar(person.deathDate) : (person[key] as PartialDate | null);
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
   if (column.enumValues)
@@ -79,10 +86,8 @@ const format = (value: unknown, column: Column) => {
       column.enumValues.find(([key]) => key === String(value))?.[1] ??
       String(value)
     );
-  if (column.date)
-    return new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" }).format(
-      new Date(String(value)),
-    );
+  if (column.key === "deathDate") return formatDeathDate(value as DeathDate) ?? "—";
+  if (column.date) return formatPartialDate(value as PartialDate) ?? "—";
   return String(value);
 };
 
@@ -178,7 +183,7 @@ export function MemberList({
         if ((filter.mode ?? "contains") === "contains" && filter.text) {
           const searchText = normalizeSearch(filter.text);
           return (
-            normalizeSearch(raw).includes(searchText) ||
+            (!column.date && normalizeSearch(raw).includes(searchText)) ||
             normalizeSearch(format(raw, column)).includes(searchText)
           );
         }
@@ -190,11 +195,13 @@ export function MemberList({
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
       result.sort(
         (left, right) =>
-          String(valueOf(left, sorted.key) ?? "").localeCompare(
-            String(valueOf(right, sorted.key) ?? ""),
-            "vi",
-            { numeric: true },
-          ) * direction,
+          (sorted.date
+            ? comparePartialDates(solarDateOf(left, sorted.key), solarDateOf(right, sorted.key))
+            : String(valueOf(left, sorted.key) ?? "").localeCompare(
+                String(valueOf(right, sorted.key) ?? ""),
+                "vi",
+                { numeric: true },
+              )) * direction,
       );
     }
     return result;
@@ -458,17 +465,13 @@ export function MemberList({
                     >
                       {column.key === "fullName" ? (
                         <span className="flex min-w-0 items-center gap-2">
-                          {person.avatarUrl ? (
-                            <img
-                              src={person.avatarUrl}
-                              alt=""
-                              className="size-8 shrink-0 rounded-full object-cover"
-                            />
-                          ) : (
-                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#dbe6e0] font-bold">
-                              {person.fullName[0]}
-                            </span>
-                          )}
+                          <Avatar
+                            name={person.fullName}
+                            src={person.avatarUrl}
+                            gender={person.gender}
+                            deceased={person.isDeceased}
+                            size="sm"
+                          />
                           <strong
                             className="min-w-0 truncate"
                             title={`#${person.code} ${person.fullName}`}

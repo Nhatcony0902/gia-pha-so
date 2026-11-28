@@ -1,4 +1,4 @@
-import type { FamilyTreeSummary } from "@family-tree/shared-types";
+import type { FamilyTreeSummary, GeoPoint } from "@family-tree/shared-types";
 import type { TreeRole, TreeVisibility } from "@prisma/client";
 
 /** Kèm số người và Membership của chính user, dùng cho `treeSummary`. */
@@ -16,12 +16,23 @@ export const summaryInclude = (userId: string) => ({
   },
 });
 
+/** Vị trí dòng họ trên bản đồ; DB bảo đảm có cả hai tọa độ hoặc không có cái nào. */
+export const treeLocation = (tree: {
+  latitude: number | null;
+  longitude: number | null;
+}): GeoPoint | null =>
+  tree.latitude == null || tree.longitude == null
+    ? null
+    : { latitude: tree.latitude, longitude: tree.longitude };
+
 export function treeSummary(tree: {
   id: string;
   name: string;
   description: string | null;
   coverUrl: string | null;
   originPlace: string | null;
+  latitude: number | null;
+  longitude: number | null;
   visibility: TreeVisibility;
   updatedAt: Date;
   _count: { persons: number };
@@ -41,6 +52,7 @@ export function treeSummary(tree: {
     description: tree.description,
     coverUrl: tree.coverUrl,
     originPlace: tree.originPlace,
+    location: treeLocation(tree),
     personCount: tree._count.persons,
     updatedAt: tree.updatedAt.toISOString(),
     myRole: membership?.role ?? "GUEST",

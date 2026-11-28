@@ -1,6 +1,9 @@
 import type { MarriageStatus, PersonNode } from "@family-tree/shared-types";
 import type { Edge } from "@xyflow/react";
-import ELK from "elkjs/lib/elk.bundled.js";
+import ElkApi, { type ELK } from "elkjs/lib/elk-api.js";
+import elkWorkerUrl from "elkjs/lib/elk-worker.min.js?url";
+import type { CardSizes } from "./card-layout";
+import type { FamilyBranchToggleFlowNode } from "./FamilyBranchToggleNode";
 import type { FamilyJunctionFlowNode } from "./FamilyJunctionNode";
 import type { FamilyFlowNode } from "./FamilyPersonNode";
 import {
@@ -10,20 +13,39 @@ import {
   type GraphData,
 } from "./model";
 
-const elk = new ELK();
+/**
+ * ELK chạy trong Web Worker để sắp xếp cây lớn không làm đơ trang (bấm, đóng hộp thoại vẫn
+ * được). Trình duyệt không tạo được worker thì chạy bản gộp ngay trên trang.
+ */
+let elkInstance: Promise<ELK> | null = null;
+const getElk = () =>
+  (elkInstance ??= (async () => {
+    try {
+      return new ElkApi({ workerUrl: elkWorkerUrl });
+    } catch {
+      const { default: Bundled } = await import("elkjs/lib/elk.bundled.js");
+      return new Bundled();
+    }
+  })());
+
 const JUNCTION_SIZE = 1;
 const PARTNER_GAP = 104;
 const FAMILY_GAP = 32;
 const FAMILY_GROUP_GAP = 80;
 /** Khoảng trống dọc giữa hai đời (từ đáy thẻ đời trên tới đỉnh thẻ đời dưới). */
-const GENERATION_SPACING = 110;
+export const GENERATION_SPACING = 110;
 const LOWERED_PAIR_TOP_GAP = 22;
 const LOWERED_PAIR_LANE_GAP = 18;
+/** Điểm rẽ xuống các con, tính từ đáy hàng thẻ của cha mẹ. */
+const BRANCH_DROP = 50;
+/** Tâm nút thu gọn/mở, tính từ đáy hàng thẻ (hoặc từ đường vợ chồng đi vòng dưới thẻ). */
+const TOGGLE_DROP = 16;
+const DEFAULT_CARD_HEIGHT = 80;
 
-export type CardSize = { width: number; height: number };
-export const DEFAULT_CARD_SIZE: CardSize = { width: 200, height: 80 };
-
-export type FamilyTreeFlowNode = FamilyFlowNode | FamilyJunctionFlowNode;
+export type FamilyTreeFlowNode =
+  | FamilyFlowNode
+  | FamilyJunctionFlowNode
+  | FamilyBranchToggleFlowNode;
 export type FamilyEdgeData = {
   personIds: string[];
   kind?: "pair" | "family";
@@ -54,19 +76,19 @@ export function relationshipPresentation(status?: MarriageStatus) {
         dash: "3 5",
         className: "separated",
       };
-    case "WIDOWED":
-      return {
-        label: "Góa",
-        color: "#7c6d8f",
-        dash: undefined,
-        className: "widowed",
-      };
     case "MARRIED":
       return {
         label: "Kết hôn",
         color: "#a96f25",
         dash: undefined,
         className: "married",
+      };
+    case "UNMARRIED":
+      return {
+        label: "Chưa kết hôn",
+        color: "#7f8f3a",
+        dash: "10 3 2 3",
+        className: "unmarried",
       };
     default:
       return {
@@ -201,21 +223,24 @@ function packComponents(components: PositionedComponent[], gaps: number[]) {
   return starts;
 }
 
+/** Điểm đặt nút thu gọn/mở cho các con chung của một cặp: giữa hai thẻ, ngay dưới hàng thẻ. */
+export type UnionAnchor = { x: number; y: number };
+
 /**
- * Bố cục cây theo đời. Mọi thẻ cùng kích thước `card` nên đổi cỡ thẻ thì tính lại toàn bộ.
- * Trả thêm `generation` (đời tính từ 0) và `rowY` (tọa độ đỉnh của từng đời) cho dải nền đời.
+ * Bố cục cây theo đời. Mọi thẻ cùng bề ngang `cards.width`; chiều cao theo từng đời
+ * (`cards.rowHeights`). Đổi cỡ thẻ thì tính lại toàn bộ.
+ * Trả thêm `generation` (đời tính từ 0), `rowTop`/`rowHeights` (đỉnh và chiều cao hàng thẻ của
+ * từng đời) cho dải nền đời, và `unionAnchors` cho nút thu gọn/mở.
  */
 export async function layoutGraph(
   graph: GraphData,
-  card: CardSize = DEFAULT_CARD_SIZE,
+  cards: CardSizes,
   /** Đời tính sẵn trên cả cây, để thu gọn nhánh không làm đổi đời của người còn hiện. */
   knownGenerations?: ReadonlyMap<string, number>,
 ) {
-  const PERSON_NODE_WIDTH = card.width;
-  const PERSON_NODE_HEIGHT = card.height;
+  const PERSON_NODE_WIDTH = cards.width;
   const NODE_WIDTH = PERSON_NODE_WIDTH;
-  const NODE_HEIGHT = PERSON_NODE_HEIGHT;
-  const GENERATION_GAP = PERSON_NODE_HEIGHT + GENERATION_SPACING;
+  const heightOf = (row: number) => cards.rowHeights.get(row) ?? DEFAULT_CARD_HEIGHT;
   const componentWidth = (personIds: string[]) =>
     personIds.length * NODE_WIDTH + (personIds.length - 1) * PARTNER_GAP;
   const { unions, parentsByChild } = buildUnions(graph);
@@ -252,13 +277,23 @@ export async function layoutGraph(
         ]),
       )
     : calculateGenerations(graph, unions);
+  // Đỉnh hàng thẻ của mọi đời (kể cả đời đang thu gọn hết), để mở/thu gọn không đẩy các đời
+  // khác lên xuống.
+  const maxRow = Math.max(0, ...generation.values(), ...cards.rowHeights.keys());
+  const rowTops = new Map<number, number>();
+  for (let row = 0, top = 0; row <= maxRow; row++) {
+    rowTops.set(row, top);
+    top += heightOf(row) + GENERATION_SPACING;
+  }
+  const rowTopOf = (row: number) => rowTops.get(row) ?? 0;
+  const elk = await getElk();
   const elkResult = await elk.layout({
     id: "root",
     layoutOptions: { "elk.algorithm": "layered", "elk.direction": "DOWN" },
     children: graph.nodes.map((person) => ({
       id: person.id,
       width: NODE_WIDTH,
-      height: NODE_HEIGHT,
+      height: heightOf(generation.get(person.id) ?? 0),
     })),
     edges: graph.edges
       .filter((edge) => edge.type === "PARENT_CHILD")
@@ -502,7 +537,7 @@ export async function layoutGraph(
       group.components.forEach((component, componentIndex) => {
         let x = group.innerStarts[componentIndex]! + shift;
         component.personIds.forEach((personId, personIndex) => {
-          positions.set(personId, { x, y: row * GENERATION_GAP });
+          positions.set(personId, { x, y: rowTopOf(row) });
           x += NODE_WIDTH;
           if (personIndex < component.personIds.length - 1) x += PARTNER_GAP;
         });
@@ -573,6 +608,7 @@ export async function layoutGraph(
     },
   }));
   const edges: FamilyEdge[] = [];
+  const unionAnchors = new Map<string, UnionAnchor>();
   const pairedChildren = new Set<string>();
   const loweredPairRoutes = new Map<string, number>();
   const loweredPairsByRow = new Map<
@@ -598,12 +634,13 @@ export async function layoutGraph(
       );
     });
     if (!hasPersonBetween) continue;
-    loweredPairsByRow.set(firstPosition.y, [
-      ...(loweredPairsByRow.get(firstPosition.y) ?? []),
+    const row = generation.get(union.firstPersonId) ?? 0;
+    loweredPairsByRow.set(row, [
+      ...(loweredPairsByRow.get(row) ?? []),
       { key: union.key, left, right },
     ]);
   }
-  for (const [rowY, rowPairs] of loweredPairsByRow) {
+  for (const [row, rowPairs] of loweredPairsByRow) {
     const lanes: Array<Array<{ left: number; right: number }>> = [];
     rowPairs
       .sort(
@@ -625,8 +662,8 @@ export async function layoutGraph(
         lanes[lane]!.push(pair);
         loweredPairRoutes.set(
           pair.key,
-          rowY +
-            PERSON_NODE_HEIGHT +
+          rowTopOf(row) +
+            heightOf(row) +
             LOWERED_PAIR_TOP_GAP +
             lane * LOWERED_PAIR_LANE_GAP,
         );
@@ -649,7 +686,13 @@ export async function layoutGraph(
     const unionId = `union-${union.key}`;
     const unionX = (leftPosition.x + PERSON_NODE_WIDTH + rightPosition.x) / 2;
     const loweredRouteY = loweredPairRoutes.get(union.key);
-    const unionY = loweredRouteY ?? leftPosition.y + PERSON_NODE_HEIGHT / 2;
+    const rowHeight = heightOf(generation.get(leftId) ?? 0);
+    const rowBottom = leftPosition.y + rowHeight;
+    const unionY = loweredRouteY ?? leftPosition.y + rowHeight / 2;
+    unionAnchors.set(union.key, {
+      x: unionX,
+      y: (loweredRouteY ?? rowBottom) + TOGGLE_DROP,
+    });
     const presentation = relationshipPresentation(
       union.relationship?.marriageStatus ?? undefined,
     );
@@ -699,13 +742,19 @@ export async function layoutGraph(
       ...childIds.map((id) => positions.get(id)!.y),
     );
     const branchId = `branch-${union.key}`;
+    // Điểm rẽ cách đáy hàng thẻ một khoảng cố định (thấp hơn nút thu gọn/mở), không phụ thuộc
+    // chiều cao thẻ; đường vợ chồng đi vòng dưới thẻ thì rẽ thấp hơn đường đó.
+    const branchY = Math.min(
+      Math.max(
+        rowBottom + BRANCH_DROP,
+        loweredRouteY === undefined ? 0 : loweredRouteY + TOGGLE_DROP + 18,
+      ),
+      closestChildY - 24,
+    );
     nodes.push({
       id: branchId,
       type: "junction",
-      position: junctionPosition(
-        unionX,
-        unionY + (closestChildY - unionY) * 0.48,
-      ),
+      position: junctionPosition(unionX, branchY),
       data: { personIds: [leftId, rightId, ...childIds], kind: "family" },
       selectable: false,
       draggable: false,
@@ -774,8 +823,10 @@ export async function layoutGraph(
       });
     }
   }
-  const rowY = new Map(
-    orderedGenerations.map(([row]) => [row, row * GENERATION_GAP]),
-  );
-  return { nodes, edges, generation, rowY, rowHeight: GENERATION_GAP };
+  // Chỉ các đời đang có người hiện.
+  const rowTop = new Map(orderedGenerations.map(([row]) => [row, rowTopOf(row)]));
+  const rowHeights = new Map(orderedGenerations.map(([row]) => [row, heightOf(row)]));
+  return { nodes, edges, generation, rowTop, rowHeights, unionAnchors };
 }
+
+export type TreeLayout = Awaited<ReturnType<typeof layoutGraph>>;
