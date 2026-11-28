@@ -219,7 +219,8 @@ function ChatView({ treeId }: { treeId: string }) {
     event.preventDefault();
     void attach(file);
   };
-  const canDictate = info.available && !outOfQuota;
+  // Như ô hỏi: Admin chưa bật AI (LMS-023) thì không nghe, kẻo chữ đổ vào ô đang khóa.
+  const canDictate = info.available && aiOn && !outOfQuota;
   const toggleDictation = () => {
     if (dictation.listening) {
       dictation.stop();

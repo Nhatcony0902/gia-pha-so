@@ -154,6 +154,7 @@ Frontend: `src/frontend/src/features/chatbot/` (`api.ts` đọc SSE, `useChat.ts
 - Trong lúc nghe hiện lời nhắc (đưa máy sát miệng, nói chậm và rõ, nói xong tự dừng) và câu quyền riêng tư. Đoạn đã chốt có độ tin cậy dưới 0,6 thì nhắc đọc lại chữ, nhất là tên người.
 - **Không tự gửi**: người dùng xem, sửa tên người rồi bấm Gửi. Gửi câu hỏi hoặc tự gõ trong lúc đang nghe thì micro tắt và kết quả về muộn bị bỏ.
 - Bật micro thì dừng giọng đọc, và không tự đọc câu trả lời khi đang nghe, để micro không thu giọng đọc.
+- Nút khóa cùng điều kiện với ô hỏi: gia phả chưa bật AI (LMS-023) hoặc hết lượt hỏi thì không nghe.
 - Firefox không có API thì ẩn nút. Lỗi (`not-allowed`, `audio-capture`, `no-speech`, `network`, không hỗ trợ tiếng Việt) hiện lời nhắn tiếng Việt cạnh ô nhập (`dictationErrorMessage`).
 - Âm thanh được trình duyệt gửi tới máy chủ nhận dạng của hãng (Chrome: Google, Edge: Microsoft, Safari: Apple hoặc nhận dạng trên máy). Cần HTTPS hoặc localhost.
 - Code: `features/chatbot/dictation.ts`, `useDictation.ts`, `pages/ChatPage.tsx`. Test: `dictation.test.ts` (`npm test` trong `src/frontend/`).
