@@ -212,48 +212,50 @@ model Invitation {
 }
 
 model Person {
-  id                 String             @id @default(cuid())
-  fullName           String
-  preferredName      String?
-  aliases            String[]           @default([])
-  gender             Gender             @default(UNKNOWN)
-  birthDate          DateTime?
-  birthDatePrecision DatePrecision?
-  birthPlace         String?
-  deathDate          DateTime?
-  deathDatePrecision DatePrecision?
-  deathPlace         String?
-  isDeceased         Boolean            @default(false)
-  hometown           String?
-  currentResidence   String?
-  nationality        String?
-  ethnicity          String?
-  religion           String?
-  occupation         String?
-  title              String?
-  maidenName         String?
-  education          String?
-  employer           String?
-  phone              String?
-  email              String?
-  address            String?
-  bloodType          String?
-  identificationCode String?
-  socialLinks        Json?
-  biography          String?
-  notes              String?
-  burialPlace        String?
-  avatarUrl          String?
-  avatarPublicId     String?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  familyTrees        FamilyTreePerson[]
-  relationshipsFrom  Relationship[]     @relation("RelationshipFrom")
-  relationshipsTo    Relationship[]     @relation("RelationshipTo")
-  images             PersonImage[]
-  memberships        Membership[]
-  invitations        Invitation[]
-  embedding          PersonEmbedding?
+  id                   String             @id @default(cuid())
+  fullName             String
+  preferredName        String?
+  aliases              String[]           @default([])
+  gender               Gender             @default(UNKNOWN)
+  birthDate            DateTime?
+  birthDatePrecision   DatePrecision?
+  birthPlace           String?
+  deathDate            DateTime?
+  deathDatePrecision   DatePrecision?
+  deathPlace           String?
+  isDeceased           Boolean            @default(false)
+  hometown             String?
+  currentResidence     String?
+  nationality          String?
+  ethnicity            String?
+  religion             String?
+  occupation           String?
+  title                String?
+  maidenName           String?
+  education            String?
+  employer             String?
+  phone                String?
+  email                String?
+  address              String?
+  bloodType            String?
+  identificationCode   String?
+  socialLinks          Json?
+  biography            String?
+  /// Tiểu sử có phần do AI viết, chưa được Admin xác nhận (LMS-015). Hồ sơ hiện nhãn "AI tạo".
+  biographyAiGenerated Boolean            @default(false)
+  notes                String?
+  burialPlace          String?
+  avatarUrl            String?
+  avatarPublicId       String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  familyTrees          FamilyTreePerson[]
+  relationshipsFrom    Relationship[]     @relation("RelationshipFrom")
+  relationshipsTo      Relationship[]     @relation("RelationshipTo")
+  images               PersonImage[]
+  memberships          Membership[]
+  invitations          Invitation[]
+  embedding            PersonEmbedding?
 
   @@index([fullName])
 }

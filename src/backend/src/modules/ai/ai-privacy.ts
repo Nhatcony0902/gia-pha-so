@@ -21,6 +21,9 @@ export const HIDDEN_LIVING_FIELDS = [
   "occupation",
   "currentResidence",
   "biography",
+  "birthPlace",
+  "title",
+  "education",
 ] as const satisfies ReadonlyArray<keyof SnapshotPerson>;
 
 export function isAiEnabled(settings: Pick<AiTreeSettings, "aiEnabledAt">) {
@@ -37,6 +40,9 @@ function hideLivingDetails(person: SnapshotPerson): SnapshotPerson {
     occupation: null,
     currentResidence: null,
     biography: null,
+    birthPlace: null,
+    title: null,
+    education: null,
     detailsHidden: true,
   };
 }

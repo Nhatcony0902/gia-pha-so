@@ -20,6 +20,11 @@ export type SnapshotPerson = {
   currentResidence: string | null;
   burialPlace: string | null;
   biography: string | null;
+  /** Dùng cho bản nháp tiểu sử (LMS-015). Tùy chọn để dữ liệu test cũ vẫn hợp lệ. */
+  birthPlace?: string | null;
+  deathPlace?: string | null;
+  title?: string | null;
+  education?: string | null;
   /** Người còn sống bị ẩn chi tiết trước khi gửi sang AI (ai-privacy.ts). */
   detailsHidden?: boolean;
 };
@@ -65,6 +70,10 @@ const personSelect = {
   currentResidence: true,
   burialPlace: true,
   biography: true,
+  birthPlace: true,
+  deathPlace: true,
+  title: true,
+  education: true,
 } as const;
 
 export async function loadTreeSnapshot(

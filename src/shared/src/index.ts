@@ -166,6 +166,8 @@ export interface PersonSidebarDetail extends PersonNode {
   identificationCode: string | null;
   socialLinks: Record<string, string> | null;
   biography: string | null;
+  /** Tiểu sử có phần do AI viết, chưa được xác nhận: hiện nhãn "AI tạo" (LMS-015). */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   images: PersonImage[];
@@ -250,6 +252,8 @@ export type PersonUpdateInput = Partial<{
   identificationCode: string | null;
   socialLinks: Record<string, string> | null;
   biography: string | null;
+  /** true khi lưu bản nháp AI; Admin xác nhận đã kiểm tra thì gửi false. */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   avatarUrl: string | null;
@@ -569,4 +573,27 @@ export interface ChatContextResponse {
     dailyImages: number;
     remainingImagesToday: number;
   };
+}
+
+/** Kiểu bản nháp tiểu sử (LMS-015): STORY là văn xuôi tự nhiên, PHA_KY theo lối gia phả truyền thống. */
+export type BiographyStyle = "STORY" | "PHA_KY";
+
+/** Body của `POST /trees/{treeId}/persons/{personId}/biography/draft`. */
+export interface BiographyDraftRequest {
+  style: BiographyStyle;
+}
+
+/** Năm hoặc tên riêng trong bản nháp mà không có trong dữ liệu gửi cho AI: cần người đọc kiểm tra. */
+export interface BiographyDraftWarning {
+  kind: "YEAR" | "NAME";
+  text: string;
+}
+
+export interface BiographyDraftResponse {
+  style: BiographyStyle;
+  text: string;
+  warnings: BiographyDraftWarning[];
+  /** Người còn sống bị ẩn chi tiết với AI (ADR-0008) nên bản nháp chỉ dựa trên phần còn lại. */
+  detailsHidden: boolean;
+  remainingToday: number;
 }
