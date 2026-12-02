@@ -13,7 +13,7 @@ export function Breadcrumbs({
   items: BreadcrumbItem[];
   className?: string;
 }) {
-  const linkClass = "text-[#63756d] hover:text-ink-strong";
+  const linkClass = "text-neutral-800 hover:text-ink-strong";
   const currentClass = "text-ink";
 
   return (
@@ -28,7 +28,7 @@ export function Breadcrumbs({
             {index > 0 && (
               <ChevronRight
                 size={15}
-                className="shrink-0 text-[#9aa9a2]"
+                className="shrink-0 text-neutral-650"
                 aria-hidden="true"
               />
             )}

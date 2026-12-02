@@ -179,6 +179,7 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
       {} as never,
       fx.access,
       new UserProfileService(fx.prisma),
+      { enqueue: async () => {} } as never,
     );
     const linked = await fx.trees.createPerson(fx.treeId, fx.ownerId, {
       fullName: "Lê Văn Liên Kết",

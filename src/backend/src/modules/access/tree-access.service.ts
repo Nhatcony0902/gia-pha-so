@@ -23,6 +23,7 @@ export type TreeMembership = {
   personId: string | null;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  canExport: boolean;
   /** Thay đổi phải được trưởng họ duyệt. Không có thì coi như tắt. */
   requiresApproval?: boolean;
 };
@@ -66,6 +67,10 @@ export class TreeAccess {
   /** Tải tư liệu thẳng vào kho lưu trữ, tạo album. */
   get canContributeArchive() {
     return this.isOwner || this.membership.canContributeArchive;
+  }
+  /** Xuất Excel danh sách, ảnh sơ đồ. */
+  get canExport() {
+    return this.isOwner || this.membership.canExport;
   }
   /** Thay đổi của tài khoản này phải được trưởng họ duyệt. OWNER không bao giờ cần duyệt. */
   get requiresApproval() {
@@ -144,6 +149,7 @@ export class TreeAccess {
       isOwner: this.isOwner,
       canCreateEvent: this.canCreateEvent,
       canContributeArchive: this.canContributeArchive,
+      canExport: this.canExport,
       requiresApproval: this.requiresApproval,
       canManageTree: this.isOwner,
       structurePersonIds: ids.filter((id) => this.canEditAround(id)),
@@ -174,6 +180,7 @@ export class TreeAccessService {
         personId: true,
         canCreateEvent: true,
         canContributeArchive: true,
+        canExport: true,
         requiresApproval: true,
       },
     });

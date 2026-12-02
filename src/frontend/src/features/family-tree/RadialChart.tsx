@@ -90,12 +90,13 @@ export function RadialChart({
     if (!person) return null;
     const name = `${person.fullName}${person.isDeceased ? ` ${DECEASED_MARK}` : ""}`;
     const call = showKinship ? (node.id === meId ? "Bạn" : callOf(node.id)) : null;
-    const halo = { stroke: "#f4f7f5", strokeWidth: 4, paintOrder: "stroke" as const };
+    // Màu theo theme đặt qua style (biến CSS), không qua thuộc tính SVG.
+    const halo = { stroke: "var(--color-neutral-50)", strokeWidth: 4, paintOrder: "stroke" as const };
     if (node.angle === null) {
       const below = node.kind === "partner";
       const y = below ? node.y + size + 14 : node.y - size - 8;
       return (
-        <text x={node.x} y={y} textAnchor="middle" fontSize={12} fontWeight={700} fill="#22322c" style={halo}>
+        <text x={node.x} y={y} textAnchor="middle" fontSize={12} fontWeight={700} style={{ ...halo, fill: "var(--color-ink)" }}>
           {name}
           {call && (
             <tspan x={node.x} dy={below ? 13 : -14} fontSize={10.5} fill="#7a571e">
@@ -117,8 +118,10 @@ export function RadialChart({
           dominantBaseline="central"
           fontSize={node.kind === "partner" ? 9.5 : 11}
           fontWeight={node.kind === "partner" ? 400 : 700}
-          fill={node.kind === "partner" ? "#4d5c55" : "#22322c"}
-          style={halo}
+          style={{
+            ...halo,
+            fill: node.kind === "partner" ? "var(--color-neutral-900)" : "var(--color-ink)",
+          }}
         >
           {name}
           {call ? ` · ${call}` : ""}
@@ -154,7 +157,7 @@ export function RadialChart({
             <path
               key={index}
               d={link.path}
-              stroke={style.color}
+              style={{ stroke: style.color }}
               strokeWidth={2.5}
               strokeDasharray={style.dash}
               fill="none"
@@ -184,7 +187,7 @@ export function RadialChart({
           return (
             <g key={node.id} aria-hidden="true">
               <circle r={30} fill="#fff" stroke="#c8913f" strokeWidth={3} />
-              <text textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={700} fill="#22322c">
+              <text textAnchor="middle" dominantBaseline="central" fontSize={11} fontWeight={700} style={{ fill: "var(--color-ink)" }}>
                 Dòng họ
               </text>
             </g>
@@ -222,7 +225,7 @@ export function RadialChart({
                 cy={node.y}
                 r={size + 5}
                 fill="none"
-                stroke={selected ? "#52796e" : isMe ? "#c8913f" : "#e08a1e"}
+                style={{ stroke: selected ? "var(--color-focus)" : isMe ? "#c8913f" : "#e08a1e" }}
                 strokeWidth={3}
               />
             )}
@@ -230,7 +233,7 @@ export function RadialChart({
               cx={node.x}
               cy={node.y}
               r={size}
-              fill={deceased ? "#eef0ee" : tint(sex, 0.8)}
+              style={{ fill: deceased ? "var(--color-neutral-150)" : tint(sex, 0.8) }}
               stroke={sex}
               strokeWidth={node.kind === "partner" ? 2.5 : 3.5}
               strokeDasharray={deceased ? "4 3" : undefined}
@@ -251,7 +254,7 @@ export function RadialChart({
                 dominantBaseline="central"
                 fontSize={size > 16 ? 11.5 : 10}
                 fontWeight={700}
-                fill={deceased ? "#5b6a63" : sex}
+                style={{ fill: deceased ? "var(--color-neutral-850)" : sex }}
               >
                 {initialsOf(person.fullName)}
               </text>
@@ -275,10 +278,10 @@ export function RadialChart({
                     ? `Mở nhánh: ${branch.hiddenCount} người đang ẩn`
                     : `Thu gọn nhánh (${branch.hiddenCount} người)`}
                 </title>
-                <circle cx={toggle.x} cy={toggle.y} r={8} fill="#fff" stroke="#52796e" strokeWidth={2} />
+                <circle cx={toggle.x} cy={toggle.y} r={8} fill="#fff" style={{ stroke: "var(--color-focus)" }} strokeWidth={2} />
                 <path
                   d={`M${toggle.x - 4} ${toggle.y}h8${branch.collapsed ? `M${toggle.x} ${toggle.y - 4}v8` : ""}`}
-                  stroke="#52796e"
+                  style={{ stroke: "var(--color-focus)" }}
                   strokeWidth={2}
                 />
               </g>
@@ -302,7 +305,7 @@ export function RadialChart({
       bounds={bounds}
       label={chartLabel}
       overlay={
-        <div className="pointer-events-none absolute top-3 right-3 z-10 max-w-[16rem] rounded-xl border border-[#bdccc4] bg-[rgba(249,251,250,0.95)] p-3 text-[0.74rem] text-ink-strong">
+        <div className="pointer-events-none absolute top-3 right-3 z-10 max-w-[16rem] rounded-xl border border-neutral-500 bg-surface-soft/95 p-3 text-[0.74rem] text-ink-strong">
           <b>Cách đọc:</b> người ở giữa là thủy tổ, mỗi vòng ra ngoài là một đời. Nút nhỏ cạnh mỗi
           người là vợ/chồng; viền màu theo giới tính, viền đứt là đã mất. Kéo để di chuyển, cuộn
           để phóng to.

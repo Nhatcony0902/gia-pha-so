@@ -476,7 +476,7 @@ export function ChatThread({
                   <button
                     type="button"
                     onClick={() => setAttachment(null)}
-                    className="absolute -top-2 -right-2 grid size-6 cursor-pointer place-items-center rounded-full border-2 border-surface-soft bg-ink-strong text-white hover:bg-[#2b3d38]"
+                    className="absolute -top-2 -right-2 grid size-6 cursor-pointer place-items-center rounded-full border-2 border-surface-soft bg-ink-strong text-white hover:bg-ink-strong"
                     aria-label="Gỡ ảnh"
                     title="Gỡ ảnh"
                   >
@@ -652,7 +652,7 @@ export function ChatThread({
                 disabled={
                   !canAsk || preparing || (!draft.trim() && !attachment && !docFile)
                 }
-                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-accent bg-accent text-[#182b27] hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-45"
                 aria-label="Gửi câu hỏi"
                 title="Gửi (Enter)"
               >
@@ -698,7 +698,7 @@ export function Notice({
   const Icon = tone === "warning" ? TriangleAlert : Info;
   return (
     <div
-      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${tone === "warning" ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-[#c4d6cd] bg-[#f1f7f4] text-ink-soft"}`}
+      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${tone === "warning" ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-neutral-450 bg-brand-50 text-ink-soft"}`}
     >
       <Icon size={16} className="mt-0.5 shrink-0" />
       <span>{children}</span>
@@ -886,7 +886,7 @@ function AssistantBubble({
           <div
             role="group"
             aria-label="Chọn một câu để hỏi tiếp"
-            className="grid gap-2 border-t border-[#e4ebe7] pt-2.5"
+            className="grid gap-2 border-t border-neutral-250 pt-2.5"
           >
             <div className="flex flex-wrap gap-2">
               {message.choices.map((choice) => (
@@ -911,7 +911,7 @@ function AssistantBubble({
         {message.status === "done" &&
           message.persons &&
           message.persons.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#e4ebe7] pt-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-250 pt-2.5">
               <span className="text-xs font-bold text-ink-label">
                 Hồ sơ liên quan:
               </span>

@@ -126,7 +126,7 @@ export function DialogShell({
           <button
             type="button"
             onClick={onClose}
-            className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-[#e6ece8] text-[#314a42]"
+            className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-neutral-250 text-ink-strong"
             aria-label="Đóng"
           >
             <X size={18} />
@@ -157,7 +157,7 @@ export function PersonAddChoiceDialog({
           className="flex min-h-36 cursor-pointer flex-col items-start gap-3 rounded-xl border border-border-default bg-white p-5 text-left text-ink transition hover:border-accent hover:bg-[#fff8e9]"
           onClick={() => onSelect("new")}
         >
-          <span className="grid size-10 place-items-center rounded-full bg-[#e6efe9] text-accent-deep">
+          <span className="grid size-10 place-items-center rounded-full bg-neutral-200 text-accent-deep">
             <UserPlus size={20} />
           </span>
           <span>
@@ -172,7 +172,7 @@ export function PersonAddChoiceDialog({
           className="flex min-h-36 cursor-pointer flex-col items-start gap-3 rounded-xl border border-border-default bg-white p-5 text-left text-ink transition hover:border-accent hover:bg-[#fff8e9]"
           onClick={() => onSelect("existing")}
         >
-          <span className="grid size-10 place-items-center rounded-full bg-[#e6efe9] text-accent-deep">
+          <span className="grid size-10 place-items-center rounded-full bg-neutral-200 text-accent-deep">
             <Link2 size={20} />
           </span>
           <span>
@@ -557,7 +557,7 @@ export function RelationshipFormDialog({
           <label className={labelClass}>
             Loại quan hệ
             {relationship ? (
-              <span className={`${fieldClass} bg-[#edf2ef]`}>
+              <span className={`${fieldClass} bg-surface-hover`}>
                 {terms.typeLabel(form.type)}
               </span>
             ) : (
@@ -576,13 +576,13 @@ export function RelationshipFormDialog({
             <>
               <div className={labelClass}>
                 {firstLabel}
-                <span className={`${fieldClass} bg-[#edf2ef]`}>
+                <span className={`${fieldClass} bg-surface-hover`}>
                   {selectedFirst?.fullName ?? "Thành viên"}
                 </span>
               </div>
               <div className={labelClass}>
                 {secondLabel}
-                <span className={`${fieldClass} bg-[#edf2ef]`}>
+                <span className={`${fieldClass} bg-surface-hover`}>
                   {selectedSecond?.fullName ?? "Thành viên"}
                 </span>
               </div>
@@ -743,7 +743,7 @@ export function RelationshipManagerDialog({
           <Plus size={16} /> Thêm quan hệ
         </button>
       </div>
-      <div className="max-h-[60vh] divide-y divide-[#dce5e0] overflow-y-auto rounded-xl border border-border-control bg-white">
+      <div className="max-h-[60vh] divide-y divide-neutral-350 overflow-y-auto rounded-xl border border-border-control bg-white">
         {relationships.map((relationship) => (
           <div key={relationship.id} className="flex items-center gap-3 p-3">
             <div className="min-w-0 flex-1">

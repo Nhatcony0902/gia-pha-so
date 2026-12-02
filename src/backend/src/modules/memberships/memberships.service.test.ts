@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { HttpException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service.js";
 import type { MailService } from "../mail/mail.service.js";
+import type { MailOutboxService } from "../mail/mail-outbox.service.js";
 import type { UserProfileService } from "../profile/user-profile.service.js";
 import {
   TreeAccess,
@@ -141,6 +142,7 @@ function setup(flags: { aRequiresApproval?: boolean } = {}) {
     {} as MailService,
     access as unknown as TreeAccessService,
     {} as UserProfileService,
+    { enqueue: async () => {} } as unknown as MailOutboxService,
   );
   return { service, memberships, grants, audits, notifications, requests };
 }
@@ -153,6 +155,7 @@ function member(userId: string, role: TreeMembership["role"], requiresApproval =
     personId: null,
     canCreateEvent: false,
     canContributeArchive: true,
+    canExport: false,
     requiresApproval,
   };
 }

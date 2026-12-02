@@ -506,7 +506,7 @@ export function EventDetailPage() {
   const displayStatus = status ?? "Chưa diễn ra";
   const statusTextClass =
     displayStatus === "Đang diễn ra"
-      ? "text-[#28634f]"
+      ? "text-brand-800"
       : displayStatus === "Đã kết thúc"
         ? "text-ink-muted"
         : "text-[#8a6428]";
@@ -693,9 +693,9 @@ export function EventDetailPage() {
                   className="grid gap-5 lg:grid-cols-[minmax(220px,0.8fr)_minmax(0,1.4fr)]"
                   onSubmit={saveDetails}
                 >
-                  <aside className="grid content-start gap-5 rounded-xl bg-[#f1f6f3] p-4">
+                  <aside className="grid content-start gap-5 rounded-xl bg-neutral-100 p-4">
                     <div className="grid gap-2">
-                      <div className="relative aspect-[16/10] overflow-hidden rounded-lg border border-border-default bg-[#dfe9e4]">
+                      <div className="relative aspect-[16/10] overflow-hidden rounded-lg border border-border-default bg-neutral-300">
                         {pendingCover?.previewUrl || detail?.coverUrl ? (
                           <img
                             src={pendingCover?.previewUrl ?? detail!.coverUrl!}
@@ -986,7 +986,7 @@ export function EventDetailPage() {
                   {images.map((item) => (
                     <div
                       key={item.id}
-                      className="group relative overflow-hidden rounded-lg border border-border-default bg-[#eef3f0]"
+                      className="group relative overflow-hidden rounded-lg border border-border-default bg-neutral-150"
                     >
                       <button
                         className="block aspect-square w-full cursor-zoom-in border-0 bg-transparent p-0"
@@ -1177,7 +1177,7 @@ export function EventDetailPage() {
                       {selectedMembers.map((member) => (
                         <div
                           key={member.userId}
-                          className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
+                          className="flex min-w-0 items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2"
                         >
                           <Avatar name={member.name} src={member.avatarUrl} size="md" />
                           <span className="flex min-w-0 flex-1 flex-col">
@@ -1227,7 +1227,7 @@ export function EventDetailPage() {
                     {group.guests.map((guest) => (
                       <div
                         key={guest.id}
-                        className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
+                        className="flex min-w-0 items-center gap-2 rounded-lg bg-neutral-50 px-3 py-2"
                       >
                         <Avatar name={guest.name ?? guest.email} src={guest.avatarUrl} size="md" />
                         <div className="min-w-0 flex-1">
@@ -1240,7 +1240,7 @@ export function EventDetailPage() {
                             </span>
                           )}
                           <span
-                            className={`mt-0.5 inline-flex items-center gap-1 text-xs font-semibold ${guest.status === "ACCEPTED" ? "text-[#28634f]" : guest.status === "DECLINED" ? "text-[#a33d32]" : "text-[#986c2b]"}`}
+                            className={`mt-0.5 inline-flex items-center gap-1 text-xs font-semibold ${guest.status === "ACCEPTED" ? "text-brand-800" : guest.status === "DECLINED" ? "text-[#a33d32]" : "text-[#986c2b]"}`}
                           >
                             {guest.status === "ACCEPTED" ? (
                               <Check size={12} />

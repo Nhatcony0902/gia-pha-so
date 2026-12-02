@@ -24,7 +24,7 @@ const kindMeta: Record<TreeChangeKind, { icon: LucideIcon; tone: string }> = {
   RELATIONSHIP_UPDATED: { icon: GitFork, tone: "bg-[#fff4e0] text-[#7a571e]" },
   RELATIONSHIP_DELETED: { icon: GitFork, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   ACCOUNT_LINKED: { icon: Link2, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
-  ACCOUNT_UNLINKED: { icon: Unlink, tone: "bg-[#f1f5f3] text-ink-soft" },
+  ACCOUNT_UNLINKED: { icon: Unlink, tone: "bg-neutral-100 text-ink-soft" },
 };
 
 const timeOf = (iso: string) =>
@@ -86,7 +86,7 @@ function BatchCard({
         <span aria-hidden="true">·</span>
         <time dateTime={first.createdAt}>{timeOf(first.createdAt)}</time>
         {batch.entries.length > 1 && (
-          <span className="rounded-full bg-[#f1f5f3] px-2 py-0.5 text-[0.72rem] font-semibold">
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[0.72rem] font-semibold">
             {batch.entries.length} thay đổi
           </span>
         )}

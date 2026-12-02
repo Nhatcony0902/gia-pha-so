@@ -87,6 +87,24 @@ describe("JwtStrategy.validate", () => {
     );
   });
 
+  it("access token cấp trước lần đổi mật khẩu bị từ chối: 401 SESSION_REVOKED", async () => {
+    const changedAt = new Date("2026-12-02T10:00:05.700Z");
+    const changedSecond = Math.floor(changedAt.getTime() / 1000);
+    const active = { status: "ACTIVE" as const, systemRole: "USER" as const, passwordChangedAt: changedAt };
+    await assert.rejects(
+      strategy(active).validate({ ...payload, iat: changedSecond - 1 }),
+      (error) => codeOf(error) === "SESSION_REVOKED",
+    );
+    // Token cấp lại ngay sau khi đổi (cùng giây hoặc muộn hơn) vẫn dùng được.
+    for (const iat of [changedSecond, changedSecond + 60])
+      assert.equal((await strategy(active).validate({ ...payload, iat })).userId, "u1");
+  });
+
+  it("chưa đổi mật khẩu lần nào thì không chặn theo thời điểm cấp token", async () => {
+    const state = { status: "ACTIVE" as const, systemRole: "USER" as const, passwordChangedAt: null };
+    assert.equal((await strategy(state).validate({ ...payload, iat: 1 })).userId, "u1");
+  });
+
   it("token không phải access bị từ chối", async () => {
     await assert.rejects(
       strategy({ status: "ACTIVE", systemRole: "USER" }).validate({

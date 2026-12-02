@@ -81,7 +81,7 @@ const SOURCES: AssetSource[] = ["ARCHIVE", "EVENT", "PROFILE"];
 const PAGE_SIZE = 60;
 
 const chipClass = (active: boolean) =>
-  `inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-semibold ${active ? "border-focus bg-[#e6efe9] text-accent-deep" : "border-border-default bg-white text-ink-soft hover:bg-surface-hover"}`;
+  `inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-semibold ${active ? "border-focus bg-neutral-200 text-accent-deep" : "border-border-default bg-white text-ink-soft hover:bg-surface-hover"}`;
 
 export function ArchivePage() {
   const { treeId = "" } = useParams();
@@ -280,7 +280,7 @@ export function ArchivePage() {
           ` ${summary.data.total} tư liệu · ${KINDS.map((item) => `${summary.data!.kinds[item]} ${kindLabel[item].toLowerCase()}`).join(" · ")}.`}
       </p>
       {summary.data && !canContribute && (
-        <p className="mt-0 mb-4 flex items-start gap-2 rounded-xl border border-border-default bg-[#f3f6f4] p-3 text-sm">
+        <p className="mt-0 mb-4 flex items-start gap-2 rounded-xl border border-border-default bg-neutral-50 p-3 text-sm">
           <Info size={16} className="mt-0.5 shrink-0" />
           Bạn chưa được tải tư liệu thẳng lên kho. Ảnh, tài liệu bạn thêm vào hồ
           sơ của mình hoặc vào sự kiện (nếu có quyền) vẫn hiện ở đây.
@@ -779,7 +779,7 @@ function CardGrid({
           onClick={item.onClick}
           className={`${surfaceCardClass} cursor-pointer overflow-hidden p-0 text-left hover:border-focus`}
         >
-          <span className="block aspect-[4/3] bg-[#e7ede9]">
+          <span className="block aspect-[4/3] bg-neutral-250">
             {item.image ? (
               <img src={item.image} alt="" loading="lazy" className="size-full object-cover" />
             ) : (

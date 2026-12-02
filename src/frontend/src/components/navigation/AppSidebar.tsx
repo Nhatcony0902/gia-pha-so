@@ -18,7 +18,7 @@ import { TreeSelector } from "./TreeSelector";
 import { useActiveTree } from "./useActiveTree";
 
 const navItemClass = (active: boolean, collapsed: boolean) =>
-  `relative flex h-10 shrink-0 items-center gap-3 rounded-lg text-sm font-semibold no-underline outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus/60 ${collapsed ? "justify-center px-0" : "px-3"} ${active ? "bg-[#e8f0ec] text-ink before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-full before:bg-accent-deep" : "text-ink-muted hover:bg-surface-hover hover:text-ink"}`;
+  `relative flex h-10 shrink-0 items-center gap-3 rounded-lg text-sm font-semibold no-underline outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus/60 ${collapsed ? "justify-center px-0" : "px-3"} ${active ? "bg-neutral-200 text-ink before:absolute before:inset-y-2 before:left-0 before:w-0.75 before:rounded-full before:bg-accent-deep" : "text-ink-muted hover:bg-surface-hover hover:text-ink"}`;
 
 const iconButtonClass =
   "grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-ink-subtle transition-colors hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";

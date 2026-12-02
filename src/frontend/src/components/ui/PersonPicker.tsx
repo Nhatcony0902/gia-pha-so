@@ -149,7 +149,7 @@ export function PersonPicker({
             <PersonRow person={selected} />
           ) : (
             <>
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eef2ef] text-ink-subtle">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-neutral-150 text-ink-subtle">
                 <UserRound size={16} />
               </span>
               <span className="flex-1 text-ink-subtle">{placeholder}</span>
@@ -165,7 +165,7 @@ export function PersonPicker({
             type="button"
             aria-label="Bỏ chọn"
             onClick={() => onChange("")}
-            className="absolute top-1/2 right-9 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-[#eef2ef] text-ink-muted hover:bg-[#e1e8e4]"
+            className="absolute top-1/2 right-9 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-neutral-150 text-ink-muted hover:bg-neutral-300"
           >
             <X size={13} />
           </button>

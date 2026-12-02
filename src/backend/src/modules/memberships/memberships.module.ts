@@ -19,5 +19,6 @@ import { AccessRequestsService } from "./access-requests.service.js";
     AccessRequestsController,
   ],
   providers: [MembershipsService, ProfileService, AccessRequestsService],
+  exports: [MembershipsService],
 })
 export class MembershipsModule {}

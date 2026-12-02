@@ -30,6 +30,7 @@ const membership = (role: "OWNER" | "MEMBER"): TreeMembership => ({
   personId: null,
   canCreateEvent: false,
   canContributeArchive: false,
+  canExport: false,
 });
 const owner = new TreeAccess(membership("OWNER"), graph, [], new Map(), new Set());
 /** Quản lý nhánh của ông Thọ (con cháu ông Thọ và vợ/chồng của họ). */

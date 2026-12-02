@@ -58,7 +58,7 @@ export function StyledCheckbox({
       />
       <span
         aria-hidden="true"
-        className={`grid size-4 shrink-0 place-items-center rounded-[4px] border border-[#8fa198] transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus ${checked || indeterminate ? "border-ink-strong bg-ink-strong text-white" : "bg-white text-transparent"}`}
+        className={`grid size-4 shrink-0 place-items-center rounded-[4px] border border-neutral-650 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus ${checked || indeterminate ? "border-ink-strong bg-ink-strong text-white" : "bg-white text-transparent"}`}
       >
         {indeterminate ? (
           <Minus size={12} strokeWidth={3} />
@@ -102,14 +102,14 @@ export function ColumnFilterPopup({
         <button
           type="button"
           onClick={() => setDraft({ ...draft, sort: "asc" })}
-          className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "asc" ? "border-accent-deep bg-[#fff8ec]" : "border-[#d6e0db] bg-white"}`}
+          className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "asc" ? "border-accent-deep bg-[#fff8ec]" : "border-neutral-400 bg-white"}`}
         >
           <ArrowDownAZ size={15} /> Tăng dần
         </button>
         <button
           type="button"
           onClick={() => setDraft({ ...draft, sort: "desc" })}
-          className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "desc" ? "border-accent-deep bg-[#fff8ec]" : "border-[#d6e0db] bg-white"}`}
+          className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "desc" ? "border-accent-deep bg-[#fff8ec]" : "border-neutral-400 bg-white"}`}
         >
           <ArrowUpAZ size={15} /> Giảm dần
         </button>

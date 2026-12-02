@@ -32,10 +32,11 @@ import { FamilyJunctionNode } from "./FamilyJunctionNode";
 import { FamilyPersonNode, type FamilyFlowNode } from "./FamilyPersonNode";
 import { FamilyRelationshipEdge } from "./FamilyRelationshipEdge";
 import {
-  GENERATION_SPACING,
+  generationSpacing,
   layoutGraph,
   type FamilyEdgeData,
   type FamilyTreeFlowNode,
+  type TreeDirection,
   type TreeLayout,
 } from "./layout";
 import type { FamilyModel, GraphData } from "./model";
@@ -58,16 +59,18 @@ const legendLineClass = "h-0 w-8 border-t-2 border-focus";
 const LINEAGE_COLOR = "#c8913f";
 /** Dưới mức phóng này chữ trên thẻ không đọc được. */
 const READABLE_ZOOM = 0.45;
-/** Cột nhãn đời bên trái sơ đồ. */
+/** Thanh nhãn đời: cột bên trái khi dọc, hàng trên cùng khi ngang. Đây là bề dày của thanh. */
 const RAIL_WIDTH = 52;
 /** Nút các đời đang ẩn (px trên màn hình): cách dải sâu nhất và cách nhau. */
 const HIDDEN_RAIL_GAP = 26;
 const HIDDEN_RAIL_STEP = 36;
-const viewportKey = (treeId: string) => `gia-pha:tree-viewport:${treeId}`;
+/** Mỗi hướng một vị trí khung nhìn đã lưu, để chuyển qua lại không bị lệch. */
+const viewportKey = (treeId: string, direction: TreeDirection) =>
+  `gia-pha:tree-viewport:${treeId}${direction === "horizontal" ? ":horizontal" : ""}`;
 
-function readViewport(treeId: string): Viewport | undefined {
+function readViewport(treeId: string, direction: TreeDirection): Viewport | undefined {
   try {
-    const value = JSON.parse(localStorage.getItem(viewportKey(treeId)) ?? "null");
+    const value = JSON.parse(localStorage.getItem(viewportKey(treeId, direction)) ?? "null");
     return value && [value.x, value.y, value.zoom].every(Number.isFinite) ? value : undefined;
   } catch {
     return undefined;
@@ -79,13 +82,18 @@ function readViewport(treeId: string): Viewport | undefined {
  * cả cây (vốn chậm với cây lớn).
  */
 const layoutCache = new WeakMap<GraphData, Map<string, Promise<TreeLayout>>>();
-function cachedLayout(graph: GraphData, cards: CardSizes, model: FamilyModel) {
-  const key = `${cards.width}|${[...cards.rowHeights].map(([row, height]) => `${row}:${height}`).join(",")}`;
+function cachedLayout(
+  graph: GraphData,
+  cards: CardSizes,
+  model: FamilyModel,
+  direction: TreeDirection,
+) {
+  const key = `${direction}|${cards.width}|${[...cards.rowHeights].map(([row, height]) => `${row}:${height}`).join(",")}`;
   let byCards = layoutCache.get(graph);
   if (!byCards) layoutCache.set(graph, (byCards = new Map()));
   let result = byCards.get(key);
   if (!result) {
-    result = layoutGraph(graph, cards, model.generation);
+    result = layoutGraph(graph, cards, model.generation, direction);
     byCards.set(key, result);
     // Lỗi thì lần sau tính lại.
     result.catch(() => byCards!.delete(key));
@@ -93,53 +101,77 @@ function cachedLayout(graph: GraphData, cards: CardSizes, model: FamilyModel) {
   return result;
 }
 
-/** Dải nền của một đời: từ giữa khoảng trống phía trên tới giữa khoảng trống phía dưới. */
+/**
+ * Dải nền của một đời theo trục giữa các đời (y khi dọc, x khi ngang): từ giữa khoảng trống phía
+ * trước tới giữa khoảng trống phía sau.
+ */
 const bandOf = (layout: TreeLayout, generation: number) => {
-  const top = (layout.rowTop.get(generation) ?? 0) - GENERATION_SPACING / 2;
-  return { top, height: (layout.rowHeights.get(generation) ?? 0) + GENERATION_SPACING };
+  const spacing = generationSpacing(layout.direction);
+  const start = (layout.generationStart.get(generation) ?? 0) - spacing / 2;
+  return { start, size: (layout.generationExtent.get(generation) ?? 0) + spacing };
 };
 
 /**
- * Khung bao cả sơ đồ cây để xuất ảnh: mọi thẻ và dải nền các đời, chừa cột nhãn đời bên trái.
+ * Khung bao cả sơ đồ cây để xuất ảnh: mọi thẻ và dải nền các đời, chừa thanh nhãn đời (bên trái
+ * khi dọc, phía trên khi ngang).
  */
 function treeContentArea(layout: TreeLayout, width: number): DiagramArea | null {
   const people = layout.nodes.filter((node) => node.type === "person");
   if (!people.length) return null;
   const left = Math.min(...people.map((node) => node.position.x));
   const right = Math.max(...people.map((node) => node.position.x)) + width;
-  const rows = [...layout.rowTop.keys()];
-  const top = Math.min(...rows.map((row) => bandOf(layout, row).top));
-  const bottom = Math.max(...rows.map((row) => bandOf(layout, row).top + bandOf(layout, row).height));
+  const top = Math.min(...people.map((node) => node.position.y));
+  const bottom = Math.max(
+    ...people.map((node) => node.position.y + (layout.cardHeights.get(node.data.generation) ?? 0)),
+  );
+  const bands = [...layout.generationStart.keys()].map((row) => bandOf(layout, row));
+  const bandStart = Math.min(...bands.map((band) => band.start));
+  const bandEnd = Math.max(...bands.map((band) => band.start + band.size));
+  if (layout.direction === "horizontal") {
+    const minX = Math.floor(bandStart);
+    const minY = Math.floor(top - RAIL_WIDTH - 24);
+    return { minX, minY, width: Math.ceil(bandEnd - minX), height: Math.ceil(bottom + 40 - minY) };
+  }
   const minX = Math.floor(left - RAIL_WIDTH - 24);
-  const minY = Math.floor(top);
-  return { minX, minY, width: Math.ceil(right + 40 - minX), height: Math.ceil(bottom - minY) };
+  const minY = Math.floor(bandStart);
+  return { minX, minY, width: Math.ceil(right + 40 - minX), height: Math.ceil(bandEnd - minY) };
 }
 
-/** Dải nền nhạt của từng đời, vẽ phía sau sơ đồ theo vị trí và độ phóng của khung nhìn. */
+/**
+ * Dải nền nhạt của từng đời, vẽ phía sau sơ đồ theo vị trí và độ phóng của khung nhìn: dải ngang
+ * khi dọc, dải dọc khi ngang.
+ */
 function GenerationBands({
   layout,
   colors,
+  x,
   y,
   zoom,
 }: {
   layout: TreeLayout;
   colors: DiagramColors;
+  x: number;
   y: number;
   zoom: number;
 }) {
+  const horizontal = layout.direction === "horizontal";
   return (
     <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
-      {[...layout.rowTop.keys()].map((generation) => {
+      {[...layout.generationStart.keys()].map((generation) => {
         const band = bandOf(layout, generation);
+        const background = tint(
+          generationColor(colors, generation),
+          generation % 2 ? 0.965 : 0.93,
+        );
         return (
           <div
             key={generation}
-            className="absolute right-0 left-0"
-            style={{
-              top: band.top * zoom + y,
-              height: band.height * zoom,
-              background: tint(generationColor(colors, generation), generation % 2 ? 0.965 : 0.93),
-            }}
+            className={horizontal ? "absolute top-0 bottom-0" : "absolute right-0 left-0"}
+            style={
+              horizontal
+                ? { left: band.start * zoom + x, width: band.size * zoom, background }
+                : { top: band.start * zoom + y, height: band.size * zoom, background }
+            }
           />
         );
       })}
@@ -148,12 +180,14 @@ function GenerationBands({
 }
 
 /**
- * Cột nhãn đời bên trái, luôn nằm cạnh màn hình. Bấm số x là cây hiện từ đời 1 tới đời x: các
- * số 1…x có màu của đời, các số sau x màu xám (đời đang ẩn, xếp dưới dải đời sâu nhất).
+ * Thanh nhãn đời, luôn nằm sát mép khung: cột bên trái khi dọc, hàng trên cùng khi ngang. Bấm số
+ * x là cây hiện từ đời 1 tới đời x: các số 1…x có màu của đời, các số sau x màu xám (đời đang ẩn,
+ * xếp sau dải đời sâu nhất).
  */
 function GenerationRail({
   layout,
   colors,
+  x,
   y,
   zoom,
   branches,
@@ -161,46 +195,53 @@ function GenerationRail({
 }: {
   layout: TreeLayout;
   colors: DiagramColors;
+  x: number;
   y: number;
   zoom: number;
   branches?: ReadonlyMap<number, GenerationBranchState>;
   onToggle?: (generation: number) => void;
 }) {
-  const visibleRows = [...layout.rowTop.keys()].sort((a, b) => a - b);
+  const horizontal = layout.direction === "horizontal";
+  // Độ dời của khung nhìn theo trục giữa các đời.
+  const offset = horizontal ? x : y;
+  const visibleRows = [...layout.generationStart.keys()].sort((a, b) => a - b);
   const hiddenRows = onToggle
     ? [...(branches ?? new Map<number, GenerationBranchState>()).keys()]
-        .filter((generation) => !layout.rowTop.has(generation))
+        .filter((generation) => !layout.generationStart.has(generation))
         .sort((a, b) => a - b)
     : [];
   const rows = [...visibleRows, ...hiddenRows];
-  const lastBottom = Math.max(
+  const lastEnd = Math.max(
     0,
     ...visibleRows.map((generation) => {
       const band = bandOf(layout, generation);
-      return band.top + band.height;
+      return band.start + band.size;
     }),
   );
+  const railClass = horizontal
+    ? `top-0 right-0 left-0 ${onToggle ? "border-b" : ""}`
+    : `top-0 bottom-0 left-0 ${onToggle ? "border-r" : ""}`;
   return (
     <div
-      className={`pointer-events-none absolute top-0 bottom-0 left-0 z-[4] overflow-hidden ${onToggle ? "border-r border-[#d3dfd8] bg-[rgba(249,251,250,0.88)] backdrop-blur-[2px]" : ""}`}
-      style={{ width: RAIL_WIDTH }}
+      className={`pointer-events-none absolute z-[4] overflow-hidden ${railClass} ${onToggle ? "border-neutral-400 bg-surface-soft/88 backdrop-blur-[2px]" : ""}`}
+      style={horizontal ? { height: RAIL_WIDTH } : { width: RAIL_WIDTH }}
     >
       {rows.map((generation) => {
         const color = generationColor(colors, generation);
-        const shown = layout.rowTop.has(generation);
+        const shown = layout.generationStart.has(generation);
         const band = bandOf(layout, generation);
-        // Đời đang ẩn không có dải trên sơ đồ: xếp nút của chúng ngay dưới dải sâu nhất.
+        // Đời đang ẩn không có dải trên sơ đồ: xếp nút của chúng ngay sau dải sâu nhất.
         const center = shown
-          ? (band.top + band.height / 2) * zoom + y
-          : lastBottom * zoom + y + HIDDEN_RAIL_GAP + hiddenRows.indexOf(generation) * HIDDEN_RAIL_STEP;
-        const compact = shown ? band.height * zoom < 46 : false;
+          ? (band.start + band.size / 2) * zoom + offset
+          : lastEnd * zoom + offset + HIDDEN_RAIL_GAP + hiddenRows.indexOf(generation) * HIDDEN_RAIL_STEP;
+        const compact = shown ? band.size * zoom < 46 : false;
         const state = branches?.get(generation);
         // Nhãn chỉ là số thứ tự đời; chữ "Đời" vẫn có trong gợi ý và cho trình đọc màn hình.
         const label = `Đời ${generation + 1}`;
         const number = String(generation + 1);
-        const style = { top: center, background: color, color: readableText(color) };
-        const position =
-          "pointer-events-auto absolute left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5 rounded-full font-bold whitespace-nowrap shadow-[0_1px_3px_rgba(24,51,46,0.22)]";
+        const at = horizontal ? { left: center } : { top: center };
+        const style = { ...at, background: color, color: readableText(color) };
+        const position = `pointer-events-auto absolute ${horizontal ? "top-1/2" : "left-1/2"} flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5 rounded-full font-bold whitespace-nowrap shadow-[0_1px_3px_rgba(24,51,46,0.22)]`;
         const size = compact ? "h-6 min-w-6 px-1.5 text-[12px]" : "h-7 min-w-7 px-2 text-[13px]";
         if (!state || !onToggle)
           return (
@@ -216,11 +257,11 @@ function GenerationRail({
           <button
             key={generation}
             type="button"
-            className={`${position} ${size} cursor-pointer border-0 transition-[background-color,color,box-shadow,filter] ${state.active ? "hover:shadow-[0_3px_8px_rgba(24,51,46,0.3)] hover:brightness-110" : "shadow-none hover:bg-[#d3ddd8]! hover:text-ink-soft!"}`}
+            className={`${position} ${size} cursor-pointer border-0 transition-[background-color,color,box-shadow,filter] ${state.active ? "hover:shadow-[0_3px_8px_rgba(24,51,46,0.3)] hover:brightness-110" : "shadow-none hover:bg-neutral-400! hover:text-ink-soft!"}`}
             style={
               state.active
                 ? style
-                : { top: center, background: "#e3e9e6", color: "#97a59e" }
+                : { ...at, background: "var(--color-neutral-250)", color: "var(--color-neutral-650)" }
             }
             title={hint}
             aria-label={hint}
@@ -237,8 +278,8 @@ function GenerationRail({
 
 /** Nền và nhãn đời của sơ đồ tương tác, theo khung nhìn hiện tại. */
 function ViewportBands({ layout, colors }: { layout: TreeLayout; colors: DiagramColors }) {
-  const { y, zoom } = useViewport();
-  return <GenerationBands layout={layout} colors={colors} y={y} zoom={zoom} />;
+  const { x, y, zoom } = useViewport();
+  return <GenerationBands layout={layout} colors={colors} x={x} y={y} zoom={zoom} />;
 }
 
 function ViewportRail(props: {
@@ -247,16 +288,25 @@ function ViewportRail(props: {
   branches: ReadonlyMap<number, GenerationBranchState>;
   onToggle: (generation: number) => void;
 }) {
-  const { y, zoom } = useViewport();
-  return <GenerationRail {...props} y={y} zoom={zoom} />;
+  const { x, y, zoom } = useViewport();
+  return <GenerationRail {...props} x={x} y={y} zoom={zoom} />;
 }
 
-function Legend({ colors, terms }: { colors: DiagramColors; terms: KinshipTerms }) {
+function Legend({
+  colors,
+  terms,
+  railLeft,
+}: {
+  colors: DiagramColors;
+  terms: KinshipTerms;
+  /** Thanh nhãn đời nằm bên trái (sơ đồ dọc). */
+  railLeft: boolean;
+}) {
   const item = "flex items-center gap-[0.55rem] text-[0.74rem]";
   return (
     <details
-      className="absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-[#bdccc4] bg-[rgba(249,251,250,0.97)] text-ink-strong"
-      style={{ left: RAIL_WIDTH + 67 }}
+      className="absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-neutral-500 bg-surface-soft/97 text-ink-strong"
+      style={{ left: (railLeft ? RAIL_WIDTH : 0) + 67 }}
     >
       <summary className="cursor-pointer p-[0.65rem_0.8rem] text-[0.78rem] font-bold [list-style-position:inside]">
         Chú thích
@@ -273,11 +323,11 @@ function Legend({ colors, terms }: { colors: DiagramColors; terms: KinshipTerms 
           </span>
         ))}
         <span className={item}>
-          <i className="h-4 w-7 rounded border-2 border-[#b5c6bd] bg-white" />
+          <i className="h-4 w-7 rounded border-2 border-neutral-550 bg-white" />
           Còn sống
         </span>
         <span className={item}>
-          <i className="h-4 w-7 rounded border-2 border-[#9aa69f] bg-[#e9eceb]" />
+          <i className="h-4 w-7 rounded border-2 border-neutral-650 bg-neutral-200" />
           Đã mất (thẻ nền xám)
         </span>
         <span className={item}>
@@ -289,7 +339,7 @@ function Legend({ colors, terms }: { colors: DiagramColors; terms: KinshipTerms 
         <span className={item}>
           <i className={`${legendLineClass} border-[#c8913f]`} /> Huyết thống của tôi
         </span>
-        <hr className="m-0 border-[#dbe4df]" />
+        <hr className="m-0 border-neutral-350" />
         <span className={item}>
           <i className={legendLineClass} /> {terms.typeLabel("PARENT_CHILD")}
         </span>
@@ -303,7 +353,7 @@ function Legend({ colors, terms }: { colors: DiagramColors; terms: KinshipTerms 
           <i className={`${legendLineClass} border-dotted border-[#c1842f]`} /> Ly thân
         </span>
         <span className={item}>
-          <i className={`${legendLineClass} border-dotted border-[#788982]`} /> Có con chung
+          <i className={`${legendLineClass} border-dotted border-neutral-750`} /> Có con chung
         </span>
       </div>
     </details>
@@ -333,7 +383,9 @@ function TreeCanvas({
   viewRef,
   exportMode,
   draft = null,
+  treeDirection: direction = "vertical",
 }: ChartProps) {
+  const horizontal = direction === "horizontal";
   const flow = useReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>();
   const draftProblems = useMemo(() => problemsById(draft?.ops ?? []), [draft]);
   const fontsVersion = useCardFontsVersion();
@@ -348,16 +400,19 @@ function TreeCanvas({
     );
   }, [model, details, preferences.fields, fontsVersion]);
   const [layout, setLayout] = useState<TreeLayout | null>(null);
-  const [savedViewport] = useState(() => (exportMode ? undefined : readViewport(treeId)));
+  // Đổi hướng thì TreeChart dựng lại TreeCanvas (key theo hướng), nên chỉ cần đọc một lần.
+  const [savedViewport] = useState(() =>
+    exportMode ? undefined : readViewport(treeId, direction),
+  );
   useEffect(() => {
     let active = true;
-    cachedLayout(graph, cards, model).then((result) => {
+    cachedLayout(graph, cards, model, direction).then((result) => {
       if (active) setLayout(result);
     });
     return () => {
       active = false;
     };
-  }, [graph, cards, model]);
+  }, [graph, cards, model, direction]);
 
   const nodes = useMemo(() => {
     if (!layout) return [];
@@ -365,7 +420,7 @@ function TreeCanvas({
     const people = layout.nodes.flatMap((node): FamilyTreeFlowNode[] => {
       if (node.type !== "person") return [node];
       const id = node.id;
-      const height = layout.rowHeights.get(node.data.generation) ?? 0;
+      const height = layout.cardHeights.get(node.data.generation) ?? 0;
       positions.set(id, { ...node.position, height, name: node.data.fullName });
       return [
         {
@@ -386,8 +441,9 @@ function TreeCanvas({
       ];
     });
     const toggles: FamilyBranchToggleFlowNode[] = [];
-    // Mỗi nhà một nút: nhà có hai cha mẹ thì nút nằm giữa đường vợ chồng của cặp đó (người có hai
-    // vợ/chồng nên có hai nút), nhà chỉ ghi một cha/mẹ thì nút ngay dưới thẻ người đó.
+    // Mỗi nhà một nút: nhà có hai cha mẹ thì nút nằm trên đường xuống các con, ngay sau đường vợ
+    // chồng của cặp đó (người có hai vợ/chồng nên có hai nút), nhà chỉ ghi một cha/mẹ thì nút ngay
+    // sau thẻ người đó (bên dưới khi dọc, bên phải khi ngang).
     for (const [familyKey, state] of branches) {
       const owner = positions.get(state.ownerId);
       if (!owner) continue;
@@ -401,7 +457,11 @@ function TreeCanvas({
       toggles.push({
         id: `toggle-${familyKey}`,
         type: "branch-toggle",
-        position: anchor ?? { x: owner.x + cards.width / 2, y: owner.y + owner.height + 16 },
+        position:
+          anchor ??
+          (horizontal
+            ? { x: owner.x + cards.width + 16, y: owner.y + owner.height / 2 }
+            : { x: owner.x + cards.width / 2, y: owner.y + owner.height + 16 }),
         origin: [0.5, 0.5],
         data: {
           familyKey,
@@ -417,7 +477,19 @@ function TreeCanvas({
       });
     }
     return [...people, ...toggles];
-  }, [layout, selectedId, callOf, meId, highlight, branches, cards.width, model, draft, draftProblems]);
+  }, [
+    layout,
+    selectedId,
+    callOf,
+    meId,
+    highlight,
+    branches,
+    cards.width,
+    model,
+    draft,
+    draftProblems,
+    horizontal,
+  ]);
 
   // Giữ nguyên chỗ trên màn hình của người vừa bấm thu gọn/mở: bố cục mới có thể dời cả cây,
   // nên dời khung nhìn theo đúng độ dời của người đó.
@@ -490,8 +562,9 @@ function TreeCanvas({
     [flow, paneWidth, paneHeight, onToggleGeneration, rememberAnchor],
   );
 
-  // Lần đầu mở (chưa có vị trí đã lưu): vừa khung; cây quá rộng thì chữ quá nhỏ, nên đưa
-  // "tôi" (hoặc thủy tổ) vào giữa ở mức phóng đọc được. Chừa cột nhãn đời bên trái.
+  // Lần đầu mở (chưa có vị trí đã lưu): vừa khung; cây quá lớn thì chữ quá nhỏ, nên đưa
+  // "tôi" (hoặc thủy tổ) vào giữa ở mức phóng đọc được. Chừa chỗ thanh nhãn đời (bên trái khi
+  // dọc, phía trên khi ngang).
   // Bản xuất ảnh tự đặt khung nhìn theo vùng cần chụp, không căn giữa như sơ đồ tương tác.
   const initialized = useRef(Boolean(savedViewport) || Boolean(exportMode));
   useEffect(() => {
@@ -503,13 +576,16 @@ function TreeCanvas({
     const top = Math.min(...people.map((node) => node.position.y));
     const right = Math.max(...people.map((node) => node.position.x)) + cards.width;
     const bottom = Math.max(
-      ...people.map((node) => node.position.y + (layout.rowHeights.get(node.data.generation) ?? 0)),
+      ...people.map((node) => node.position.y + (layout.cardHeights.get(node.data.generation) ?? 0)),
     );
-    const available = paneWidth - RAIL_WIDTH;
+    const railX = horizontal ? 0 : RAIL_WIDTH;
+    const railY = horizontal ? RAIL_WIDTH : 0;
+    const availableWidth = paneWidth - railX;
+    const availableHeight = paneHeight - railY;
     const fitZoom = Math.min(
       1,
-      (available * 0.88) / (right - left),
-      (paneHeight * 0.84) / (bottom - top),
+      (availableWidth * 0.88) / (right - left),
+      (availableHeight * 0.84) / (bottom - top),
     );
     const target =
       fitZoom >= READABLE_ZOOM
@@ -519,14 +595,14 @@ function TreeCanvas({
     const zoom = target ? 0.75 : fitZoom;
     const centerX = target ? target.position.x + cards.width / 2 : (left + right) / 2;
     const centerY = target
-      ? target.position.y + (layout.rowHeights.get(target.data.generation) ?? 0) / 2
+      ? target.position.y + (layout.cardHeights.get(target.data.generation) ?? 0) / 2
       : (top + bottom) / 2;
     void flow.setViewport({
-      x: RAIL_WIDTH + available / 2 - centerX * zoom,
-      y: paneHeight / 2 - centerY * zoom,
+      x: railX + availableWidth / 2 - centerX * zoom,
+      y: railY + availableHeight / 2 - centerY * zoom,
       zoom,
     });
-  }, [layout, paneWidth, paneHeight, flow, meId, cards.width]);
+  }, [layout, paneWidth, paneHeight, flow, meId, cards.width, horizontal]);
 
   const edges = useMemo(
     () =>
@@ -577,7 +653,7 @@ function TreeCanvas({
     handledCenter.current = centerRequest.nonce;
     void flow.setCenter(
       node.position.x + cards.width / 2,
-      node.position.y + (layout.rowHeights.get(node.data.generation) ?? 0) / 2,
+      node.position.y + (layout.cardHeights.get(node.data.generation) ?? 0) / 2,
       { zoom: Math.max(flow.getZoom(), 0.9), duration: 450 },
     );
   }, [centerRequest, layout, flow, cards.width]);
@@ -588,9 +664,10 @@ function TreeCanvas({
       details,
       showKinship,
       interactive: !exportMode,
+      horizontal,
       onToggleBranch: toggleBranch,
     }),
-    [preferences, details, showKinship, exportMode, toggleBranch],
+    [preferences, details, showKinship, exportMode, horizontal, toggleBranch],
   );
   const colors = preferences.colors;
   const minimapColor = useMemo(
@@ -631,7 +708,13 @@ function TreeCanvas({
             className="relative overflow-hidden"
             style={{ width: exportArea.width, height: exportArea.height }}
           >
-            <GenerationBands layout={layout} colors={colors} y={-exportArea.minY} zoom={1} />
+            <GenerationBands
+              layout={layout}
+              colors={colors}
+              x={-exportArea.minX}
+              y={-exportArea.minY}
+              zoom={1}
+            />
             <ReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>
               className="z-[1]"
               style={{ background: "transparent" }}
@@ -655,7 +738,13 @@ function TreeCanvas({
               elementsSelectable={false}
               proOptions={{ hideAttribution: true }}
             >
-              <GenerationRail layout={layout} colors={colors} y={-exportArea.minY} zoom={1} />
+              <GenerationRail
+                layout={layout}
+                colors={colors}
+                x={-exportArea.minX}
+                y={-exportArea.minY}
+                zoom={1}
+              />
             </ReactFlow>
           </div>
         )}
@@ -688,7 +777,7 @@ function TreeCanvas({
         }}
         onMoveEnd={(_, viewport) => {
           try {
-            localStorage.setItem(viewportKey(treeId), JSON.stringify(viewport));
+            localStorage.setItem(viewportKey(treeId, direction), JSON.stringify(viewport));
           } catch {
             // Không lưu được vị trí thì lần sau tự căn giữa.
           }
@@ -710,8 +799,8 @@ function TreeCanvas({
             onToggle={toggleGeneration}
           />
         )}
-        <Legend colors={colors} terms={terms} />
-        <Controls showInteractive={false} style={{ left: RAIL_WIDTH }} />
+        <Legend colors={colors} terms={terms} railLeft={!horizontal} />
+        <Controls showInteractive={false} style={horizontal ? undefined : { left: RAIL_WIDTH }} />
         <MiniMap nodeColor={minimapColor} pannable zoomable />
       </ReactFlow>
     </DiagramContext.Provider>
@@ -719,8 +808,11 @@ function TreeCanvas({
 }
 
 export function TreeChart(props: ChartProps) {
+  // Đổi hướng thì dựng lại cả khung React Flow: khung nhìn đã lưu và lần căn giữa đầu tiên là
+  // riêng của từng hướng.
+  const direction = props.treeDirection ?? "vertical";
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={direction}>
       <TreeCanvas {...props} />
     </ReactFlowProvider>
   );

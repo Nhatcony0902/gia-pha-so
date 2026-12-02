@@ -13,6 +13,7 @@ import type {
   BookOverview,
   BookPaperSize,
   BookSection,
+  ChartDirection,
 } from "@family-tree/shared-types";
 import {
   destroyPrivateFile,
@@ -74,6 +75,7 @@ const fileSelect = {
   pageCount: true,
   paperSize: true,
   maxGenerations: true,
+  chartDirection: true,
   sections: true,
   includePhotos: true,
   publicId: true,
@@ -88,6 +90,7 @@ type FileRow = {
   pageCount: number;
   paperSize: string;
   maxGenerations: number;
+  chartDirection: string;
   sections: string[];
   includePhotos: boolean;
   createdBy: { name: string } | null;
@@ -102,6 +105,9 @@ const toBookFile = (row: FileRow): BookFile => ({
   pageCount: row.pageCount,
   paperSize: row.paperSize as BookPaperSize,
   maxGenerations: row.maxGenerations,
+  chartDirection: (row.chartDirection === "horizontal"
+    ? "horizontal"
+    : "vertical") satisfies ChartDirection,
   sections: row.sections as BookSection[],
   includePhotos: row.includePhotos,
 });
@@ -299,6 +305,7 @@ export class BookService {
       tree,
       paperSize: body.paperSize,
       maxGenerations: body.maxGenerations,
+      chartDirection: body.chartDirection,
       sections,
       images,
       exportedAt: new Date(),
@@ -319,6 +326,7 @@ export class BookService {
           pageCount,
           paperSize: body.paperSize,
           maxGenerations: body.maxGenerations,
+          chartDirection: body.chartDirection,
           sections,
           includePhotos: body.includePhotos,
           createdById: userId,

@@ -123,7 +123,7 @@ export function Select<T extends string>({
         disabled={disabled}
         onClick={() => setOpen(!open)}
         onKeyDown={onKeyDown}
-        className={`flex w-full cursor-pointer items-center gap-2 rounded-control border border-border-control bg-surface px-3 text-left font-normal text-ink transition-colors hover:not-disabled:border-focus focus:border-focus focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-[#f1f5f2] disabled:text-[#52645c] ${size === "sm" ? "min-h-9 py-1" : "min-h-11 py-2"} ${open ? "border-focus" : ""}`}
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-control border border-border-control bg-surface px-3 text-left font-normal text-ink transition-colors hover:not-disabled:border-focus focus:border-focus focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-neutral-100 disabled:text-neutral-850 ${size === "sm" ? "min-h-9 py-1" : "min-h-11 py-2"} ${open ? "border-focus" : ""}`}
       >
         {Icon && <Icon size={16} className="shrink-0 text-ink-muted" />}
         <span className="min-w-0 flex-1 truncate text-sm">{selected?.label}</span>

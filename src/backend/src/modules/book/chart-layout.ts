@@ -1,22 +1,32 @@
 /**
  * Sơ đồ gia phả trong file PDF. Mỗi sơ đồ (một "hình") vẽ một người cùng con cháu xuống tối đa N đời.
- * Sơ đồ đầu tiên bắt đầu từ người đứng đầu; người ở hàng cuối còn con cháu thì được vẽ tiếp ở sơ đồ
- * bắt đầu từ chính họ, nên với N = 3 các sơ đồ là đời 1–3, rồi 3–5, rồi 5–7…
+ * Sơ đồ đầu tiên bắt đầu từ người đứng đầu; người ở đời cuối của hình còn con cháu thì được vẽ tiếp ở
+ * sơ đồ bắt đầu từ chính họ, nên với N = 3 các sơ đồ là đời 1–3, rồi 3–5, rồi 5–7…
  *
- * Mỗi người vẽ kèm vợ/chồng ở cùng hàng. Có nhiều vợ/chồng thì con của từng người được nối xuống
- * từ ô của người vợ/chồng đó, thành nhánh riêng. Toàn hàm thuần, đơn vị là point của PDF.
+ * Hai hướng:
+ * - Dọc: các đời xếp từ trên xuống, anh chị em từ trái sang phải, vợ/chồng ở cùng hàng bên phải.
+ * - Ngang: các đời xếp từ trái sang phải, anh chị em từ trên xuống, vợ/chồng ở cùng cột bên dưới.
+ *
+ * Bố cục tính theo hai trục: trục "dọc theo đời" (main: x khi dọc, y khi ngang) và trục "giữa các
+ * đời" (cross: y khi dọc, x khi ngang), rồi đổi sang toạ độ trang theo hướng. Có nhiều vợ/chồng thì
+ * con của từng người được nối từ ô của người vợ/chồng đó, thành nhánh riêng. Toàn hàm thuần, đơn vị
+ * là point của PDF.
  */
 
+import type { ChartDirection } from "@family-tree/shared-types";
+
 export type ChartMetrics = {
+  direction: ChartDirection;
+  /** Cỡ ô trên trang, như nhau ở cả hai hướng. */
   boxWidth: number;
   boxHeight: number;
   /** Khoảng cách giữa một người và vợ/chồng. */
   coupleGap: number;
-  /** Khoảng cách giữa hai gia đình cạnh nhau. */
-  gapX: number;
+  /** Khoảng cách giữa hai gia đình cạnh nhau trong cùng một đời. */
+  siblingGap: number;
   /** Khoảng cách giữa hai đời. */
-  gapY: number;
-  /** Rộng quá thì chia các con của người đứng đầu ra nhiều phần, để không thu nhỏ dưới mức này. */
+  generationGap: number;
+  /** Quá lớn thì chia các con của người đứng đầu ra nhiều phần, để không thu nhỏ dưới mức này. */
   minScale: number;
 };
 
@@ -39,29 +49,31 @@ export type ChartPlan = {
   part: { index: number; total: number } | null;
 };
 
+/** Toạ độ trên trang, chưa nhân tỉ lệ. */
+export type ChartPoint = { x: number; y: number };
+export type ChartLine = { from: ChartPoint; to: ChartPoint };
+
 export type PlacedBlock = {
   id: string;
   level: number;
-  /** Góc trên trái của ô người trong họ, chưa nhân tỉ lệ. */
+  /** Góc trên trái của ô người trong họ. */
   x: number;
   y: number;
-  partners: Array<{ id: string; x: number }>;
-  /** Ở hàng cuối của hình nhưng còn con cháu: vẽ tiếp ở hình khác. */
+  /** Góc trên trái ô của từng vợ/chồng. */
+  partners: Array<{ id: string; x: number; y: number }>;
+  /** Ở đời cuối của hình nhưng còn con cháu: vẽ tiếp ở hình khác. */
   continues: boolean;
 };
 
-/** Đường từ điểm nối của cha mẹ xuống các con. */
+/** Đường từ điểm nối của cha mẹ tới các con, gồm các đoạn thẳng. */
 export type ChartLink = {
   parentId: string;
   partnerId: string | null;
-  anchorX: number;
-  anchorY: number;
-  barY: number;
-  childXs: number[];
-  childY: number;
+  lines: ChartLine[];
 };
 
 export type ChartLayout = {
+  direction: ChartDirection;
   blocks: PlacedBlock[];
   links: ChartLink[];
   width: number;
@@ -71,6 +83,14 @@ export type ChartLayout = {
 
 const childrenOf = (family: ChartFamily) =>
   family.groups.flatMap((group) => group.childIds);
+
+/** Đổi toạ độ (dọc theo đời, giữa các đời) sang toạ độ trang. */
+const toPage = (
+  direction: ChartDirection,
+  main: number,
+  cross: number,
+): ChartPoint =>
+  direction === "vertical" ? { x: main, y: cross } : { x: cross, y: main };
 
 /** Số đời từ một người xuống người con cháu xa nhất, tính cả người đó. */
 export function subtreeDepth(
@@ -93,22 +113,31 @@ export function subtreeDepth(
   return value;
 }
 
-/** Kích thước và vị trí tương đối trong một hình. */
+/** Kích thước và vị trí tương đối trong một hình, theo trục main/cross. */
 class Geometry {
-  private readonly widths = new Map<string, number>();
+  private readonly extents = new Map<string, number>();
+  /** Cỡ ô dọc theo đời. */
+  readonly mainBox: number;
+  /** Cỡ ô theo hướng giữa các đời. */
+  readonly crossBox: number;
 
   constructor(
     readonly plan: ChartPlan,
     readonly familyOf: FamilyOf,
     readonly m: ChartMetrics,
-  ) {}
-
-  blockWidth(id: string) {
-    const partners = this.familyOf(id).partnerIds.length;
-    return this.m.boxWidth + partners * (this.m.boxWidth + this.m.coupleGap);
+  ) {
+    const vertical = m.direction === "vertical";
+    this.mainBox = vertical ? m.boxWidth : m.boxHeight;
+    this.crossBox = vertical ? m.boxHeight : m.boxWidth;
   }
 
-  /** Các nhóm con được vẽ dưới một người ở hàng `level`. */
+  /** Bề dài của người cùng các vợ/chồng, dọc theo đời. */
+  blockExtent(id: string) {
+    const partners = this.familyOf(id).partnerIds.length;
+    return this.mainBox + partners * (this.mainBox + this.m.coupleGap);
+  }
+
+  /** Các nhóm con được vẽ dưới một người ở đời `level` của hình. */
   groups(id: string, level: number) {
     if (level + 1 >= this.plan.depth) return [];
     const allowed =
@@ -125,48 +154,52 @@ class Geometry {
       .filter((group) => group.childIds.length > 0);
   }
 
-  /** Điểm nối xuống các con, tính từ mép trái của gia đình. */
+  /** Điểm nối tới các con, tính từ đầu khối gia đình dọc theo đời. */
   anchor(id: string, partnerId: string | null) {
-    const { boxWidth: W, coupleGap: G } = this.m;
-    if (partnerId === null) return W / 2;
+    const { mainBox: B } = this;
+    const G = this.m.coupleGap;
+    if (partnerId === null) return B / 2;
     const partners = this.familyOf(id).partnerIds;
-    if (partners.length === 1) return W + G / 2;
+    if (partners.length === 1) return B + G / 2;
     const index = partners.indexOf(partnerId);
-    return W + G + index * (W + G) + W / 2;
+    return B + G + index * (B + G) + B / 2;
   }
 
-  /** Một vợ/chồng: nối từ giữa đường hôn nhân. Nhiều vợ/chồng: nối từ đáy ô của từng người. */
+  /** Một vợ/chồng: nối từ giữa đường hôn nhân. Nhiều vợ/chồng: nối từ cạnh ô của từng người. */
   anchorFromMiddle(id: string, partnerId: string | null) {
     return partnerId !== null && this.familyOf(id).partnerIds.length === 1;
   }
 
-  rowWidth(ids: string[], level: number) {
+  rowExtent(ids: string[], level: number) {
     return (
-      ids.reduce((sum, id) => sum + this.width(id, level), 0) +
-      this.m.gapX * Math.max(0, ids.length - 1)
+      ids.reduce((sum, id) => sum + this.extent(id, level), 0) +
+      this.m.siblingGap * Math.max(0, ids.length - 1)
     );
   }
 
-  width(id: string, level: number): number {
+  /** Bề dài cả nhánh của một người (kể cả con cháu trong hình), dọc theo đời. */
+  extent(id: string, level: number): number {
     const key = `${id}:${level}`;
-    const cached = this.widths.get(key);
+    const cached = this.extents.get(key);
     if (cached !== undefined) return cached;
     const children = this.groups(id, level).flatMap((group) => group.childIds);
     const value = Math.max(
-      this.blockWidth(id),
-      children.length ? this.rowWidth(children, level + 1) : 0,
+      this.blockExtent(id),
+      children.length ? this.rowExtent(children, level + 1) : 0,
     );
-    this.widths.set(key, value);
+    this.extents.set(key, value);
     return value;
   }
 
+  /** Cỡ hình trên trang. */
   size() {
-    return {
-      width: this.width(this.plan.rootId, 0),
-      height:
-        this.plan.depth * this.m.boxHeight +
-        (this.plan.depth - 1) * this.m.gapY,
-    };
+    const main = this.extent(this.plan.rootId, 0);
+    const cross =
+      this.plan.depth * this.crossBox +
+      (this.plan.depth - 1) * this.m.generationGap;
+    return this.m.direction === "vertical"
+      ? { width: main, height: cross }
+      : { width: cross, height: main };
   }
 }
 
@@ -180,7 +213,7 @@ const fits = (
   m: ChartMetrics,
 ) => scaleFor(new Geometry(plan, familyOf, m).size(), area) >= m.minScale;
 
-/** Các hình cho một người đứng đầu: vừa trang thì một hình, quá rộng thì chia các con thành nhiều phần. */
+/** Các hình cho một người đứng đầu: vừa trang thì một hình, quá lớn thì chia các con thành nhiều phần. */
 function plansFor(
   rootId: string,
   depth: number,
@@ -217,7 +250,7 @@ function plansFor(
   }));
 }
 
-/** Những người ở hàng cuối của hình, theo thứ tự trái sang phải. */
+/** Những người ở đời cuối của hình, theo thứ tự anh trước em sau. */
 export function bottomRow(plan: ChartPlan, familyOf: FamilyOf) {
   let row = [plan.rootId];
   for (let level = 1; level < plan.depth; level++)
@@ -230,7 +263,7 @@ export function bottomRow(plan: ChartPlan, familyOf: FamilyOf) {
 }
 
 /**
- * Toàn bộ hình của cuốn sách. Hình đầu vẽ từ người đứng đầu xuống tối đa N đời; mỗi người ở hàng
+ * Toàn bộ hình của cuốn sách. Hình đầu vẽ từ người đứng đầu xuống tối đa N đời; mỗi người ở đời
  * cuối còn con cháu thì có hình riêng bắt đầu từ chính họ, nên các đời không gối nhau:
  * với N = 3 là đời 1–3, rồi 3–5, rồi 5–7…
  */
@@ -263,7 +296,7 @@ export function planCharts(
   return plans;
 }
 
-/** Toạ độ từng ô trong một hình. Mỗi gia đình nằm giữa phía trên các con của mình. */
+/** Toạ độ từng ô trong một hình. Mỗi gia đình nằm giữa các con của mình (phía trên hoặc bên trái). */
 export function layoutChart(
   plan: ChartPlan,
   familyOf: FamilyOf,
@@ -271,79 +304,103 @@ export function layoutChart(
   m: ChartMetrics,
 ): ChartLayout {
   const g = new Geometry(plan, familyOf, m);
+  const { mainBox, crossBox } = g;
+  const page = (main: number, cross: number) => toPage(m.direction, main, cross);
+  const line = (
+    fromMain: number,
+    fromCross: number,
+    toMain: number,
+    toCross: number,
+  ): ChartLine => ({
+    from: page(fromMain, fromCross),
+    to: page(toMain, toCross),
+  });
   const blocks: PlacedBlock[] = [];
   const links: ChartLink[] = [];
   const clamp = (value: number, min: number, max: number) =>
     Math.min(Math.max(value, min), Math.max(min, max));
 
-  /** Đặt gia đình của `id` trong khoảng bắt đầu từ `left`, trả về toạ độ ô của người đó. */
-  const place = (id: string, level: number, left: number): number => {
+  /** Đặt gia đình của `id` trong khoảng bắt đầu từ `start`, trả về vị trí ô của người đó. */
+  const place = (id: string, level: number, start: number): number => {
     const family = familyOf(id);
-    const width = g.width(id, level);
-    const blockWidth = g.blockWidth(id);
-    const y = level * (m.boxHeight + m.gapY);
+    const extent = g.extent(id, level);
+    const blockExtent = g.blockExtent(id);
+    const cross = level * (crossBox + m.generationGap);
     const groups = g.groups(id, level);
     const children = groups.flatMap((group) => group.childIds);
-    let blockLeft = left + (width - blockWidth) / 2;
+    let blockStart = start + (extent - blockExtent) / 2;
     if (children.length) {
-      const row = g.rowWidth(children, level + 1);
+      const row = g.rowExtent(children, level + 1);
       const anchors = groups.map((group) => g.anchor(id, group.partnerId));
       const anchorCenter = (Math.min(...anchors) + Math.max(...anchors)) / 2;
-      let childLeft: number;
-      if (row >= blockWidth) {
-        childLeft = left + (width - row) / 2;
-        blockLeft = clamp(
-          childLeft + row / 2 - anchorCenter,
-          left,
-          left + width - blockWidth,
+      let childStart: number;
+      if (row >= blockExtent) {
+        childStart = start + (extent - row) / 2;
+        blockStart = clamp(
+          childStart + row / 2 - anchorCenter,
+          start,
+          start + extent - blockExtent,
         );
       } else {
-        blockLeft = left + (width - blockWidth) / 2;
-        childLeft = clamp(
-          blockLeft + anchorCenter - row / 2,
-          left,
-          left + width - row,
+        blockStart = start + (extent - blockExtent) / 2;
+        childStart = clamp(
+          blockStart + anchorCenter - row / 2,
+          start,
+          start + extent - row,
         );
       }
       const centers = new Map<string, number>();
       for (const child of children) {
-        const childX = place(child, level + 1, childLeft);
-        centers.set(child, childX + m.boxWidth / 2);
-        childLeft += g.width(child, level + 1) + m.gapX;
+        const childMain = place(child, level + 1, childStart);
+        centers.set(child, childMain + mainBox / 2);
+        childStart += g.extent(child, level + 1) + m.siblingGap;
       }
       groups.forEach((group, index) => {
         const middle = g.anchorFromMiddle(id, group.partnerId);
+        const anchorMain = blockStart + g.anchor(id, group.partnerId);
+        const anchorCross = cross + (middle ? crossBox / 2 : crossBox);
+        // So le các thanh nối để nhánh của từng vợ/chồng không chồng lên nhau.
+        const barCross =
+          cross +
+          crossBox +
+          m.generationGap / 2 +
+          (index - (groups.length - 1) / 2) * 5;
+        const childCross = cross + crossBox + m.generationGap;
+        const childMains = group.childIds.map((child) => centers.get(child)!);
+        const mains = [anchorMain, ...childMains];
         links.push({
           parentId: id,
           partnerId: group.partnerId,
-          anchorX: blockLeft + g.anchor(id, group.partnerId),
-          anchorY: y + (middle ? m.boxHeight / 2 : m.boxHeight),
-          // So le các thanh ngang để nhánh của từng vợ/chồng không chồng lên nhau.
-          barY:
-            y +
-            m.boxHeight +
-            m.gapY / 2 +
-            (index - (groups.length - 1) / 2) * 5,
-          childXs: group.childIds.map((child) => centers.get(child)!),
-          childY: y + m.boxHeight + m.gapY,
+          lines: [
+            line(anchorMain, anchorCross, anchorMain, barCross),
+            line(Math.min(...mains), barCross, Math.max(...mains), barCross),
+            ...childMains.map((childMain) =>
+              line(childMain, barCross, childMain, childCross),
+            ),
+          ],
         });
       });
     }
     blocks.push({
       id,
       level,
-      x: blockLeft,
-      y,
+      ...page(blockStart, cross),
       partners: family.partnerIds.map((partnerId, index) => ({
         id: partnerId,
-        x: blockLeft + (index + 1) * (m.boxWidth + m.coupleGap),
+        ...page(blockStart + (index + 1) * (mainBox + m.coupleGap), cross),
       })),
       continues: level === plan.depth - 1 && childrenOf(family).length > 0,
     });
-    return blockLeft;
+    return blockStart;
   };
 
   place(plan.rootId, 0, 0);
   const size = g.size();
-  return { blocks, links, ...size, scale: scaleFor(size, area) };
+  return {
+    direction: m.direction,
+    blocks,
+    links,
+    ...size,
+    scale: scaleFor(size, area),
+  };
 }

@@ -203,7 +203,7 @@ export function ProfilePage() {
                 uploading={uploadingAvatar}
               >
                 {linkedTrees.length > 0 && (
-                  <p className="mt-2 mb-0 flex items-start gap-2 rounded-xl bg-[#f3f6f4] p-3 text-left text-xs text-ink-soft">
+                  <p className="mt-2 mb-0 flex items-start gap-2 rounded-xl bg-neutral-50 p-3 text-left text-xs text-ink-soft">
                     <Info size={15} className="mt-0.5 shrink-0" />
                     {`Đang liên kết với hồ sơ trong ${linkedTrees.map(({ tree }) => tree.name).join(", ")}. Sửa ở đây sẽ cập nhật cả các hồ sơ đó. Gỡ liên kết thì hồ sơ ở đây vẫn còn.`}
                   </p>
@@ -221,7 +221,7 @@ export function ProfilePage() {
                     <Link
                       key={tree.id}
                       to={`/trees/${tree.id}/overview`}
-                      className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2.5 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
+                      className="flex min-w-0 items-center gap-2 rounded-lg bg-neutral-100 p-2.5 text-ink-strong no-underline transition-colors hover:bg-neutral-250"
                     >
                       <span className="min-w-0 flex-1">
                         <strong className="block truncate text-sm">{tree.name}</strong>
@@ -231,12 +231,13 @@ export function ProfilePage() {
                           {tree.canCreateEvent && tree.myRole !== "OWNER"
                             ? " · Được tạo sự kiện"
                             : ""}
+                          {tree.canExport && tree.myRole !== "OWNER" ? " · Được xuất dữ liệu" : ""}
                           {!tree.canContributeArchive
                             ? " · Không tải vào kho lưu trữ"
                             : ""}
                         </small>
                       </span>
-                      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-[#82938b]" />
+                      <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-neutral-700" />
                     </Link>
                   ))}
                 </div>

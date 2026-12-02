@@ -198,7 +198,7 @@ export function AccessRequestCard({
 
   return (
     <article
-      className={`grid gap-2.5 rounded-xl border bg-white p-3 ${highlighted ? "border-focus ring-2 ring-[#cfe3d9]" : "border-border-default"}`}
+      className={`grid gap-2.5 rounded-xl border bg-white p-3 ${highlighted ? "border-focus ring-2 ring-brand-200" : "border-border-default"}`}
     >
       <header className="flex flex-wrap items-center gap-2">
         {mode === "owner" && (

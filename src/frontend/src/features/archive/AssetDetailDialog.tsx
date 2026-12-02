@@ -47,7 +47,7 @@ import type { PickableEvent } from "./TagPickers";
 function DetailRow({ Icon, label, children }: { Icon: LucideIcon; label: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 py-2.5">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#eef3f0] text-ink-soft">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-neutral-150 text-ink-soft">
         <Icon size={15} />
       </span>
       <div className="grid min-w-0 gap-0.5">
@@ -169,7 +169,7 @@ export function AssetDetailDialog({
           ) : (
             <div className="grid gap-4">
               {previewing && (
-                <div className="grid h-[min(60vh,36rem)] place-items-center overflow-hidden rounded-xl bg-[#1d2a26] p-2">
+                <div className="grid h-[min(60vh,36rem)] place-items-center overflow-hidden rounded-xl bg-ink p-2">
                   <AssetStage asset={asset} />
                 </div>
               )}
@@ -203,7 +203,7 @@ export function AssetDetailDialog({
                   {asset.description}
                 </p>
               )}
-              <dl className="m-0 grid divide-y divide-[#e6ece8] rounded-xl border border-border-default px-4">
+              <dl className="m-0 grid divide-y divide-neutral-250 rounded-xl border border-border-default px-4">
                 <DetailRow Icon={CalendarDays} label={asset.takenAt ? "Ngày của tư liệu" : "Ngày tải lên"}>
                   {formatShortDate(asset.date)}
                 </DetailRow>

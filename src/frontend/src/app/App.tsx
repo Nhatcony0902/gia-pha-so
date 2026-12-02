@@ -21,6 +21,7 @@ import { TimelinePage } from "../pages/TimelinePage";
 import { InvitationPage } from "../pages/InvitationPage";
 import { ProfilePage } from "../pages/ProfilePage";
 import { KinshipSettingsPage } from "../pages/KinshipSettingsPage";
+import { SettingsPage } from "../pages/SettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { TreeRulesPage } from "../pages/TreeRulesPage";
 import { TreeHistoryPage } from "../pages/TreeHistoryPage";
@@ -36,6 +37,7 @@ import { AdminDashboardPage } from "../pages/AdminDashboardPage";
 import { AdminUsersPage } from "../pages/AdminUsersPage";
 import { AdminTreesPage } from "../pages/AdminTreesPage";
 import { AdminAuditLogsPage } from "../pages/AdminAuditLogsPage";
+import { ThemeSync } from "../features/settings/useTheme";
 
 function LegacyTreeRedirect() {
   const { treeId } = useParams();
@@ -75,6 +77,7 @@ export function App() {
             clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID ?? "not-configured"}
           >
             <AuthProvider>
+              <ThemeSync />
               <Routes>
                 <Route element={<AppLayout />}>
                   <Route
@@ -103,6 +106,14 @@ export function App() {
                     element={
                       <ProtectedRoute>
                         <ProfilePage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/settings"
+                    element={
+                      <ProtectedRoute>
+                        <SettingsPage />
                       </ProtectedRoute>
                     }
                   />

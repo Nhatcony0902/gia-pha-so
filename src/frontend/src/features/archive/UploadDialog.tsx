@@ -223,7 +223,7 @@ export function UploadDialog({
                 }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={onDrop}
-                className={`grid cursor-pointer place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors hover:border-focus focus-visible:border-focus focus-visible:outline-none ${dragging ? "border-focus bg-[#eef6f0]" : "border-border-default bg-white"} ${busy ? "cursor-default opacity-60" : ""}`}
+                className={`grid cursor-pointer place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors hover:border-focus focus-visible:border-focus focus-visible:outline-none ${dragging ? "border-focus bg-brand-50" : "border-border-default bg-white"} ${busy ? "cursor-default opacity-60" : ""}`}
               >
                 <Upload size={26} className="text-accent-deep" />
                 <p className="m-0 text-sm font-semibold">Bấm để chọn tệp, hoặc kéo thả tệp vào đây</p>

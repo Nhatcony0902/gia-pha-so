@@ -73,6 +73,7 @@ describe("bộ hướng dẫn sử dụng thật (docs/user-guide)", () => {
     const cases: Array<[string, string]> = [
       ["Làm sao mời người thân vào gia phả?", "moi-thanh-vien"],
       ["Tôi muốn đổi bố mẹ thành ba má thì làm thế nào?", "cach-xung-ho"],
+      ["Làm sao đổi giao diện sang màu xanh dương?", "cai-dat"],
       ["Làm sao xuất gia phả ra PDF?", "xuat-gia-pha"],
       ["Cách nhập ngày giỗ theo âm lịch", "sua-ho-so"],
       ["Làm sao để công khai gia phả cho người ngoài xem?", "cong-khai"],

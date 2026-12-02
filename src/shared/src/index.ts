@@ -1,6 +1,10 @@
 import type { KinshipOverrides, KinshipPresetId } from "./kinship/catalog.js";
 import type { DeathDate, PartialDate, PersonPrivacyField } from "./person/index.js";
 import type { RuleSettings } from "./rules/definitions.js";
+import type { NotificationCategory } from "./notifications/index.js";
+import type { UserSettings } from "./settings/index.js";
+
+export type { ThemeId, UserSettings } from "./settings/index.js";
 
 export type {
   DeathCalendar,
@@ -25,6 +29,8 @@ export interface AuthUser {
   hasPassword: boolean;
   /** Quản trị viên hệ thống (SystemRole ADMIN). Không liên quan tới vai trò trong gia phả. */
   isAdmin: boolean;
+  /** Cài đặt đi theo tài khoản (theme). Luôn đầy đủ: máy chủ điền mặc định khi chưa lưu. */
+  settings: UserSettings;
 }
 
 export interface AuthResponse {
@@ -34,6 +40,30 @@ export interface AuthResponse {
 
 export interface MeResponse extends AuthUser {
   memberships: unknown[];
+}
+
+/** `GET /auth/account/deletion`: tài khoản có tự xóa được không và xác nhận bằng cách nào. */
+export interface AccountDeletionStatus {
+  /** PASSWORD: nhập mật khẩu. EMAIL_CODE: tài khoản chưa có mật khẩu, nhập mã gửi qua email. */
+  method: "PASSWORD" | "EMAIL_CODE";
+  /** Quản trị viên hệ thống không tự xóa được tài khoản. */
+  isAdmin: boolean;
+  /** Gia phả tài khoản đang là trưởng họ: phải xóa hết trước khi xóa tài khoản. */
+  ownedTrees: Array<{ id: string; name: string; memberCount: number }>;
+  canDelete: boolean;
+}
+
+/** `POST /auth/account/delete`: `password` với method PASSWORD, `code` với method EMAIL_CODE. */
+export interface DeleteAccountRequest {
+  password?: string;
+  code?: string;
+}
+
+/** `POST /auth/account/deletion-code`: đã gửi mã xác nhận xóa tài khoản. */
+export interface AccountDeletionCodeResponse {
+  message: string;
+  expiresInSeconds: number;
+  resendInSeconds: number;
 }
 
 /** Một vi phạm quy tắc gia phả trả về khi thao tác bị chặn hoặc cần xác nhận. */
@@ -106,6 +136,8 @@ export interface FamilyTreeSummary {
   canCreateEvent: boolean;
   /** OWNER, hoặc tài khoản còn quyền tải tư liệu thẳng vào kho lưu trữ. */
   canContributeArchive: boolean;
+  /** OWNER, hoặc tài khoản được trưởng họ cho phép xuất Excel và ảnh sơ đồ. */
+  canExport: boolean;
   /** OWNER, hoặc đang quản lý ít nhất một nhánh (giao tiếp được nhánh con). */
   canDelegate: boolean;
   /** Quản trị viên đang tạm khóa gia phả: mọi API của gia phả trả TREE_SUSPENDED. */
@@ -117,6 +149,8 @@ export interface TreePermissions {
   isOwner: boolean;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  /** Xuất Excel danh sách thành viên, quan hệ và ảnh sơ đồ. */
+  canExport: boolean;
   /** Thay đổi của người xem phải được trưởng họ duyệt. Trưởng họ luôn false. */
   requiresApproval: boolean;
   /** Thêm người không kèm quan hệ, sửa thông tin gia phả, mời người xem, phân quyền mọi nhánh. */
@@ -508,6 +542,8 @@ export interface EventCoverInput {
 export interface AppNotification {
   id: string;
   type: string;
+  /** Nhóm hiển thị, suy ra từ `type` (xem `@family-tree/shared-types/notifications`). */
+  category: NotificationCategory;
   sourceType: string;
   sourceName: string;
   title: string;
@@ -518,7 +554,9 @@ export interface AppNotification {
 }
 
 export interface NotificationListResponse {
+  /** Tối đa 200 thông báo mới nhất. */
   notifications: AppNotification[];
+  /** Tổng số chưa đọc, kể cả thông báo cũ hơn 200 bản đầu. */
   unreadCount: number;
 }
 
@@ -550,6 +588,7 @@ export interface TreeMember {
   person: LinkedPerson | null;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  canExport: boolean;
   /** Thay đổi của tài khoản này phải được trưởng họ duyệt. Trưởng họ luôn false. */
   requiresApproval: boolean;
   /**
@@ -661,6 +700,7 @@ export interface GrantInput {
 export interface MemberPermissionsInput {
   canCreateEvent?: boolean;
   canContributeArchive?: boolean;
+  canExport?: boolean;
 }
 
 export interface AuditLogEntry {
@@ -892,6 +932,12 @@ export type BookSection =
 
 export type BookPaperSize = "A4" | "A3";
 
+/**
+ * Hướng của sơ đồ cây. Dọc: các đời xếp từ trên xuống, anh chị em từ trái sang phải.
+ * Ngang: các đời xếp từ trái sang phải, anh chị em từ trên xuống.
+ */
+export type ChartDirection = "vertical" | "horizontal";
+
 /** Một bản cuốn gia phả PDF đã tạo, lưu trên Cloudinary. */
 export interface BookFile {
   id: string;
@@ -902,6 +948,7 @@ export interface BookFile {
   pageCount: number;
   paperSize: BookPaperSize;
   maxGenerations: number;
+  chartDirection: ChartDirection;
   sections: BookSection[];
   includePhotos: boolean;
 }
@@ -930,6 +977,8 @@ export interface BookFileInput {
   paperSize: BookPaperSize;
   /** Số đời nhiều nhất trong một sơ đồ, tối thiểu 2. */
   maxGenerations: number;
+  /** Hướng các sơ đồ trong sách. Sơ đồ ngang in trên trang khổ dọc. */
+  chartDirection: ChartDirection;
   includePhotos: boolean;
   /** Các phần cần in, theo đúng thứ tự in. */
   sections: BookSection[];

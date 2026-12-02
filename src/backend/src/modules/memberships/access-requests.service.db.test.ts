@@ -4,6 +4,7 @@ import { HttpException } from "@nestjs/common";
 import type { CreateInvitationResult } from "@family-tree/shared-types";
 import { createDbFixture, dbTestsEnabled, type DbFixture } from "../../testing/db-fixture.js";
 import type { MailService } from "../mail/mail.service.js";
+import type { MailOutboxService } from "../mail/mail-outbox.service.js";
 import { UserProfileService } from "../profile/user-profile.service.js";
 import { MembershipsService } from "./memberships.service.js";
 import { AccessRequestsService } from "./access-requests.service.js";
@@ -22,6 +23,7 @@ describe("AccessRequestsService", { skip: !dbTestsEnabled }, () => {
   let memberships: MembershipsService;
   let requests: AccessRequestsService;
   const sent: string[] = [];
+  const queued: Array<{ kind: string; to: string }> = [];
   let tho: string;
   let hung: string;
   let a: string;
@@ -35,8 +37,18 @@ describe("AccessRequestsService", { skip: !dbTestsEnabled }, () => {
         sent.push(email);
       },
     } as unknown as MailService;
-    memberships = new MembershipsService(fx.prisma, mail, fx.access, new UserProfileService(fx.prisma));
-    requests = new AccessRequestsService(fx.prisma, fx.access, memberships);
+    memberships = new MembershipsService(
+      fx.prisma,
+      mail,
+      fx.access,
+      new UserProfileService(fx.prisma),
+      { enqueue: async () => {} } as unknown as MailOutboxService,
+    );
+    requests = new AccessRequestsService(fx.prisma, fx.access, memberships, {
+      enqueue: async (message: { kind: string; to: string }) => {
+        queued.push({ kind: message.kind, to: message.to });
+      },
+    } as unknown as MailOutboxService);
     tho = (await fx.trees.createPerson(fx.treeId, fx.ownerId, { fullName: "Lê Đình Thọ", gender: "MALE" })).id;
     hung = (
       await fx.trees.createPerson(fx.treeId, fx.ownerId, {
@@ -92,6 +104,8 @@ describe("AccessRequestsService", { skip: !dbTestsEnabled }, () => {
         where: { userId: a, type: "FAMILY_TREE_ACCESS_REQUEST_DECIDED" },
       }),
     );
+    const requester = await fx.prisma.user.findUniqueOrThrow({ where: { id: a } });
+    assert.deepEqual(queued.at(-1), { kind: "ACCESS_REQUEST_APPROVED", to: requester.email });
   });
 
   it("thu hồi quyền của người cần duyệt: trưởng họ từ chối thì quyền giữ nguyên", async () => {
@@ -103,6 +117,8 @@ describe("AccessRequestsService", { skip: !dbTestsEnabled }, () => {
     const row = await fx.prisma.accessRequest.findUniqueOrThrow({ where: { id: result.requestId! } });
     assert.equal(row.status, "REJECTED");
     assert.equal(row.decisionNote, "Chưa cần");
+    const requester = await fx.prisma.user.findUniqueOrThrow({ where: { id: a } });
+    assert.deepEqual(queued.at(-1), { kind: "ACCESS_REQUEST_REJECTED", to: requester.email });
   });
 
   it("người gửi rút lại; sau đó không duyệt được nữa", async () => {

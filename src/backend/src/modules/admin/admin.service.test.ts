@@ -5,7 +5,8 @@ import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { ForbiddenException, type ExecutionContext } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service.js";
-import type { MailService } from "../mail/mail.service.js";
+import type { MailOutboxService } from "../mail/mail-outbox.service.js";
+import type { MailMessage } from "../mail/mail-templates.js";
 import type { AccountStatusService } from "../auth/account-status.js";
 import { AdminService } from "./admin.service.js";
 import { AdminActionDto } from "./admin.dto.js";
@@ -115,7 +116,9 @@ function fakeDb() {
 }
 
 let state: ReturnType<typeof fakeDb>;
-let mails: Array<{ email: string; title: string; reason: string }>;
+let mails: MailMessage[];
+/** Email xếp hàng trong giao dịch nào (client giả của `$transaction` chính là db). */
+let mailDbs: unknown[];
 let invalidated: string[];
 let admin: AdminService;
 const REASON = "Đăng nội dung vi phạm điều khoản";
@@ -123,14 +126,16 @@ const REASON = "Đăng nội dung vi phạm điều khoản";
 beforeEach(() => {
   state = fakeDb();
   mails = [];
+  mailDbs = [];
   invalidated = [];
   admin = new AdminService(
     state.db as unknown as PrismaService,
     {
-      sendAdminNotice: async (input: { email: string; title: string; reason: string }) => {
-        mails.push(input);
+      enqueue: async (input: MailMessage | MailMessage[], db: unknown) => {
+        mails.push(...(Array.isArray(input) ? input : [input]));
+        mailDbs.push(db);
       },
-    } as unknown as MailService,
+    } as unknown as MailOutboxService,
     { invalidate: (id: string) => invalidated.push(id) } as unknown as AccountStatusService,
   );
 });
@@ -157,8 +162,10 @@ describe("AdminService: khóa và mở khóa tài khoản", () => {
     assert.equal(state.notifications[0]!.userId, "u-minh");
     assert.equal(state.notifications[0]!.type, "ACCOUNT_SUSPENDED");
     assert.deepEqual(invalidated, ["u-minh"]);
-    assert.equal(mails[0]!.email, "u-minh@example.com");
-    assert.equal(mails[0]!.reason, REASON);
+    assert.equal(mails[0]!.to, "u-minh@example.com");
+    assert.ok(mails[0]!.text.includes(REASON));
+    // Email xếp hàng trong cùng giao dịch với thao tác khóa.
+    assert.equal(mailDbs[0], state.db);
   });
 
   it("không tự khóa mình, không khóa quản trị viên khác", async () => {
@@ -185,14 +192,11 @@ describe("AdminService: khóa và mở khóa tài khoản", () => {
     await assert.rejects(admin.suspendUser("u-admin", "nobody", REASON), (e) => codeOf(e) === "USER_NOT_FOUND");
   });
 
-  it("gửi email lỗi không làm hỏng thao tác đã lưu", async () => {
-    const failing = new AdminService(
-      state.db as unknown as PrismaService,
-      { sendAdminNotice: async () => { throw new Error("SMTP down"); } } as unknown as MailService,
-      { invalidate: () => {} } as unknown as AccountStatusService,
-    );
-    await failing.suspendUser("u-admin", "u-hung", REASON);
-    assert.equal(state.users.get("u-hung")!.status, "SUSPENDED");
+  it("mở khóa: email có nút đăng nhập", async () => {
+    await admin.suspendUser("u-admin", "u-minh", REASON);
+    await admin.restoreUser("u-admin", "u-minh", "Đã xác minh, không vi phạm");
+    assert.equal(mails.length, 2);
+    assert.ok(mails[1]!.html.includes("/auth?mode=login"));
   });
 });
 
@@ -211,7 +215,9 @@ describe("AdminService: gia phả", () => {
     });
     assert.equal(state.notifications[0]!.userId, "u-minh");
     assert.equal(state.notifications[0]!.type, "TREE_SUSPENDED");
-    assert.equal(mails[0]!.email, "u-minh@example.com");
+    assert.equal(mails[0]!.to, "u-minh@example.com");
+    // Gia phả bị khóa: email không có nút mở gia phả.
+    assert.ok(!mails[0]!.html.includes("/trees/t-le"));
     await assert.rejects(admin.suspendTree("u-admin", "t-le", REASON), (e) => codeOf(e) === "ALREADY_SUSPENDED");
   });
 
@@ -280,7 +286,7 @@ describe("AdminService.auditLogs", () => {
         user: { findMany: async () => [{ id: "u-minh", name: "Minh", email: "u-minh@example.com" }] },
         familyTree: { findMany: async () => [] },
       } as unknown as PrismaService,
-      {} as MailService,
+      {} as MailOutboxService,
       {} as AccountStatusService,
     );
     const page = await service.auditLogs({ action: "ADMIN", page: 1, pageSize: 20 });
@@ -305,7 +311,7 @@ describe("AdminService.auditLogs", () => {
           findMany: async () => [],
         },
       } as unknown as PrismaService,
-      {} as MailService,
+      {} as MailOutboxService,
       {} as AccountStatusService,
     );
     await service.auditLogs({ treeId: "t-le" });

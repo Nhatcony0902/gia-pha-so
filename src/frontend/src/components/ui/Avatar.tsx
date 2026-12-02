@@ -15,8 +15,14 @@ const sizeClass = {
 
 export type AvatarSize = keyof typeof sizeClass;
 
-/** Màu cho tài khoản (không có giới tính): màu chủ đạo của ứng dụng. */
-const ACCOUNT_COLOR = "#52796e";
+/**
+ * Màu cho tài khoản (không có giới tính): màu chủ đạo của theme. Dùng biến CSS nên không qua
+ * `tint` (chỉ nhận mã hex); color-mix 18% với trắng cho cùng kết quả với tint(màu, 0.82).
+ */
+const ACCOUNT_STYLE: CSSProperties = {
+  background: "color-mix(in srgb, var(--color-focus) 18%, white)",
+  color: "var(--color-focus)",
+};
 
 export const initialsOf = (name: string) =>
   name
@@ -56,11 +62,10 @@ export function Avatar({
   children?: ReactNode;
 }) {
   const { colors } = useDiagramPreferences().preferences;
-  const color = gender ? genderColor(colors, gender) : ACCOUNT_COLOR;
   return (
     <span
       className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full font-bold ${sizeClass[size]} ${deceased ? "grayscale-[0.85]" : ""} ${className}`}
-      style={avatarStyle(color)}
+      style={gender ? avatarStyle(genderColor(colors, gender)) : ACCOUNT_STYLE}
       aria-hidden={children ? undefined : true}
     >
       {src ? (

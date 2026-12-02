@@ -13,7 +13,7 @@ import {
 export function PrivacyIcon({ isPublic, className = "" }: { isPublic: boolean; className?: string }) {
   return (
     <span
-      className={`grid size-5 shrink-0 place-items-center rounded-full text-white ${isPublic ? "bg-[#2f6b55]/90" : "bg-[#8a5a1c]/90"} ${className}`}
+      className={`grid size-5 shrink-0 place-items-center rounded-full text-white ${isPublic ? "bg-brand-700/90" : "bg-[#8a5a1c]/90"} ${className}`}
       title={isPublic ? "Công khai" : "Riêng tư: chỉ chủ hồ sơ thấy"}
       aria-label={isPublic ? "Công khai" : "Riêng tư"}
     >
@@ -48,7 +48,7 @@ export function AssetTile({
   const hidden = asset.source === "PROFILE" && !asset.isVisible;
   return (
     <div
-      className={`group relative aspect-square overflow-hidden rounded-lg border bg-[#eef3f0] ${selected ? "border-focus ring-2 ring-focus" : "border-border-default"}`}
+      className={`group relative aspect-square overflow-hidden rounded-lg border bg-neutral-150 ${selected ? "border-focus ring-2 ring-focus" : "border-border-default"}`}
     >
       <button
         type="button"

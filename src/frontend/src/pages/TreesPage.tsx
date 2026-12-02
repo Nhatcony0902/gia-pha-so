@@ -121,7 +121,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
       <div className={`${surfaceCardClass} grid overflow-hidden md:grid-cols-[17rem_minmax(0,1fr)]`}>
         <Link
           to={`${base}/overview`}
-          className="relative block min-h-40 overflow-hidden bg-[linear-gradient(135deg,#dfeae4,#f3ead9)] [&_img]:absolute [&_img]:inset-0 [&_img]:size-full [&_img]:object-cover"
+          className="relative block min-h-40 overflow-hidden bg-[linear-gradient(135deg,var(--color-neutral-300),#f3ead9)] [&_img]:absolute [&_img]:inset-0 [&_img]:size-full [&_img]:object-cover"
           aria-label={`Mở tổng quan ${tree.name}`}
         >
           {tree.coverUrl ? (
@@ -135,7 +135,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
         <div className="grid gap-4 p-5">
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-[#e8f0ec] px-2 py-0.5 font-bold text-[#2f5a4c]">
+              <span className="rounded-full bg-neutral-200 px-2 py-0.5 font-bold text-brand-800">
                 {roleLabel[tree.myRole]}
               </span>
               {tree.isSuspended && <SuspendedBadge />}
@@ -225,7 +225,7 @@ function SuspendedBadge() {
 function TreeRow({ tree }: { tree: Entry }) {
   const base = `/trees/${tree.id}`;
   return (
-    <li className="group relative flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-[#f5f8f6]">
+    <li className="group relative flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-neutral-50">
       <TreeAvatar tree={tree} className="size-12 rounded-xl text-lg" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
@@ -241,7 +241,7 @@ function TreeRow({ tree }: { tree: Entry }) {
           {tree.isSuspended && <SuspendedBadge />}
         </div>
         <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-subtle">
-          <span className="font-semibold text-[#2f5a4c]">{roleLabel[tree.myRole]}</span>
+          <span className="font-semibold text-brand-800">{roleLabel[tree.myRole]}</span>
           <span>{tree.originPlace ?? "Chưa cập nhật quê gốc"}</span>
           <span>{tree.personCount} thành viên</span>
           <span>Cập nhật {relativeTime(tree.updatedAt)}</span>
@@ -405,7 +405,7 @@ export function TreesPage() {
                 </div>
               </div>
               {rows.length ? (
-                <ul className="m-0 list-none divide-y divide-[#e7ede9] p-0">
+                <ul className="m-0 list-none divide-y divide-neutral-250 p-0">
                   {rows.map((tree) => (
                     <TreeRow key={tree.id} tree={tree} />
                   ))}

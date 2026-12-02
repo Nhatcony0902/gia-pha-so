@@ -66,7 +66,7 @@ export function DraftBar({
 
   const counts = opCounts(draft?.ops ?? []);
   return (
-    <div className="border-b border-border-default bg-[#f7faf8] px-5 py-2 text-sm">
+    <div className="border-b border-border-default bg-neutral-25 px-5 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex overflow-hidden rounded-control border border-border-control" role="group" aria-label="Chế độ xem">
           <button type="button" className={toggleClass(!view.isDraft)} onClick={() => view.setDraft(false)}>

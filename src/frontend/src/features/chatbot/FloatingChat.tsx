@@ -145,7 +145,7 @@ function FloatingChatView({ session }: { session: ChatSession }) {
             open();
           }}
           style={{ left: point.x, top: point.y, width: BUBBLE_SIZE, height: BUBBLE_SIZE }}
-          className={`fixed z-40 grid cursor-pointer touch-none place-items-center rounded-full border-2 border-white bg-accent text-[#182b27] shadow-[0_8px_24px_rgba(4,15,13,0.28)] select-none hover:bg-[#e6bd77] ${dragPoint ? "cursor-grabbing" : ""}`}
+          className={`fixed z-40 grid cursor-pointer touch-none place-items-center rounded-full border-2 border-white bg-accent text-on-accent shadow-[0_8px_24px_rgba(4,15,13,0.28)] select-none hover:bg-[#e6bd77] ${dragPoint ? "cursor-grabbing" : ""}`}
           aria-label={
             chat.streaming
               ? "Mở Hỏi đáp AI (đang trả lời)"

@@ -197,7 +197,7 @@ export function SunburstChart({
   const parentOfRoot = rootId ? parentBranchOf.get(rootId) : undefined;
 
   const overlay = (
-    <div className="absolute top-3 left-3 z-10 grid max-w-[min(22rem,calc(100%-1.5rem))] gap-2 rounded-xl border border-[#bdccc4] bg-surface-soft p-3 text-[0.78rem] text-ink-strong shadow-sm">
+    <div className="absolute top-3 left-3 z-10 grid max-w-[min(22rem,calc(100%-1.5rem))] gap-2 rounded-xl border border-neutral-500 bg-surface-soft p-3 text-[0.78rem] text-ink-strong shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-ink-subtle">Tâm:</span>
         <b className="truncate">{rootPerson ? rootPerson.fullName : "Toàn dòng họ"}</b>
@@ -254,7 +254,7 @@ export function SunburstChart({
       {layout.virtualCenter && (
         <g aria-hidden="true">
           <circle r={layout.centerRadius} fill="#fff" stroke="#c8913f" strokeWidth={3} />
-          <text textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={700} fill="#22322c">
+          <text textAnchor="middle" dominantBaseline="central" fontSize={12} fontWeight={700} style={{ fill: "var(--color-ink)" }}>
             Dòng họ
           </text>
         </g>
@@ -309,7 +309,7 @@ export function SunburstChart({
               <path
                 d={arcPath(arc.inner, arc.outer, arc.start, arc.end)}
                 fill="none"
-                stroke={selected ? "#18332e" : isMe ? "#c8913f" : "#e08a1e"}
+                style={{ stroke: selected ? "var(--color-ink)" : isMe ? "#c8913f" : "#e08a1e" }}
                 strokeWidth={3}
               />
             )}

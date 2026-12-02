@@ -5,7 +5,7 @@ export const toolbarButtonClass =
   "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-[0.8rem] font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 export const toolbarIdleClass =
   "border-border-control bg-white text-ink-soft hover:not-disabled:border-focus";
-export const toolbarActiveClass = "border-focus bg-[#e5efea] text-ink";
+export const toolbarActiveClass = "border-focus bg-neutral-200 text-ink";
 /**
  * Thanh công cụ hẹp thì nút chỉ còn biểu tượng (chữ vẫn đọc được bằng trình đọc màn hình).
  * Thanh công cụ (`group/toolbar`) tự đo xem các nút có vừa không rồi đặt `data-labels`,

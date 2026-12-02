@@ -11,6 +11,8 @@ import type { AccessRequestListResponse } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
 import { TreeAccessService } from "../access/tree-access.service.js";
 import { audit } from "../access/audit.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import { accessRequestDecidedMail, webUrl } from "../mail/mail-templates.js";
 import { MembershipsService } from "./memberships.service.js";
 import {
   accessChangePayload,
@@ -41,6 +43,7 @@ export class AccessRequestsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
     @Inject(MembershipsService) private readonly memberships: MembershipsService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
   /** Trưởng họ thấy mọi yêu cầu, người khác thấy yêu cầu của mình. */
@@ -118,7 +121,7 @@ export class AccessRequestsService {
       entityId: row.id,
       details: { kind: row.kind },
     });
-    await this.notifyRequester(row, userId, "Trưởng họ đã duyệt yêu cầu của bạn", null);
+    await this.notifyRequester(row, userId, true, null);
     return { success: true };
   }
 
@@ -154,7 +157,7 @@ export class AccessRequestsService {
       return result.count;
     });
     if (!updated) throw statusChanged();
-    await this.notifyRequester(row, userId, "Trưởng họ đã từ chối yêu cầu của bạn", reason);
+    await this.notifyRequester(row, userId, false, reason);
     return { success: true };
   }
 
@@ -210,28 +213,52 @@ export class AccessRequestsService {
     return row;
   }
 
+  /** Báo người gửi kết quả: trong ứng dụng và qua email (xếp hàng). */
   private async notifyRequester(
     row: AccessRequest,
     ownerId: string,
-    title: string,
+    approved: boolean,
     reason: string | null,
   ) {
     const [view] = await accessRequestViews(this.prisma, row.treeId, [row]);
-    const tree = await this.prisma.familyTree.findUnique({
-      where: { id: row.treeId },
-      select: { name: true },
-    });
+    const [tree, requester] = await Promise.all([
+      this.prisma.familyTree.findUnique({
+        where: { id: row.treeId },
+        select: { name: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: row.requesterId },
+        select: { name: true, email: true },
+      }),
+    ]);
+    const treeName = tree?.name ?? "Gia phả";
+    const summary = describeAccessRequest(view!);
+    const actionUrl = `/trees/${row.treeId}/permissions`;
     await this.prisma.notification.create({
       data: {
         userId: row.requesterId,
         type: "FAMILY_TREE_ACCESS_REQUEST_DECIDED",
         sourceType: "FAMILY_TREE",
-        sourceName: tree?.name ?? "Gia phả",
-        title,
-        message: `Yêu cầu: ${describeAccessRequest(view!)}.${reason ? ` Lý do: ${reason}.` : ""}`,
-        actionUrl: `/trees/${row.treeId}/permissions`,
+        sourceName: treeName,
+        title: approved
+          ? "Trưởng họ đã duyệt yêu cầu của bạn"
+          : "Trưởng họ đã từ chối yêu cầu của bạn",
+        message: `Yêu cầu: ${summary}.${reason ? ` Lý do: ${reason}.` : ""}`,
+        actionUrl,
       },
     });
+    if (requester)
+      await this.outbox.enqueue(
+        accessRequestDecidedMail({
+          email: requester.email,
+          name: requester.name,
+          treeName,
+          approved,
+          summary,
+          reason,
+          url: webUrl(actionUrl),
+        }),
+      );
     await this.prisma.notification.updateMany({
       where: { userId: ownerId, actionUrl: { contains: row.id }, readAt: null },
       data: { readAt: new Date() },

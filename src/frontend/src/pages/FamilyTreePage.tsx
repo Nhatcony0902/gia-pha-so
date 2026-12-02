@@ -4,7 +4,7 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
 } from "@family-tree/shared-types";
-import { ImageDown, LoaderCircle, Plus, ScanText } from "lucide-react";
+import { FileSpreadsheet, ImageDown, LoaderCircle, Plus, ScanText } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   Link,
@@ -29,12 +29,14 @@ import {
   PersonSidebar,
   RelationshipSidebar,
 } from "../features/family-tree/PersonSidebar";
-import { MemberList } from "../features/family-tree/MemberList";
+import { getTreePersons } from "../features/family-tree/api";
+import { downloadWorkbook, type SheetData } from "../features/family-tree/excel-export";
+import { MemberList, memberSheet } from "../features/family-tree/MemberList";
 import {
   PersonAddChoiceDialog,
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
-import { RelationshipList } from "../features/family-tree/RelationshipList";
+import { RelationshipList, relationshipSheet } from "../features/family-tree/RelationshipList";
 import { ImportFromDocumentDialog } from "../features/import/ImportFromDocumentDialog";
 import {
   RuleWarningsDeclined,
@@ -68,6 +70,9 @@ export function FamilyTreePage({
   const [importOpen, setImportOpen] = useState(false);
   /** Sơ đồ gắn hàm mở hộp xuất ảnh vào đây; nút Xuất ảnh ở thanh trên gọi nó. */
   const exportRef = useRef<(() => void) | null>(null);
+  /** Bảng Thành viên hoặc Quan hệ đang mở gắn hàm tạo sheet Excel (chỉ các cột đang bật) vào đây. */
+  const sheetRef = useRef<(() => SheetData) | null>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
   /** Bảng thông tin bên phải của sơ đồ: mỗi lần vào trang đều ẩn, bấm nút ở thanh công cụ để mở. */
   const [panelOpen, setPanelOpen] = useState(false);
   const [relationshipEditor, setRelationshipEditor] = useState<
@@ -265,6 +270,38 @@ export function FamilyTreePage({
     );
 
   const permissions = graph.data.permissions;
+  const canExport = permissions.canExport;
+  /** File có hai sheet: bảng đang mở theo cột đang bật, bảng còn lại theo cột mặc định. */
+  const exportExcel = async () => {
+    const current = sheetRef.current?.();
+    if (!current || !graph.data) return;
+    setExcelBusy(true);
+    try {
+      const sheets =
+        activeTab === "members"
+          ? [current, relationshipSheet(graph.data.nodes, graph.data.edges, terms)]
+          : [
+              memberSheet(
+                (
+                  await client.fetchQuery({
+                    queryKey: ["tree-persons", treeId],
+                    queryFn: () => getTreePersons(treeId),
+                  })
+                ).persons,
+              ),
+              current,
+            ];
+      const name = graph.data.tree.name.replace(/[\\/:*?"<>|]/g, " ").trim() || "Gia phả";
+      await downloadWorkbook(`${name} - thành viên và quan hệ.xlsx`, sheets);
+    } catch (error) {
+      notice.alert(
+        "Không xuất được file Excel",
+        error instanceof Error ? error.message : "Vui lòng thử lại.",
+      );
+    } finally {
+      setExcelBusy(false);
+    }
+  };
   const sets = permissionSets(permissions);
   const isOwner = permissions.isOwner;
   const canAddPerson = !readOnly && (isOwner || sets.addRelative.size > 0);
@@ -300,7 +337,7 @@ export function FamilyTreePage({
           Header luôn một hàng: hẹp thì ẩn số liệu, hẹp nữa thì nút chỉ còn biểu tượng
           (đo theo bề ngang header, không theo màn hình, vì còn sidebar trái).
         */}
-        <div className="flex shrink-0 items-center gap-4 text-[0.84rem] text-[#5d7167]">
+        <div className="flex shrink-0 items-center gap-4 text-[0.84rem] text-neutral-800">
           <div className="flex items-center gap-x-4 whitespace-nowrap @max-[60rem]:hidden">
             {activeTab !== "relationships" && (
               <span>{graph.data.tree.personCount} thành viên</span>
@@ -310,7 +347,23 @@ export function FamilyTreePage({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {activeTab === "tree" && (
+            {canExport && activeTab !== "tree" && !treeView.isDraft && (
+              <button
+                type="button"
+                className={compactSecondaryButtonClass}
+                disabled={excelBusy || !graph.data.nodes.length}
+                title="Tải file Excel gồm hai sheet: Thành viên và Quan hệ"
+                onClick={() => void exportExcel()}
+              >
+                {excelBusy ? (
+                  <LoaderCircle size={16} className="animate-spin" />
+                ) : (
+                  <FileSpreadsheet size={16} />
+                )}
+                <span className="whitespace-nowrap @max-[44rem]:sr-only">Xuất Excel</span>
+              </button>
+            )}
+            {canExport && activeTab === "tree" && (
               <button
                 type="button"
                 className={compactSecondaryButtonClass}
@@ -404,6 +457,7 @@ export function FamilyTreePage({
             onSelectPerson={selectPerson}
             sidebarOpen={selectedOpen}
             kinshipOf={memberKinshipOf}
+            exportRef={sheetRef}
           />
         ) : (
           <RelationshipList
@@ -419,6 +473,7 @@ export function FamilyTreePage({
             readOnly={!canAddRelationship}
             canEdit={relationshipEditable}
             draftChanges={draftChanges}
+            exportRef={sheetRef}
           />
         )}
         {selectedOpen && !hasSelection && <EmptySidebar />}

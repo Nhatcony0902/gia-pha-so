@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 /** Màu nền nhạt và màu biểu tượng của các ô số liệu nhỏ (thẻ Số liệu, Biểu đồ thống kê). */
 export const cardTone = {
-  green: "bg-[#e6f0eb] text-[#2f6f5c]",
+  green: "bg-neutral-200 text-brand-700",
   gold: "bg-[#f6ecda] text-[#9a6a27]",
   rose: "bg-[#f6e6e4] text-[#9b5a52]",
   blue: "bg-[#e5edf4] text-[#3f6487]",

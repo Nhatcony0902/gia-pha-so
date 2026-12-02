@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
@@ -16,7 +15,8 @@ import type {
   AdminUser,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
-import { MailService } from "../mail/mail.service.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import { adminNoticeMail, webUrl } from "../mail/mail-templates.js";
 import { AccountStatusService } from "../auth/account-status.js";
 import { audit } from "../access/audit.js";
 import { countByDay, firstDayStart, lastDays, utcDay } from "./admin-stats.js";
@@ -29,7 +29,6 @@ import type {
 
 const DEFAULT_PAGE_SIZE = 20;
 const SOURCE_NAME = "Quản trị viên";
-const webOrigin = () => process.env.WEB_ORIGIN ?? "http://localhost:5173";
 
 /** Tiền tố của mọi hành động quản trị viên trong AuditLog. */
 export const ADMIN_ACTION_PREFIX = "ADMIN_";
@@ -62,11 +61,9 @@ const conflict = (code: string, message: string) =>
  */
 @Injectable()
 export class AdminService {
-  private readonly logger = new Logger(AdminService.name);
-
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(MailService) private readonly mail: MailService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
     @Inject(AccountStatusService)
     private readonly accounts: AccountStatusService,
   ) {}
@@ -255,16 +252,19 @@ export class AdminService {
         entityId: userId,
         details: { reason },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: user.email,
+          name: user.name,
+          title: "Tài khoản Gia Phả Số của bạn bị tạm khóa",
+          message:
+            "Quản trị viên đã tạm khóa tài khoản của bạn. Trong thời gian này bạn không đăng nhập được.",
+          reason,
+        }),
+        tx,
+      );
     });
     this.accounts.invalidate(userId);
-    await this.email({
-      email: user.email,
-      name: user.name,
-      title: "Tài khoản Gia Phả Số của bạn bị tạm khóa",
-      message:
-        "Quản trị viên đã tạm khóa tài khoản của bạn. Trong thời gian này bạn không đăng nhập được.",
-      reason,
-    });
     return { success: true as const };
   }
 
@@ -299,17 +299,20 @@ export class AdminService {
         entityId: userId,
         details: { reason },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: user.email,
+          name: user.name,
+          title: "Tài khoản Gia Phả Số của bạn đã được mở khóa",
+          message: "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể đăng nhập lại.",
+          reason,
+          url: webUrl("/auth?mode=login"),
+          buttonLabel: "Đăng nhập",
+        }),
+        tx,
+      );
     });
     this.accounts.invalidate(userId);
-    await this.email({
-      email: user.email,
-      name: user.name,
-      title: "Tài khoản Gia Phả Số của bạn đã được mở khóa",
-      message: "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể đăng nhập lại.",
-      reason,
-      url: `${webOrigin()}/auth?mode=login`,
-      buttonLabel: "Đăng nhập",
-    });
     return { success: true as const };
   }
 
@@ -402,7 +405,8 @@ export class AdminService {
   }
 
   /**
-   * Ghi thay đổi trạng thái gia phả cùng thông báo cho trưởng họ và nhật ký trong một giao dịch.
+   * Ghi thay đổi trạng thái gia phả cùng thông báo, email (xếp hàng) cho trưởng họ và nhật ký trong
+   * một giao dịch.
    * Nhật ký lưu treeId null (entityId là id gia phả) để còn lại khi trưởng họ xóa gia phả.
    */
   private async treeAction(input: {
@@ -414,6 +418,7 @@ export class AdminService {
     action: string;
     reason: string;
     notification: { type: string; title: string; actionUrl: string };
+    email: { message: string; buttonLabel?: string };
   }) {
     const { tree, reason } = input;
     await this.prisma.$transaction(async (tx) => {
@@ -442,6 +447,23 @@ export class AdminService {
         entityId: tree.id,
         details: { reason, treeName: tree.name },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: tree.createdBy.email,
+          name: tree.createdBy.name,
+          title: input.notification.title,
+          message: input.email.message,
+          reason,
+          // Gia phả bị khóa thì không có trang nào để mở.
+          ...(input.email.buttonLabel
+            ? {
+                url: webUrl(input.notification.actionUrl),
+                buttonLabel: input.email.buttonLabel,
+              }
+            : {}),
+        }),
+        tx,
+      );
     });
   }
 
@@ -462,13 +484,9 @@ export class AdminService {
         title: `Gia phả "${tree.name}" bị tạm khóa`,
         actionUrl: "/",
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" bị tạm khóa`,
-      message: `Quản trị viên đã tạm khóa gia phả "${tree.name}". Trong thời gian này không ai mở được gia phả, kể cả trang công khai.`,
-      reason,
+      email: {
+        message: `Quản trị viên đã tạm khóa gia phả "${tree.name}". Trong thời gian này không ai mở được gia phả, kể cả trang công khai.`,
+      },
     });
     return { success: true as const };
   }
@@ -491,15 +509,10 @@ export class AdminService {
         title: `Gia phả "${tree.name}" đã được mở khóa`,
         actionUrl: url,
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" đã được mở khóa`,
-      message: `Quản trị viên đã mở khóa gia phả "${tree.name}". Mọi người dùng lại được như trước.`,
-      reason,
-      url: `${webOrigin()}${url}`,
-      buttonLabel: "Mở gia phả",
+      email: {
+        message: `Quản trị viên đã mở khóa gia phả "${tree.name}". Mọi người dùng lại được như trước.`,
+        buttonLabel: "Mở gia phả",
+      },
     });
     return { success: true as const };
   }
@@ -523,15 +536,10 @@ export class AdminService {
         title: `Gia phả "${tree.name}" đã bị gỡ công khai`,
         actionUrl: url,
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" đã bị gỡ công khai`,
-      message: `Quản trị viên đã chuyển gia phả "${tree.name}" về chế độ riêng tư. Người ngoài không còn xem được đường dẫn công khai.`,
-      reason,
-      url: `${webOrigin()}${url}`,
-      buttonLabel: "Xem cài đặt chia sẻ",
+      email: {
+        message: `Quản trị viên đã chuyển gia phả "${tree.name}" về chế độ riêng tư. Người ngoài không còn xem được đường dẫn công khai.`,
+        buttonLabel: "Xem cài đặt chia sẻ",
+      },
     });
     return { success: true as const };
   }
@@ -634,16 +642,5 @@ export class AdminService {
         };
       }),
     };
-  }
-
-  /** Lỗi gửi email không làm hỏng thao tác đã lưu, người dùng vẫn có thông báo trong ứng dụng. */
-  private async email(input: Parameters<MailService["sendAdminNotice"]>[0]) {
-    try {
-      await this.mail.sendAdminNotice(input);
-    } catch (error) {
-      this.logger.warn(
-        `Could not send admin notice to ${input.email}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
   }
 }

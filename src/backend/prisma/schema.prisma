@@ -47,6 +47,11 @@ model User {
   /// Cài đặt sơ đồ gia phả (trường trên thẻ, cỡ thẻ, kiểu sơ đồ, bảng màu). Null là dùng mặc định.
   /// Cấu trúc: DiagramPreferences trong @family-tree/shared-types/diagram.
   diagramPreferences  Json?
+  /// Cài đặt chung của tài khoản (theme giao diện). Null là dùng mặc định.
+  /// Cấu trúc: UserSettings trong @family-tree/shared-types/settings.
+  settings            Json?
+  /// Lần đổi hoặc đặt lại mật khẩu gần nhất. Access token cấp trước thời điểm này bị từ chối.
+  passwordChangedAt   DateTime?
   chatConversations   ChatConversation[]
   chatUsage           ChatUsage[]
   changeSets          ChangeSet[]          @relation("ChangeSetAuthor")
@@ -261,6 +266,8 @@ model FamilyBookFile {
   pageCount      Int
   paperSize      String
   maxGenerations Int
+  /// "vertical" hoặc "horizontal".
+  chartDirection String     @default("vertical")
   sections       String[]
   includePhotos  Boolean
   createdById    String?
@@ -455,10 +462,42 @@ model Notification {
   message    String
   actionUrl  String?
   readAt     DateTime?
+  /// Khóa chống trùng cho thông báo do job tạo (vd. "BIRTHDAY:{personId}:2026-12-02"): job chạy
+  /// lại, khởi động lại hay chạy nhiều instance cũng chỉ có một thông báo cho mỗi người nhận.
+  dedupeKey  String?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, dedupeKey])
   @@index([userId, readAt, createdAt])
+}
+
+enum MailOutboxStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Hàng đợi email không khẩn. Ghi cùng giao dịch với thao tác gây ra email; worker gửi và thử lại
+/// khi SMTP lỗi. Lưu thư đã dựng xong. Không dùng cho mã OTP: mã không bao giờ được lưu rõ.
+model MailOutbox {
+  id            String           @id @default(cuid())
+  /// Loại email (vd. "EVENT_REMINDER"), để đọc log.
+  kind          String
+  toEmail       String
+  subject       String
+  text          String
+  html          String
+  status        MailOutboxStatus @default(PENDING)
+  /// Số lần đã thử gửi.
+  attempts      Int              @default(0)
+  /// Lần thử tiếp theo. Khi đang gửi, đẩy lên trước để worker khác không lấy trùng.
+  nextAttemptAt DateTime         @default(now())
+  lastError     String?
+  createdAt     DateTime         @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
 }
 
 /// Quan hệ của tài khoản với gia phả. Quyền ghi nằm ở TreeGrant, OWNER có mọi quyền.
@@ -481,6 +520,8 @@ model Membership {
   canCreateEvent       Boolean     @default(false)
   /// Quyền tải tư liệu thẳng vào kho lưu trữ. Không có vẫn tải được ảnh hồ sơ, ảnh sự kiện.
   canContributeArchive Boolean     @default(true)
+  /// Quyền xuất dữ liệu: file Excel danh sách thành viên và quan hệ, ảnh sơ đồ cây. Mặc định tắt.
+  canExport            Boolean     @default(false)
   /// Mọi thay đổi của tài khoản này phải được trưởng họ duyệt: sửa gia phả, giao hoặc thu hồi
   /// nhánh, mời liên kết. Tự sửa hồ sơ của chính mình không cần duyệt. OWNER không bao giờ bị bật.
   requiresApproval     Boolean     @default(false)
@@ -850,6 +891,8 @@ model Relationship {
 enum VerificationPurpose {
   REGISTER
   PASSWORD_RESET
+  /// Xác nhận xóa tài khoản chưa có mật khẩu (chỉ đăng nhập Google).
+  ACCOUNT_DELETE
 }
 
 model VerificationChallenge {

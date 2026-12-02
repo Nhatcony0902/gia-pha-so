@@ -1,4 +1,8 @@
-import type { DraftChanges, PersonListItem } from "@family-tree/shared-types";
+import type {
+  ChartDirection,
+  DraftChanges,
+  PersonListItem,
+} from "@family-tree/shared-types";
 import type { DiagramPreferences } from "@family-tree/shared-types/diagram";
 import type { MutableRefObject } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
@@ -39,7 +43,8 @@ export type DiagramHighlight = {
 export type BranchState = { collapsed: boolean; hiddenCount: number; ownerId: string };
 
 /**
- * Nút theo đời ở nhãn đời bên trái sơ đồ cây; bấm là chỉ hiện từ đời 1 tới đời đó.
+ * Nút theo đời ở thanh nhãn đời của sơ đồ cây (bên trái khi dọc, trên cùng khi ngang); bấm là chỉ
+ * hiện từ đời 1 tới đời đó.
  * `active`: đời đang hiện (tô màu của đời); không thì đang ẩn (tô xám).
  */
 export type GenerationBranchState = { active: boolean };
@@ -55,6 +60,8 @@ export type ChartProps = {
   /** Nút thu gọn/mở theo đời (tính từ 0); đời không có nhánh nào thì không có. */
   generationBranches: ReadonlyMap<number, GenerationBranchState>;
   preferences: DiagramPreferences;
+  /** Hướng của sơ đồ cây (chỉ sơ đồ cây dùng). Mặc định dọc. */
+  treeDirection?: ChartDirection;
   details: ReadonlyMap<string, PersonListItem>;
   showKinship: boolean;
   callOf: (personId: string) => string | null;

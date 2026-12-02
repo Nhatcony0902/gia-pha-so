@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "node --import tsx --test \"src/**/*.test.ts\" \"prisma/**/*.test.ts\"",
     "test:db": "node --env-file=.env --import tsx --test \"src/**/*.db.test.ts\"",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev --skip-seed",
     "db:seed": "prisma db seed",
+    "db:seed:verify": "tsx prisma/verify-seed.ts",
     "db:studio": "prisma studio",
     "ai:chat": "tsx src/modules/ai/cli/chat.ts",
     "ai:eval": "tsx src/modules/ai/cli/eval.ts",

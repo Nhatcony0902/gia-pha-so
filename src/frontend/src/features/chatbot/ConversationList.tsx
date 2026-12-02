@@ -142,7 +142,7 @@ export function ConversationList({
           type="button"
           onClick={onNew}
           disabled={busy}
-          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-3 py-2 text-sm font-bold text-[#182b27] hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-3 py-2 text-sm font-bold text-on-accent hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <MessageSquarePlus size={16} /> Cuộc trò chuyện mới
         </button>

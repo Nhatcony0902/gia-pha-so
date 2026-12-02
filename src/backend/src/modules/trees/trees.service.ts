@@ -32,6 +32,8 @@ import {
   requireCloudinary,
 } from "../../common/cloudinary.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import { treeDeletedMail } from "../mail/mail-templates.js";
 import {
   forbidden,
   OWNER_ONLY,
@@ -218,6 +220,7 @@ export class TreesService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
     @Inject(UserProfileService) private readonly profiles: UserProfileService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
   private relationshipSummary(relationship: Relationship) {
@@ -329,7 +332,7 @@ export class TreesService {
       },
       include: summaryInclude(userId),
     });
-    if (body.visibility && body.visibility !== current.visibility)
+    if (body.visibility && body.visibility !== current.visibility) {
       await audit(this.prisma, {
         treeId,
         actorId: userId,
@@ -338,10 +341,42 @@ export class TreesService {
         entityId: treeId,
         details: { from: current.visibility, to: body.visibility },
       });
+      await this.notifyVisibilityChanged(treeId, tree.name, userId, body.visibility);
+    }
     if (current.coverPublicId && current.coverPublicId !== tree.coverPublicId)
       // Ảnh cũ không xoá được thì chỉ còn sót trên Cloudinary, gia phả vẫn đã cập nhật.
       await this.destroyCloudinaryAsset(current.coverPublicId).catch(() => {});
     return treeSummary(tree);
+  }
+
+  /** Báo thành viên (trừ người đổi) khi gia phả chuyển công khai hoặc riêng tư. Chỉ trong ứng dụng. */
+  private async notifyVisibilityChanged(
+    treeId: string,
+    treeName: string,
+    actorId: string,
+    visibility: string,
+  ) {
+    const members = await this.prisma.membership.findMany({
+      where: { treeId, userId: { not: actorId } },
+      select: { userId: true },
+    });
+    if (!members.length) return;
+    const isPublic = visibility === "PUBLIC";
+    await this.prisma.notification.createMany({
+      data: members.map((member) => ({
+        userId: member.userId,
+        type: "FAMILY_TREE_VISIBILITY_CHANGED",
+        sourceType: "FAMILY_TREE",
+        sourceName: treeName,
+        title: isPublic
+          ? `Gia phả "${treeName}" đã được công khai`
+          : `Gia phả "${treeName}" đã chuyển về riêng tư`,
+        message: isPublic
+          ? "Ai có đường dẫn công khai cũng xem được cây gia phả. Trường đặt Riêng tư vẫn được ẩn."
+          : "Chỉ thành viên của gia phả mới xem được.",
+        actionUrl: `/trees/${treeId}/overview`,
+      })),
+    });
   }
 
   /** Chữ ký để trình duyệt tải ảnh đại diện của gia phả thẳng lên Cloudinary. */
@@ -377,6 +412,11 @@ export class TreesService {
       }),
     ]);
     await this.prisma.$transaction(async (tx) => {
+      // Lấy danh sách thành viên trước khi xóa: mọi người, kể cả người xóa, nhận thông báo và email.
+      const members = await tx.membership.findMany({
+        where: { treeId },
+        select: { userId: true, user: { select: { name: true, email: true } } },
+      });
       await tx.relationship.deleteMany({ where: { treeId } });
       await tx.treeGrant.deleteMany({ where: { treeId } });
       await tx.familyTreePerson.deleteMany({ where: { treeId } });
@@ -385,6 +425,12 @@ export class TreesService {
         if ((await tx.familyTreePerson.count({ where: { personId } })) === 0)
           await tx.person.delete({ where: { id: personId } });
       }
+      // Thông báo cũ trỏ vào gia phả đã xóa không còn mở được.
+      await tx.notification.updateMany({
+        where: { actionUrl: { startsWith: `/trees/${treeId}/` }, readAt: null },
+        data: { readAt: new Date() },
+      });
+      await this.notifyTreeDeleted(tx, tree.name, userId, members);
     });
     // Dọn file trên Cloudinary sau khi đã xoá trong DB; lỗi thì chỉ còn sót file, không chặn việc xoá.
     if (tree.coverPublicId)
@@ -402,6 +448,48 @@ export class TreesService {
       }
     await destroyStoredFiles(assets);
     return { success: true };
+  }
+
+  private async notifyTreeDeleted(
+    tx: Prisma.TransactionClient,
+    treeName: string,
+    actorId: string,
+    members: Array<{ userId: string; user: { name: string; email: string } }>,
+  ) {
+    if (!members.length) return;
+    const actorName =
+      members.find((member) => member.userId === actorId)?.user.name ?? "Trưởng họ";
+    const deletedAt = new Date();
+    await tx.notification.createMany({
+      data: members.map((member) => ({
+        userId: member.userId,
+        type: "FAMILY_TREE_DELETED",
+        sourceType: "FAMILY_TREE",
+        sourceName: treeName,
+        title:
+          member.userId === actorId
+            ? `Bạn đã xóa gia phả "${treeName}"`
+            : `Gia phả "${treeName}" đã bị xóa`,
+        message:
+          member.userId === actorId
+            ? "Toàn bộ hồ sơ, quan hệ, sự kiện và tư liệu của gia phả đã bị xóa vĩnh viễn."
+            : `${actorName} đã xóa gia phả. Bạn không còn xem được gia phả này.`,
+        actionUrl: "/",
+      })),
+    });
+    await this.outbox.enqueue(
+      members.map((member) =>
+        treeDeletedMail({
+          email: member.user.email,
+          name: member.user.name,
+          treeName,
+          deletedByName: actorName,
+          isActor: member.userId === actorId,
+          deletedAt,
+        }),
+      ),
+      tx,
+    );
   }
 
   async graph(treeId: string, userId: string): Promise<FamilyTreeGraph> {

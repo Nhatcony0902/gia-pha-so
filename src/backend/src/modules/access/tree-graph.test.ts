@@ -79,6 +79,7 @@ describe("TreeAccess với tài khoản đã liên kết nhưng chưa được g
     personId: "tho",
     canCreateEvent: false,
     canContributeArchive: true,
+    canExport: false,
   };
   const access = new TreeAccess(
     membership,

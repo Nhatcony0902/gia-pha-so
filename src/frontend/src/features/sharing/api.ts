@@ -94,6 +94,7 @@ export const updateMemberAccess = (
     removeGrantIds?: string[];
     canCreateEvent?: boolean;
     canContributeArchive?: boolean;
+    canExport?: boolean;
     requiresApproval?: boolean;
   },
 ) =>

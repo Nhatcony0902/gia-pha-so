@@ -59,6 +59,7 @@ const ACTION_LABELS: Record<string, string> = {
   ADMIN_TREE_SUSPEND: "Khóa gia phả",
   ADMIN_TREE_RESTORE: "Mở khóa gia phả",
   ADMIN_TREE_UNPUBLISH: "Gỡ công khai gia phả",
+  ACCOUNT_DELETED: "Tài khoản tự xóa",
   // Nhật ký của gia phả (cùng nhãn với trang Phân quyền).
   GRANT_ADDED: "Giao quản lý nhánh",
   GRANT_REMOVED: "Thu hồi quản lý nhánh",
@@ -66,6 +67,8 @@ const ACTION_LABELS: Record<string, string> = {
   EVENT_CREATE_REVOKED: "Thu hồi quyền tạo sự kiện",
   ARCHIVE_CONTRIBUTE_GRANTED: "Cho phép đóng góp kho",
   ARCHIVE_CONTRIBUTE_REVOKED: "Thu hồi quyền đóng góp kho",
+  EXPORT_GRANTED: "Cho phép xuất dữ liệu",
+  EXPORT_REVOKED: "Thu hồi quyền xuất dữ liệu",
   MEMBER_LINKED: "Liên kết hồ sơ",
   MEMBER_JOINED: "Tham gia gia phả",
   MEMBER_UNLINKED: "Gỡ liên kết hồ sơ",

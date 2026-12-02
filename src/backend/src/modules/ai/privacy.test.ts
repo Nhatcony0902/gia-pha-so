@@ -229,6 +229,7 @@ describe("viewerFromAccess: dùng đúng quy tắc TreeAccess.canEditProfile", (
     personId,
     canCreateEvent: false,
     canContributeArchive: false,
+    canExport: false,
   });
   /** Minh đã liên kết tài khoản u-minh; Phúc liên kết u-phuc. */
   const mapped = new Map([
@@ -282,6 +283,7 @@ describe("ChatService lấy quyền từ TreeAccessService", () => {
         personId: P.phuc,
         canCreateEvent: true,
         canContributeArchive: true,
+        canExport: false,
       },
       new TreeGraph([P.phuc, P.loc], []),
       [],

@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#edf2ee" />
     <title>Gia phả số</title>
+    <script>
+      // Đặt theme của tài khoản đăng nhập gần nhất trước khi tải CSS/React để không nháy màu.
+      // Khóa và định dạng phải khớp features/settings/theme.ts. Máy chủ vẫn là nguồn đúng.
+      try {
+        var theme = localStorage.getItem("gia-pha:theme");
+        if (theme && /^[a-z-]+$/.test(theme)) document.documentElement.dataset.theme = theme;
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

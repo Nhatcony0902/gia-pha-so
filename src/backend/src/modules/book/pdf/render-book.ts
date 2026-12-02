@@ -1,4 +1,8 @@
-import type { BookPaperSize, BookSection } from "@family-tree/shared-types";
+import type {
+  BookPaperSize,
+  BookSection,
+  ChartDirection,
+} from "@family-tree/shared-types";
 import {
   capitalize,
   directRelativeLabel,
@@ -48,6 +52,8 @@ export type BookRenderInput = {
   tree: BookTreeInfo;
   paperSize: BookPaperSize;
   maxGenerations: number;
+  /** Dọc: trang sơ đồ khổ ngang. Ngang: trang sơ đồ khổ dọc. */
+  chartDirection: ChartDirection;
   /** Các phần cần in, theo đúng thứ tự in. */
   sections: BookSection[];
   /** Ảnh đã tải sẵn (JPEG/PNG): theo personId, và "cover" cho ảnh bìa. */
@@ -60,14 +66,28 @@ export type BookRenderInput = {
   kinship?: KinshipOverrides;
 };
 
-const CHART: ChartMetrics = {
-  boxWidth: 100,
-  boxHeight: 54,
-  coupleGap: 8,
-  gapX: 14,
-  gapY: 30,
-  minScale: 0.6,
+/** Cỡ ô và khoảng cách của sơ đồ. Ô như nhau ở hai hướng, chỉ khoảng cách khác. */
+const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
+  vertical: {
+    direction: "vertical",
+    boxWidth: 100,
+    boxHeight: 54,
+    coupleGap: 8,
+    siblingGap: 14,
+    generationGap: 30,
+    minScale: 0.6,
+  },
+  horizontal: {
+    direction: "horizontal",
+    boxWidth: 100,
+    boxHeight: 54,
+    coupleGap: 8,
+    siblingGap: 10,
+    generationGap: 34,
+    minScale: 0.6,
+  },
 };
+const CHART = CHART_BY_DIRECTION.vertical;
 /** Chỗ cho dòng chú thích "Hình 1. …" dưới mỗi sơ đồ. */
 const CAPTION = 24;
 /** Chỗ cho đề mục ở đầu mỗi trang sơ đồ. */
@@ -355,14 +375,34 @@ class BookRenderer {
 
   // ── Sơ đồ gia phả ───────────────────────────────────────────────────────
 
-  /** Vùng vẽ của một trang sơ đồ (khổ ngang), đã trừ chỗ cho đề mục và chú thích. */
+  private get horizontalCharts() {
+    return this.input.chartDirection === "horizontal";
+  }
+
+  private get chartMetrics() {
+    return CHART_BY_DIRECTION[this.input.chartDirection];
+  }
+
+  /**
+   * Trang sơ đồ: sơ đồ dọc (dài theo bề ngang) in khổ ngang, sơ đồ ngang (dài theo bề dọc) in
+   * khổ dọc.
+   */
+  private chartPage() {
+    if (this.horizontalCharts) this.w.portraitPage();
+    else this.w.landscapePage();
+  }
+
+  /** Vùng vẽ của một trang sơ đồ, đã trừ chỗ cho đề mục và chú thích. */
   private chartArea(): ChartArea {
     const [short, long] = [...PAPER_SIZES[this.input.paperSize]].sort(
       (a, b) => a - b,
     );
+    const [width, height] = this.horizontalCharts
+      ? [short!, long!]
+      : [long!, short!];
     return {
-      width: long! - MARGIN.left - MARGIN.right,
-      height: short! - MARGIN.top - MARGIN.bottom - FIGURE_HEADING - CAPTION,
+      width: width - MARGIN.left - MARGIN.right,
+      height: height - MARGIN.top - MARGIN.bottom - FIGURE_HEADING - CAPTION,
     };
   }
 
@@ -384,7 +424,7 @@ class BookRenderer {
       this.familyOf,
       this.input.maxGenerations,
       area,
-      CHART,
+      this.chartMetrics,
     );
     return plans.map((plan, index) => {
       const root = this.model.memberById.get(plan.rootId)!;
@@ -396,7 +436,7 @@ class BookRenderer {
       return {
         number: index + 1,
         plan,
-        layout: layoutChart(plan, this.familyOf, area, CHART),
+        layout: layoutChart(plan, this.familyOf, area, this.chartMetrics),
         heading: `Đời ${root.generation}–${to}: ${who}${part}`,
         caption: `Hình ${index + 1}. Sơ đồ đời ${root.generation}–${to} từ ${who}${part}`,
       };
@@ -405,11 +445,13 @@ class BookRenderer {
 
   /** Trang mở đầu có chú giải, sau đó mỗi sơ đồ một trang, nằm giữa trang. */
   private charts() {
-    this.w.sectionTitle("Sơ đồ gia phả", { landscape: true });
+    this.w.sectionTitle("Sơ đồ gia phả", {
+      landscape: !this.horizontalCharts,
+    });
     this.chartLegend();
     const area = this.chartArea();
     for (const figure of this.figures) {
-      this.w.landscapePage();
+      this.chartPage();
       const top = this.doc.page.margins.top;
       this.w.mark(figure.heading, 2);
       this.doc.font(FONT.bold).fontSize(13.5).fillColor(COLORS.accentDeep);
@@ -443,10 +485,14 @@ class BookRenderer {
     swatch("Nữ", COLORS.female, COLORS.surface);
     swatch(capitalize(this.spousesWord), COLORS.unknown, COLORS.surfaceSoft);
     doc.y = y + 22;
+    const horizontal = this.horizontalCharts;
     this.w.paragraphs(
       `Mỗi sơ đồ vẽ tối đa ${this.input.maxGenerations} đời và nằm trên một trang riêng. ` +
-        `Người ở hàng cuối còn con cháu có ghi "xem h.N": con cháu của họ được vẽ tiếp ở hình N, bắt đầu từ chính người đó. ` +
-        `Người có nhiều ${this.spousesWord} thì con của từng người được nối xuống từ ô của người ${this.spousesWord} đó.`,
+        (horizontal
+          ? `Các đời xếp từ trái sang phải, anh chị em xếp từ trên xuống theo thứ tự anh trước em sau, ${this.spousesWord} đặt ngay dưới người trong họ. `
+          : "") +
+        `Người ở ${horizontal ? "cột" : "hàng"} cuối còn con cháu có ghi "xem h.N": con cháu của họ được vẽ tiếp ở hình N, bắt đầu từ chính người đó. ` +
+        `Người có nhiều ${this.spousesWord} thì con của từng người được nối ${horizontal ? "sang" : "xuống"} từ ô của người ${this.spousesWord} đó.`,
     );
     doc.y += 4;
     this.w.labeled("Số sơ đồ", String(this.figures.length));
@@ -461,29 +507,27 @@ class BookRenderer {
     doc.translate(left, top);
     doc.scale(scale);
     doc.lineWidth(0.9).strokeColor(COLORS.line).undash();
-    for (const link of layout.links) {
-      const xs = [link.anchorX, ...link.childXs];
-      doc
-        .moveTo(link.anchorX, link.anchorY)
-        .lineTo(link.anchorX, link.barY)
-        .stroke();
-      doc
-        .moveTo(Math.min(...xs), link.barY)
-        .lineTo(Math.max(...xs), link.barY)
-        .stroke();
-      for (const x of link.childXs)
-        doc.moveTo(x, link.barY).lineTo(x, link.childY).stroke();
-    }
-    // Đường hôn nhân: từ người trong họ sang lần lượt từng vợ/chồng.
+    for (const link of layout.links)
+      for (const { from, to } of link.lines)
+        doc.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke();
+    // Đường hôn nhân: từ người trong họ tới lần lượt từng vợ/chồng (sang phải khi dọc,
+    // xuống dưới khi ngang).
+    const horizontal = layout.direction === "horizontal";
     doc.lineWidth(1.1).strokeColor(COLORS.accentDeep);
     for (const block of layout.blocks) {
-      let from = block.x + W;
+      let previous = { x: block.x, y: block.y };
       for (const partner of block.partners) {
-        doc
-          .moveTo(from, block.y + H / 2)
-          .lineTo(partner.x, block.y + H / 2)
-          .stroke();
-        from = partner.x + W;
+        if (horizontal)
+          doc
+            .moveTo(previous.x + W / 2, previous.y + H)
+            .lineTo(partner.x + W / 2, partner.y)
+            .stroke();
+        else
+          doc
+            .moveTo(previous.x + W, previous.y + H / 2)
+            .lineTo(partner.x, partner.y + H / 2)
+            .stroke();
+        previous = partner;
       }
     }
     for (const block of layout.blocks) {
@@ -493,11 +537,11 @@ class BookRenderer {
         member.childIds.length > 0 && !expanded
           ? this.expandedIn.get(block.id)
           : undefined;
-      this.memberBox(member, block.x, block.y, elsewhere);
+      this.memberBox(member, block.x, block.y, elsewhere, horizontal);
       const partners = this.model.partners(block.id);
       block.partners.forEach((placed, index) => {
         const partner = partners.find((p) => p.person.id === placed.id)!;
-        this.partnerBox(partner, index, partners.length, placed.x, block.y);
+        this.partnerBox(partner, index, partners.length, placed.x, placed.y);
       });
     }
     doc.restore();
@@ -563,6 +607,7 @@ class BookRenderer {
     x: number,
     y: number,
     continuesIn: number | undefined,
+    horizontal: boolean,
   ) {
     const { doc } = this;
     this.box(member.person, x, y, COLORS.surface);
@@ -579,10 +624,14 @@ class BookRenderer {
       height: 9,
       ellipsis: true,
     });
+    // Đoạn chấm chỉ về phía con cháu: xuống dưới khi dọc, sang phải khi ngang.
+    const [fromX, fromY, toX, toY] = horizontal
+      ? [x + CHART.boxWidth, y + CHART.boxHeight / 2, x + CHART.boxWidth + 7, y + CHART.boxHeight / 2]
+      : [x + CHART.boxWidth / 2, y + CHART.boxHeight, x + CHART.boxWidth / 2, y + CHART.boxHeight + 7];
     doc.save();
     doc
-      .moveTo(x + CHART.boxWidth / 2, y + CHART.boxHeight)
-      .lineTo(x + CHART.boxWidth / 2, y + CHART.boxHeight + 7)
+      .moveTo(fromX, fromY)
+      .lineTo(toX, toY)
       .lineWidth(0.9)
       .dash(1.5, { space: 1.5 })
       .strokeColor(COLORS.accentDeep)

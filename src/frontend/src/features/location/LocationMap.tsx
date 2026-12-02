@@ -113,7 +113,7 @@ export function LocationMap({
       ref={containerRef}
       role="region"
       aria-label={label}
-      className={`relative isolate z-0 w-full overflow-hidden rounded-lg border border-border-default bg-[#e8eee9] ${editable ? "cursor-crosshair" : ""} ${className}`}
+      className={`relative isolate z-0 w-full overflow-hidden rounded-lg border border-border-default bg-neutral-200 ${editable ? "cursor-crosshair" : ""} ${className}`}
     />
   );
 }

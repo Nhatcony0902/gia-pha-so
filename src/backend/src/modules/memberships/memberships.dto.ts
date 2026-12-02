@@ -38,6 +38,7 @@ export class GrantDto {
 export class MemberPermissionsDto {
   @IsOptional() @IsBoolean() canCreateEvent?: boolean;
   @IsOptional() @IsBoolean() canContributeArchive?: boolean;
+  @IsOptional() @IsBoolean() canExport?: boolean;
 }
 
 export class MemberAccessDto {
@@ -53,6 +54,7 @@ export class MemberAccessDto {
   removeGrantIds?: string[];
   @IsOptional() @IsBoolean() canCreateEvent?: boolean;
   @IsOptional() @IsBoolean() canContributeArchive?: boolean;
+  @IsOptional() @IsBoolean() canExport?: boolean;
   /** Bật/tắt chế độ thay đổi phải được trưởng họ duyệt. */
   @IsOptional() @IsBoolean() requiresApproval?: boolean;
 }

@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   Copy,
   Eye,
+  FileSpreadsheet,
   GitBranch,
   GitBranchPlus,
   Globe,
@@ -87,11 +88,13 @@ type Descendants = (rootId: string) => Set<string>;
 
 /** Nhãn, icon và màu của từng loại thay đổi trong lịch sử. */
 const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
-  GRANT_ADDED: { label: "Giao quản lý nhánh", icon: GitBranchPlus, tone: "bg-[#e6efe9] text-accent-deep" },
+  GRANT_ADDED: { label: "Giao quản lý nhánh", icon: GitBranchPlus, tone: "bg-neutral-200 text-accent-deep" },
   GRANT_REMOVED: { label: "Thu hồi quản lý nhánh", icon: GitBranch, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   EVENT_CREATE_GRANTED: { label: "Cho phép tạo sự kiện", icon: CalendarPlus, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
   EVENT_CREATE_REVOKED: { label: "Bỏ quyền tạo sự kiện", icon: CalendarMinus, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   ARCHIVE_CONTRIBUTE_GRANTED: { label: "Cho phép đóng góp kho lưu trữ", icon: Archive, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
+  EXPORT_GRANTED: { label: "Cho phép xuất dữ liệu", icon: FileSpreadsheet, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
+  EXPORT_REVOKED: { label: "Bỏ quyền xuất dữ liệu", icon: FileSpreadsheet, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   ARCHIVE_CONTRIBUTE_REVOKED: { label: "Bỏ quyền đóng góp kho lưu trữ", icon: ArchiveX, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   APPROVAL_REQUIRED_ON: { label: "Bật chế độ cần trưởng họ duyệt", icon: ClipboardCheck, tone: "bg-[#fff4e0] text-[#7a571e]" },
   APPROVAL_REQUIRED_OFF: { label: "Tắt chế độ cần trưởng họ duyệt", icon: ClipboardCheck, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
@@ -100,7 +103,7 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   MEMBER_JOINED: { label: "Tham gia gia phả", icon: UserPlus, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_UNLINKED: { label: "Gỡ liên kết hồ sơ", icon: Unlink, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   MEMBER_REMOVED: { label: "Gỡ khỏi gia phả", icon: UserMinus, tone: "bg-[#fdf0ed] text-[#a33d32]" },
-  MEMBER_LEFT: { label: "Rời gia phả", icon: UserMinus, tone: "bg-[#f1f5f3] text-ink-soft" },
+  MEMBER_LEFT: { label: "Rời gia phả", icon: UserMinus, tone: "bg-neutral-100 text-ink-soft" },
   INVITATION_SENT: { label: "Gửi lời mời", icon: Mail, tone: "bg-[#fff4e0] text-[#7a571e]" },
   PERSON_DELETED: { label: "Xóa thành viên", icon: Trash2, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   RELATIONSHIP_DELETED: { label: "Xóa quan hệ", icon: Trash2, tone: "bg-[#fdf0ed] text-[#a33d32]" },
@@ -109,14 +112,14 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   ACCESS_REQUEST_SUBMITTED: { label: "Gửi yêu cầu phân quyền chờ duyệt", icon: ClipboardCheck, tone: "bg-[#fff4e0] text-[#7a571e]" },
   ACCESS_REQUEST_APPROVED: { label: "Duyệt yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   ACCESS_REQUEST_REJECTED: { label: "Từ chối yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#fdf0ed] text-[#a33d32]" },
-  ACCESS_REQUEST_CANCELLED: { label: "Rút lại yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#f1f5f3] text-ink-soft" },
+  ACCESS_REQUEST_CANCELLED: { label: "Rút lại yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-neutral-100 text-ink-soft" },
   CHANGESET_REJECTED: { label: "Từ chối bản nháp chỉnh sửa", icon: ClipboardCheck, tone: "bg-[#fdf0ed] text-[#a33d32]" },
 };
 const requestKindLabel: Record<string, string> = {
   INVITATION: "Lời mời",
   ACCESS_CHANGE: "Giao, thu hồi nhánh hoặc chế độ duyệt",
 };
-const fallbackAction = { label: "", icon: History, tone: "bg-[#f1f5f3] text-ink-soft" };
+const fallbackAction = { label: "", icon: History, tone: "bg-neutral-100 text-ink-soft" };
 
 /** Một dòng thay đổi cài đặt quy tắc: "Tên quy tắc: Cảnh báo → Áp dụng" hoặc "Tuổi thọ tối đa: 120 → 110". */
 function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
@@ -134,6 +137,7 @@ function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
 const reasonLabel: Record<string, string> = {
   GRANTOR_LOST_SCOPE: "Tự thu hồi vì người giao không còn quản lý nhánh này",
   DEFAULT_GRANT_REMOVED: "Bỏ quyền quản lý nhánh mặc định khi liên kết hồ sơ",
+  ACCOUNT_DELETED: "Tài khoản đã tự xóa",
 };
 
 /**
@@ -189,7 +193,7 @@ export function PermissionsPage() {
     return (
       <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-8 text-center">
         <div className="grid justify-items-center gap-2">
-          <span className="grid size-14 place-items-center rounded-full bg-[#e6efe9] text-accent-deep">
+          <span className="grid size-14 place-items-center rounded-full bg-neutral-200 text-accent-deep">
             <ShieldCheck size={26} />
           </span>
           <h1 className="m-0 font-display text-2xl">
@@ -361,7 +365,7 @@ function MemberRow({
   const { user } = useAuth();
   const isMe = member.userId === user?.id;
   return (
-    <article className="flex items-start gap-3 rounded-xl border border-border-default bg-white p-3 transition-colors hover:border-[#b7c8bf]">
+    <article className="flex items-start gap-3 rounded-xl border border-border-default bg-white p-3 transition-colors hover:border-neutral-550">
       <Avatar name={member.name} src={member.avatarUrl} size="md" />
       <div className="grid min-w-0 flex-1 gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -373,6 +377,11 @@ function MemberRow({
           {member.role !== "OWNER" && member.canCreateEvent && (
             <Badge tone="info" icon={CalendarPlus}>
               Tạo sự kiện
+            </Badge>
+          )}
+          {member.role !== "OWNER" && member.canExport && (
+            <Badge tone="info" icon={FileSpreadsheet}>
+              Được xuất dữ liệu
             </Badge>
           )}
           {member.role !== "OWNER" && !member.canContributeArchive && (
@@ -411,7 +420,7 @@ function MemberRow({
                 key={grant.id}
                 person={grant.person}
                 node={nodesById.get(grant.person.id)}
-                className="bg-[#f4f8f5]"
+                className="bg-neutral-50"
               />
             ))}
           </div>
@@ -470,6 +479,7 @@ function MemberEditDialog({
   const [canContributeArchive, setCanContributeArchive] = useState(
     member.canContributeArchive,
   );
+  const [canExport, setCanExport] = useState(member.canExport);
   const [requiresApproval, setRequiresApproval] = useState(member.requiresApproval);
   const approvalChanged =
     member.canChangeApproval && requiresApproval !== member.requiresApproval;
@@ -489,6 +499,7 @@ function MemberEditDialog({
     added.length > 0 ||
     (isOwner && canCreateEvent !== member.canCreateEvent) ||
     (isOwner && canContributeArchive !== member.canContributeArchive) ||
+    (isOwner && canExport !== member.canExport) ||
     approvalChanged;
 
   /** Chọn là thêm luôn. Nhánh con của nhánh vừa thêm bị bỏ vì đã nằm trong nhánh cha. */
@@ -519,6 +530,7 @@ function MemberEditDialog({
         ...(isOwner && canContributeArchive !== member.canContributeArchive
           ? { canContributeArchive }
           : {}),
+        ...(isOwner && canExport !== member.canExport ? { canExport } : {}),
         ...(approvalChanged ? { requiresApproval } : {}),
       }),
     onSuccess: ({ cascadedCount, requestId }) => {
@@ -635,7 +647,7 @@ function MemberEditDialog({
             <GitBranch size={18} className="text-accent-deep" /> Quản lý nhánh
           </h3>
           {visibleGrants.length + added.length > 0 ? (
-            <ul className="m-0 grid list-none divide-y divide-[#e6ece8] overflow-hidden rounded-xl border border-border-default bg-white p-0">
+            <ul className="m-0 grid list-none divide-y divide-neutral-250 overflow-hidden rounded-xl border border-border-default bg-white p-0">
               {visibleGrants.map((grant) =>
                 branchRow(
                   grant.person,
@@ -709,6 +721,21 @@ function MemberEditDialog({
               onChange={setCanContributeArchive}
               label="Được đóng góp kho lưu trữ"
               description="Tải ảnh, video, tài liệu, liên kết thẳng vào kho và tạo album. Tắt thì vẫn tải được ảnh hồ sơ của mình và ảnh sự kiện (nếu có quyền); các ảnh đó vẫn hiện trong kho."
+            />
+          </section>
+        )}
+
+        {isOwner && (
+          <section className="grid gap-3">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
+              <FileSpreadsheet size={18} className="text-accent-deep" /> Xuất dữ liệu
+            </h3>
+            <Switch
+              checked={canExport}
+              disabled={busy}
+              onChange={setCanExport}
+              label="Được xuất dữ liệu"
+              description="Xuất file Excel danh sách thành viên, quan hệ và xuất ảnh sơ đồ cây. File chỉ chứa những gì người này đang được xem; trường Riêng tư vẫn để trống."
             />
           </section>
         )}
@@ -870,7 +897,7 @@ function AccountAction({
       className={`flex cursor-pointer items-start gap-3 rounded-xl border border-border-default bg-white p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${danger ? "hover:not-disabled:border-[#d9a49d]" : "hover:not-disabled:border-focus"}`}
     >
       <span
-        className={`grid size-9 shrink-0 place-items-center rounded-full ${danger ? "bg-[#fdf0ed] text-[#a33d32]" : "bg-[#eef2ef] text-ink-soft"}`}
+        className={`grid size-9 shrink-0 place-items-center rounded-full ${danger ? "bg-[#fdf0ed] text-[#a33d32]" : "bg-neutral-150 text-ink-soft"}`}
       >
         <Icon size={16} />
       </span>
@@ -963,7 +990,7 @@ function VisibilityCard({
               className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-colors disabled:cursor-wait ${active ? "border-accent bg-[#fffaf0]" : "border-border-default bg-white hover:border-focus"}`}
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-full ${active ? "bg-accent text-[#182b27]" : "bg-[#eef2ef] text-ink-muted"}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-full ${active ? "bg-accent text-on-accent" : "bg-neutral-150 text-ink-muted"}`}
               >
                 <Icon size={18} />
               </span>
@@ -990,7 +1017,7 @@ function VisibilityCard({
           </a>
           <button
             type="button"
-            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-border-default bg-white text-ink-soft hover:bg-[#e6efe9]"
+            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-border-default bg-white text-ink-soft hover:bg-neutral-200"
             onClick={() => void copy()}
             aria-label="Sao chép đường dẫn công khai"
             title="Sao chép"

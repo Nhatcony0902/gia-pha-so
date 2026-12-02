@@ -53,7 +53,7 @@ export function ChangeRequestsPage() {
   const tabClass = (active: boolean) =>
     `inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors ${active ? "border-accent bg-[#fffaf0] text-ink" : "border-border-default bg-white text-ink-muted hover:border-focus"}`;
   const count = (value: number | undefined) => (
-    <span className="rounded-full bg-[#f1f5f3] px-2 text-xs">{value ?? 0}</span>
+    <span className="rounded-full bg-neutral-100 px-2 text-xs">{value ?? 0}</span>
   );
 
   if (graph.data && !isOwner)
@@ -107,7 +107,7 @@ export function ChangeRequestsPage() {
         <section className={`${surfaceCardClass} grid gap-4 p-5`}>
           <h2 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
             <ClipboardCheck size={18} className="text-accent-deep" /> Chờ duyệt
-            <span className="rounded-full bg-[#f1f5f3] px-2 text-sm">{list.data?.pending.length ?? 0}</span>
+            <span className="rounded-full bg-neutral-100 px-2 text-sm">{list.data?.pending.length ?? 0}</span>
           </h2>
           {list.isLoading && <p className="m-0 text-sm text-ink-subtle">Đang tải…</p>}
           {list.data && !list.data.pending.length && (
@@ -215,7 +215,7 @@ function RequestCard({
     <button
       type="button"
       onClick={onSelect}
-      className={`grid cursor-pointer gap-1.5 rounded-xl border bg-white p-3 text-left transition-colors hover:border-focus ${active ? "border-focus ring-2 ring-[#cfe3d9]" : "border-border-default"}`}
+      className={`grid cursor-pointer gap-1.5 rounded-xl border bg-white p-3 text-left transition-colors hover:border-focus ${active ? "border-focus ring-2 ring-brand-200" : "border-border-default"}`}
     >
       <span className="flex items-center gap-2">
         <Avatar name={request.author.name} size="xs" />
@@ -313,7 +313,7 @@ function RequestDetail({
           ))}
         </span>
       </header>
-      {draft.note && <p className="m-0 rounded-lg bg-[#f3f6f4] p-3 text-sm italic">“{draft.note}”</p>}
+      {draft.note && <p className="m-0 rounded-lg bg-neutral-50 p-3 text-sm italic">“{draft.note}”</p>}
       {overlaps.length > 0 && (
         <div className="grid gap-1 rounded-xl border border-[#cdd6f0] bg-[#eef1fb] p-3 text-sm text-[#3b4a8a]">
           <strong className="inline-flex items-center gap-1.5">

@@ -6,7 +6,7 @@ import { formLabelClass } from "../../lib/ui-classes";
 export type PickableEvent = { id: string; title: string; startAt: string };
 
 const chipClass =
-  "inline-flex max-w-full items-center gap-1 rounded-full bg-[#e6efe9] py-0.5 pr-1 pl-2.5 text-xs font-semibold text-accent-deep";
+  "inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-200 py-0.5 pr-1 pl-2.5 text-xs font-semibold text-accent-deep";
 
 /** Chọn nhiều người: chọn trong ô tìm kiếm, hiện thành các thẻ có nút bỏ. */
 export function PeopleTagPicker({

@@ -22,7 +22,7 @@ const MIN_SCALE = 0.1;
 const MAX_SCALE = 4;
 const clampScale = (k: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, k));
 const controlClass =
-  "grid size-8 cursor-pointer place-items-center border-b border-[#d6e0db] bg-white text-ink-soft last:border-b-0 hover:bg-surface-hover";
+  "grid size-8 cursor-pointer place-items-center border-b border-neutral-400 bg-white text-ink-soft last:border-b-0 hover:bg-surface-hover";
 
 /**
  * Khung SVG kéo để di chuyển, cuộn chuột để phóng to/thu nhỏ. Nội dung vẽ quanh gốc tọa độ
@@ -155,7 +155,7 @@ export const SvgPanZoom = forwardRef<
         )}
       </svg>
       {overlay}
-      <div className="absolute bottom-[0.8rem] left-[0.8rem] z-10 grid overflow-hidden rounded-lg border border-[#b6c8bf] shadow-sm">
+      <div className="absolute bottom-[0.8rem] left-[0.8rem] z-10 grid overflow-hidden rounded-lg border border-neutral-550 shadow-sm">
         <button type="button" className={controlClass} aria-label="Phóng to" onClick={() => zoomAt(1.25)}>
           <Plus size={15} />
         </button>

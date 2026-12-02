@@ -62,7 +62,7 @@ function Card({
     );
   if (!card.partners?.length) return main;
   return (
-    <div className="flex items-stretch gap-1 rounded-xl bg-[#eef3f0] p-1">
+    <div className="flex items-stretch gap-1 rounded-xl bg-neutral-150 p-1">
       {main}
       {card.partners.map((partner) => (
         <span key={partner} className="flex items-stretch gap-1">
@@ -92,7 +92,7 @@ export function KinshipDiagram({
   onSelect: (key: KinshipKey) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-card border border-border-default bg-[#f7faf8]">
+    <div className="overflow-x-auto rounded-card border border-border-default bg-neutral-25">
       <ol className="m-0 grid min-w-[44rem] list-none gap-0 p-0">
         {KINSHIP_DIAGRAM.map((row) => (
           <li

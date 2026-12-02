@@ -87,7 +87,7 @@ export function TermTable({
             type="checkbox"
             checked={onlyChanged}
             onChange={(event) => setOnlyChanged(event.target.checked)}
-            className="size-4 accent-[#52796e]"
+            className="size-4 accent-focus"
           />
           Chỉ hiện từ đã đổi ({changedCount})
         </label>
@@ -106,7 +106,7 @@ export function TermTable({
               >
                 {group.label}
               </h3>
-              <ul className="m-0 list-none divide-y divide-[#e7ede9] p-0">
+              <ul className="m-0 list-none divide-y divide-neutral-250 p-0">
                 {keys.map((key) => {
                   const value = overrides[key];
                   const fallback = defaultKinshipTerm(overrides, key);

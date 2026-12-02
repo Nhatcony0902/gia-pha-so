@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import {
   BadRequestException,
   ForbiddenException,
@@ -18,7 +19,14 @@ import type {
   TimelineResponse,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
-import { MailService } from "../mail/mail.service.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import {
+  eventCanceledMail,
+  eventReminderMail,
+  eventUpdatedMail,
+  formatDateTime,
+  webUrl,
+} from "../mail/mail-templates.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
 import {
   destroyAsset,
@@ -28,6 +36,7 @@ import {
 } from "../../common/cloudinary.js";
 import { destroyStoredFiles } from "../archive/assets.service.js";
 import { deathDateSolar, fullDateValue } from "@family-tree/shared-types/person";
+import { notificationCategory } from "@family-tree/shared-types/notifications";
 import { redactPerson } from "../access/person-privacy.js";
 import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 import type {
@@ -38,21 +47,30 @@ import type {
 } from "./events.dto.js";
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
+const eventPath = (treeId: string, eventId: string) =>
+  `/trees/${treeId}/events/${eventId}`;
+const READ_NOTIFICATION_TTL_MS = 90 * 24 * 60 * 60_000;
+const NOTIFICATION_CLEANUP_EVERY_MS = 60 * 60_000;
 
 @Injectable()
 export class EventsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventsService.name);
   private timer?: ReturnType<typeof setInterval>;
+  private lastNotificationCleanup = 0;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(MailService) private readonly mail: MailService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
   onModuleInit() {
-    const initial = setTimeout(() => void this.processDueEvents(), 5_000);
+    const tick = async () => {
+      await this.processDueEvents();
+      await this.cleanupNotifications();
+    };
+    const initial = setTimeout(() => void tick(), 5_000);
     initial.unref();
-    this.timer = setInterval(() => void this.processDueEvents(), 60_000);
+    this.timer = setInterval(() => void tick(), 60_000);
     this.timer.unref();
   }
 
@@ -378,10 +396,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         await tx.notification.deleteMany({
           where: {
             type: "EVENT_STARTED",
-            actionUrl: `/trees/${treeId}/events/${eventId}`,
+            actionUrl: eventPath(treeId, eventId),
           },
         });
-      await tx.familyEvent.update({
+      const saved = await tx.familyEvent.update({
         where: { id: eventId },
         data: {
           ...(body.title !== undefined ? { title: body.title.trim() } : {}),
@@ -396,9 +414,95 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           endAt,
           ...(startChanged ? { notifiedAt: null } : {}),
         },
+        include: {
+          tree: { select: { name: true } },
+          guests: {
+            where: { acceptedAt: { not: null }, declinedAt: null },
+            select: { email: true, userId: true },
+          },
+        },
       });
+      await this.notifyEventUpdated(tx, current, saved, userId);
     });
     return this.detail(treeId, eventId, userId);
+  }
+
+  /**
+   * Báo khách đã nhận lời khi tiêu đề, thời gian hoặc địa điểm đổi (thông báo và email).
+   * Đổi mô tả, loại sự kiện thì không báo.
+   */
+  private async notifyEventUpdated(
+    tx: Prisma.TransactionClient,
+    before: { title: string; startAt: Date; endAt: Date | null; location: string | null },
+    after: {
+      id: string;
+      treeId: string;
+      title: string;
+      startAt: Date;
+      endAt: Date | null;
+      location: string | null;
+      tree: { name: string };
+      guests: Array<{ email: string; userId: string | null }>;
+    },
+    actorId: string,
+  ) {
+    const time = (value: Date | null) => (value ? formatDateTime(value) : "Không có");
+    const changes = [
+      before.title !== after.title && {
+        label: "Tên",
+        before: before.title,
+        after: after.title,
+      },
+      before.startAt.getTime() !== after.startAt.getTime() && {
+        label: "Bắt đầu",
+        before: time(before.startAt),
+        after: time(after.startAt),
+      },
+      (before.endAt?.getTime() ?? null) !== (after.endAt?.getTime() ?? null) && {
+        label: "Kết thúc",
+        before: time(before.endAt),
+        after: time(after.endAt),
+      },
+      (before.location ?? "") !== (after.location ?? "") && {
+        label: "Địa điểm",
+        before: before.location || "Chưa có",
+        after: after.location || "Chưa có",
+      },
+    ].filter((change): change is { label: string; before: string; after: string } =>
+      Boolean(change),
+    );
+    const guests = after.guests.filter((guest) => guest.userId !== actorId);
+    if (!changes.length || !guests.length) return;
+    const path = eventPath(after.treeId, after.id);
+    const userIds = [
+      ...new Set(guests.flatMap((guest) => (guest.userId ? [guest.userId] : []))),
+    ];
+    if (userIds.length)
+      await tx.notification.createMany({
+        data: userIds.map((guestUserId) => ({
+          userId: guestUserId,
+          type: "EVENT_UPDATED",
+          sourceType: "FAMILY_TREE",
+          sourceName: after.tree.name,
+          title: `Sự kiện có thay đổi: ${after.title}`,
+          message: changes
+            .map((change) => `${change.label}: ${change.before} → ${change.after}`)
+            .join(". "),
+          actionUrl: path,
+        })),
+      });
+    await this.outbox.enqueue(
+      guests.map((guest) =>
+        eventUpdatedMail({
+          email: guest.email,
+          eventTitle: after.title,
+          treeName: after.tree.name,
+          changes,
+          url: webUrl(path),
+        }),
+      ),
+      tx,
+    );
   }
 
   async remove(treeId: string, eventId: string, userId: string) {
@@ -410,17 +514,73 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.familyEvent.findFirst({
         where: { id: eventId, treeId },
-        select: { coverPublicId: true },
+        select: {
+          coverPublicId: true,
+          title: true,
+          startAt: true,
+          location: true,
+          tree: { select: { name: true } },
+          // Người đã từ chối không cần biết sự kiện bị hủy.
+          guests: {
+            where: { declinedAt: null },
+            select: { email: true, userId: true },
+          },
+        },
       }),
     ]);
-    const result = await this.prisma.familyEvent.deleteMany({
-      where: { id: eventId, treeId },
-    });
-    if (!result.count)
-      throw new NotFoundException({
-        code: "EVENT_NOT_FOUND",
-        message: "Không tìm thấy sự kiện",
+    const path = eventPath(treeId, eventId);
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.familyEvent.deleteMany({
+        where: { id: eventId, treeId },
       });
+      if (!result.count || !event)
+        throw new NotFoundException({
+          code: "EVENT_NOT_FOUND",
+          message: "Không tìm thấy sự kiện",
+        });
+      // Thông báo cũ trỏ tới trang sự kiện đã xóa: không còn việc gì để làm.
+      await tx.notification.updateMany({
+        where: { actionUrl: path, readAt: null },
+        data: { readAt: new Date() },
+      });
+      // Sự kiện đã diễn ra thì xóa chỉ là dọn dữ liệu, không báo "hủy".
+      if (event.startAt <= new Date()) return;
+      const guests = event.guests.filter((guest) => guest.userId !== userId);
+      if (!guests.length) return;
+      const actor = await tx.user.findUnique({
+        where: { id: userId },
+        select: { name: true },
+      });
+      const actorName = actor?.name ?? "Người tổ chức";
+      const userIds = [
+        ...new Set(guests.flatMap((guest) => (guest.userId ? [guest.userId] : []))),
+      ];
+      if (userIds.length)
+        await tx.notification.createMany({
+          data: userIds.map((guestUserId) => ({
+            userId: guestUserId,
+            type: "EVENT_CANCELED",
+            sourceType: "FAMILY_TREE",
+            sourceName: event.tree.name,
+            title: `Sự kiện đã bị hủy: ${event.title}`,
+            message: `${actorName} đã hủy sự kiện dự kiến lúc ${formatDateTime(event.startAt)}.`,
+            actionUrl: `/trees/${treeId}/timeline`,
+          })),
+        });
+      await this.outbox.enqueue(
+        guests.map((guest) =>
+          eventCanceledMail({
+            email: guest.email,
+            eventTitle: event.title,
+            treeName: event.tree.name,
+            startAt: event.startAt,
+            location: event.location,
+            canceledByName: actorName,
+          }),
+        ),
+        tx,
+      );
+    });
     // Dọn file sau khi đã xóa trong DB; lỗi thì chỉ còn sót file trên Cloudinary.
     await destroyStoredFiles(
       [
@@ -852,12 +1012,15 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
             ),
           ),
         ];
-        const claimed = await this.prisma.$transaction(async (tx) => {
+        // Đánh dấu đã nhắc, tạo thông báo và xếp hàng email trong một giao dịch: email lỗi thì hàng
+        // đợi gửi lại, không bị mất như khi gửi thẳng sau khi đã đánh dấu.
+        await this.prisma.$transaction(async (tx) => {
           const result = await tx.familyEvent.updateMany({
             where: { id: event.id, notifiedAt: null },
             data: { notifiedAt: new Date() },
           });
-          if (result.count && acceptedUserIds.length)
+          if (!result.count) return;
+          if (acceptedUserIds.length)
             await tx.notification.createMany({
               data: acceptedUserIds.map((userId) => ({
                 userId,
@@ -866,33 +1029,24 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
                 sourceName: event.tree.name,
                 title: `Sự kiện đang diễn ra: ${event.title}`,
                 message: "",
-                actionUrl: `/trees/${event.treeId}/events/${event.id}`,
+                actionUrl: eventPath(event.treeId, event.id),
               })),
               skipDuplicates: true,
             });
-          return result;
-        });
-        if (!claimed.count) continue;
-        const url = `${process.env.WEB_ORIGIN ?? "http://localhost:5173"}/trees/${event.treeId}/events/${event.id}`;
-        const results = await Promise.allSettled(
-          event.guests.map((guest) =>
-            this.mail.sendEventReminder({
-              email: guest.email,
-              eventTitle: event.title,
-              treeName: event.tree.name,
-              startAt: event.startAt,
-              location: event.location,
-              url,
-            }),
-          ),
-        );
-        const failed = results.filter(
-          (result) => result.status === "rejected",
-        ).length;
-        if (failed)
-          this.logger.warn(
-            `Could not send ${failed} reminder email(s) for event ${event.id}`,
+          await this.outbox.enqueue(
+            event.guests.map((guest) =>
+              eventReminderMail({
+                email: guest.email,
+                eventTitle: event.title,
+                treeName: event.tree.name,
+                startAt: event.startAt,
+                location: event.location,
+                url: webUrl(eventPath(event.treeId, event.id)),
+              }),
+            ),
+            tx,
           );
+        });
       }
 
       const ended = await this.prisma.familyEvent.findMany({
@@ -932,7 +1086,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
                 sourceName: event.tree.name,
                 title: `Sự kiện đã kết thúc: ${event.title}`,
                 message: "",
-                actionUrl: `/trees/${event.treeId}/events/${event.id}`,
+                actionUrl: eventPath(event.treeId, event.id),
               })),
               skipDuplicates: true,
             });
@@ -946,17 +1100,38 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Xóa thông báo đã đọc quá 90 ngày, tối đa mỗi giờ một lần. */
+  async cleanupNotifications(now = new Date()) {
+    if (now.getTime() - this.lastNotificationCleanup < NOTIFICATION_CLEANUP_EVERY_MS) return 0;
+    this.lastNotificationCleanup = now.getTime();
+    try {
+      const result = await this.prisma.notification.deleteMany({
+        where: { readAt: { lt: new Date(now.getTime() - READ_NOTIFICATION_TTL_MS) } },
+      });
+      return result.count;
+    } catch (error) {
+      this.logger.error(
+        "Could not clean up old notifications",
+        error instanceof Error ? error.stack : String(error),
+      );
+      return 0;
+    }
+  }
+
   async notifications(userId: string): Promise<NotificationListResponse> {
-    await this.processDueEvents();
-    const notifications = await this.prisma.notification.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    });
+    const [notifications, unreadCount] = await Promise.all([
+      this.prisma.notification.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      }),
+      this.prisma.notification.count({ where: { userId, readAt: null } }),
+    ]);
     return {
       notifications: notifications.map((item) => ({
         id: item.id,
         type: item.type,
+        category: notificationCategory(item.type),
         sourceType: item.sourceType,
         sourceName: item.sourceName,
         title: item.title,
@@ -965,7 +1140,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         readAt: iso(item.readAt),
         createdAt: item.createdAt.toISOString(),
       })),
-      unreadCount: notifications.filter((item) => !item.readAt).length,
+      unreadCount,
     };
   }
 

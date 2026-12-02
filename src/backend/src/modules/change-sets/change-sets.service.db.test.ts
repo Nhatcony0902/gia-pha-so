@@ -383,6 +383,7 @@ describe("ChangeSetsService: xuất bản, gửi duyệt, rút lại", { skip: !
 describe("ChangeRequestsService: trưởng họ duyệt, từ chối", { skip: !dbTestsEnabled }, () => {
   let fx: DbFixture;
   let requests: import("./change-requests.service.js").ChangeRequestsService;
+  const queued: Array<{ kind: string; to: string }> = [];
   let khang: string;
   let tho: string;
   let a: string;
@@ -391,7 +392,11 @@ describe("ChangeRequestsService: trưởng họ duyệt, từ chối", { skip: !
   before(async () => {
     fx = await createDbFixture();
     const { ChangeRequestsService } = await import("./change-requests.service.js");
-    requests = new ChangeRequestsService(fx.prisma, fx.access, fx.drafts);
+    requests = new ChangeRequestsService(fx.prisma, fx.access, fx.drafts, {
+      enqueue: async (message: { kind: string; to: string }) => {
+        queued.push({ kind: message.kind, to: message.to });
+      },
+    } as never);
     khang = (await fx.trees.createPerson(fx.treeId, fx.ownerId, { fullName: "Lê Đình Khang", gender: "MALE" })).id;
     tho = (
       await fx.trees.createPerson(fx.treeId, fx.ownerId, {
@@ -456,6 +461,8 @@ describe("ChangeRequestsService: trưởng họ duyệt, từ chối", { skip: !
     const { draft } = await fx.drafts.getDraft(fx.treeId, b);
     assert.equal(draft!.status, "DRAFT");
     assert.equal(draft!.rejection?.reason, "Nơi sinh đúng là Nam Định");
+    const author = await fx.prisma.user.findUniqueOrThrow({ where: { id: b } });
+    assert.deepEqual(queued, [{ kind: "CHANGE_REJECTED", to: author.email }]);
     assert.equal((await requests.list(fx.treeId, fx.ownerId)).pending.length, 0);
     await assert.rejects(
       requests.approve(fx.treeId, fromB.id, fx.ownerId, {}),

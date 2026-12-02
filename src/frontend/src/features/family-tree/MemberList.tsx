@@ -6,8 +6,9 @@ import {
   formatPartialDate,
 } from "@family-tree/shared-types/person";
 import { Columns3, FilterX, ListFilter } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { PageHeading } from "../../components/PageHeader";
+import type { SheetData } from "./excel-export";
 import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
@@ -102,6 +103,31 @@ const normalizeSearch = (value: unknown) =>
     .toLocaleLowerCase("vi")
     .trim();
 
+/**
+ * Sheet "Thành viên" của file Excel: mọi người, theo các cột `keys` (mặc định: cột hiển thị mặc
+ * định). Không có cột "Bạn gọi là" vì giá trị đó phụ thuộc người xem.
+ */
+export function memberSheet(persons: PersonListItem[], keys?: Key[]): SheetData {
+  const chosen = allColumns.filter(
+    (column) =>
+      column.key !== "kinship" && (keys ? keys.includes(column.key) : column.default),
+  );
+  return {
+    name: "Thành viên",
+    headers: ["Mã số", ...chosen.map((column) => column.label)],
+    rows: persons.map((person) => {
+      const row: MemberRow = { ...person, kinship: null };
+      return [
+        person.code,
+        ...chosen.map((column) => {
+          const text = format(valueOf(row, column.key), column);
+          return text === "—" ? "" : text;
+        }),
+      ];
+    }),
+  };
+}
+
 const defaultColumnWidth = (key: Key) => (key === "fullName" ? 320 : 180);
 const minColumnWidth = (key: Key) => (key === "fullName" ? 200 : 112);
 
@@ -110,10 +136,13 @@ export function MemberList({
   onSelectPerson,
   sidebarOpen,
   kinshipOf,
+  exportRef,
 }: {
   treeId: string;
   onSelectPerson: (id: string) => void;
   sidebarOpen: boolean;
+  /** Gắn hàm tạo sheet Excel: mọi người trong gia phả, chỉ gồm các cột đang bật. */
+  exportRef?: MutableRefObject<(() => SheetData) | null>;
   /** Cách "tôi" gọi từng người. Không truyền (chưa gắn hồ sơ) thì ẩn cột "Bạn gọi là". */
   kinshipOf?: (personId: string) => string | null;
 }) {
@@ -163,6 +192,14 @@ export function MemberList({
   const activeFilterCount = columns.filter((column) =>
     isFilterActive(filters[column.key]),
   ).length;
+  const allPersons = query.data?.persons;
+  useEffect(() => {
+    if (!exportRef) return;
+    exportRef.current = allPersons ? () => memberSheet(allPersons, visible) : null;
+    return () => {
+      exportRef.current = null;
+    };
+  }, [allPersons, exportRef, visible]);
   const tableWidth =
     64 +
     activeColumns.reduce(
@@ -283,7 +320,7 @@ export function MemberList({
                       />
                     ))}
                   </div>
-                  <div className="mt-2 flex justify-end border-t border-[#e4ebe7] pt-2">
+                  <div className="mt-2 flex justify-end border-t border-neutral-250 pt-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -299,7 +336,7 @@ export function MemberList({
                         });
                         setOpen(null);
                       }}
-                      className="rounded-lg bg-ink-strong px-4 py-2 text-sm font-bold text-white hover:bg-[#203b34]"
+                      className="rounded-lg bg-ink-strong px-4 py-2 text-sm font-bold text-white hover:bg-ink"
                     >
                       Áp dụng
                     </button>
@@ -353,7 +390,7 @@ export function MemberList({
                         onClick={() =>
                           setOpen(open === column.key ? null : column.key)
                         }
-                        className={`grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent hover:bg-white ${isFilterActive(filters[column.key]) ? "text-accent-deep" : "text-[#60746a]"}`}
+                        className={`grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent hover:bg-white ${isFilterActive(filters[column.key]) ? "text-accent-deep" : "text-neutral-800"}`}
                       >
                         <ListFilter size={15} />
                       </button>
@@ -405,7 +442,7 @@ export function MemberList({
                           ),
                         }));
                       }}
-                      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:top-1/4 after:right-0.5 after:h-1/2 after:w-px after:bg-[#aebfb6] hover:after:bg-focus focus-visible:outline-2 focus-visible:outline-focus"
+                      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:top-1/4 after:right-0.5 after:h-1/2 after:w-px after:bg-neutral-600 hover:after:bg-focus focus-visible:outline-2 focus-visible:outline-focus"
                     />
                     {open === column.key && (
                       <ColumnFilterPopup
@@ -454,7 +491,7 @@ export function MemberList({
                   onKeyDown={(event) =>
                     event.key === "Enter" && onSelectPerson(person.id)
                   }
-                  className={`cursor-pointer border-t border-[#e0e7e3] hover:bg-[#edf4f0] focus:bg-[#edf4f0] focus:outline-none ${person.isDeceased ? "bg-[repeating-linear-gradient(-45deg,rgba(111,123,117,0.05),rgba(111,123,117,0.05)_5px,transparent_5px,transparent_10px)] text-[#68756f] saturate-[.65]" : ""}`}
+                  className={`cursor-pointer border-t border-neutral-300 hover:bg-neutral-150 focus:bg-neutral-150 focus:outline-none ${person.isDeceased ? "bg-[repeating-linear-gradient(-45deg,rgba(111,123,117,0.05),rgba(111,123,117,0.05)_5px,transparent_5px,transparent_10px)] text-neutral-800 saturate-[.65]" : ""}`}
                 >
                   <td className="px-4 py-3 text-center tabular-nums text-ink-subtle">
                     {index + 1}
@@ -462,7 +499,7 @@ export function MemberList({
                   {activeColumns.map((column) => (
                     <td
                       key={column.key}
-                      className="min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3"
+                      className="min-w-0 overflow-hidden border-l border-neutral-150 px-4 py-3"
                     >
                       {column.key === "fullName" ? (
                         <span className="flex min-w-0 items-center gap-2">

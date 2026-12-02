@@ -13,6 +13,7 @@ import {
   MessagesSquare,
   Network,
   ScrollText,
+  Settings,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -56,6 +57,8 @@ export type GeneralNavItem = {
 export const generalNavItems: GeneralNavItem[] = [
   { to: "/profile", label: "Thông tin cá nhân", Icon: UserRound },
   { to: "/settings/kinship", label: "Cách xưng hô", Icon: MessagesSquare },
+  // `end`: không sáng khi đang ở /settings/kinship (đã có mục riêng).
+  { to: "/settings", label: "Cài đặt", Icon: Settings, end: true },
 ];
 
 /** Chỉ hiện với quản trị viên hệ thống (AuthUser.isAdmin). */

@@ -68,7 +68,7 @@ import {
 
 const hintClass = "m-0 text-sm text-ink-subtle";
 const listItemClass =
-  "flex items-center gap-3 rounded-lg bg-[#f3f7f5] p-2.5 text-ink-strong no-underline transition-colors hover:bg-[#e6eee9]";
+  "flex items-center gap-3 rounded-lg bg-neutral-50 p-2.5 text-ink-strong no-underline transition-colors hover:bg-neutral-200";
 /** Nút nổi trên ảnh đại diện: nền trắng mờ để đọc được trên mọi ảnh. */
 const coverButtonClass =
   "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 text-sm font-semibold text-ink shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60";
@@ -185,7 +185,7 @@ function ClampedParagraphs({ text }: { text: string }) {
 function EmptyList({ Icon, children }: { Icon: LucideIcon; children: ReactNode }) {
   return (
     <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
-      <Icon size={24} className="text-[#a3b1aa]" />
+      <Icon size={24} className="text-neutral-600" />
       <p className={hintClass}>{children}</p>
     </div>
   );
@@ -452,7 +452,7 @@ export function TreeOverviewPage() {
             {/* min-w-0, grid-cols-1: chữ dài không xuống dòng (dòng phụ cắt "…") không kéo cột rộng ra. */}
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
               <section className={`${surfaceCardClass} overflow-hidden`}>
-                <div className="relative aspect-[16/10] bg-[#eef3ee]">
+                <div className="relative aspect-[16/10] bg-neutral-150">
                   {profile.coverUrl ? (
                     <img
                       src={profile.coverUrl}
@@ -535,7 +535,7 @@ export function TreeOverviewPage() {
                       </p>
                     </div>
                   )}
-                  <dl className="m-0 grid gap-2.5 border-t border-[#e4ebe7] pt-4 text-sm">
+                  <dl className="m-0 grid gap-2.5 border-t border-neutral-250 pt-4 text-sm">
                     <MetaRow Icon={Crown} label="Tổ tiên đời đầu">
                       {data.founder ? (
                         <Link
@@ -763,7 +763,7 @@ export function TreeOverviewPage() {
                           </span>
                           <ChevronRight
                             size={15}
-                            className="shrink-0 text-[#82938b]"
+                            className="shrink-0 text-neutral-700"
                           />
                         </Link>
                       </li>
@@ -786,7 +786,7 @@ export function TreeOverviewPage() {
                 to={`/trees/${treeId}/book`}
               />
               {data.latestBook ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-[#f3f7f5] p-2.5">
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-50 p-2.5">
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-accent-deep ring-1 ring-[#ead9b9]">
                     <FileText size={17} />
                   </span>

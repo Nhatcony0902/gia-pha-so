@@ -153,10 +153,10 @@ function CategoryPicker({
               />
             ))}
           </div>
-          <div className="mt-2 flex justify-end border-t border-[#e4ebe7] pt-2">
+          <div className="mt-2 flex justify-end border-t border-neutral-250 pt-2">
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-ink-strong px-4 py-2 text-sm font-bold text-white hover:bg-[#203b34]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-ink-strong px-4 py-2 text-sm font-bold text-white hover:bg-ink"
               onClick={() => {
                 onChange(draft);
                 setOpen(false);
@@ -188,7 +188,7 @@ function CalendarEntry({
       id={`calendar-entry-${entry.id}`}
       to={to}
       onClick={(event) => event.stopPropagation()}
-      className={`block w-full min-w-0 overflow-hidden rounded-md border border-l-[3px] px-2 py-1.5 text-ink no-underline transition-colors ${selected ? "border-focus bg-[#e9f1ed]" : "border-transparent bg-[#f5f8f6] hover:bg-[#e9f1ed]"}`}
+      className={`block w-full min-w-0 overflow-hidden rounded-md border border-l-[3px] px-2 py-1.5 text-ink no-underline transition-colors ${selected ? "border-focus bg-neutral-200" : "border-transparent bg-neutral-50 hover:bg-neutral-200"}`}
       style={{
         borderLeftColor: selected
           ? "var(--color-focus)"
@@ -294,7 +294,7 @@ function CalendarPanel({
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="min-w-[48rem]">
-          <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-border-default bg-[#f3f7f4] text-center text-xs font-bold text-ink-subtle">
+          <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-border-default bg-neutral-50 text-center text-xs font-bold text-ink-subtle">
             {["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "CN"].map(
               (label) => (
                 <div key={label} className="py-2.5">
@@ -313,7 +313,7 @@ function CalendarPanel({
                 <div
                   key={date.toISOString()}
                   onClick={inMonth ? () => onDateSelect(date) : undefined}
-                  className={`min-w-0 p-2 transition-colors ${isSelected ? "cursor-pointer border border-focus bg-[#f8fbf9]" : `border-r border-b border-border-default ${inMonth ? "cursor-pointer bg-white hover:bg-[#f8fbf9]" : "bg-[#f3f5f4] text-[#9aa7a1]"}`}`}
+                  className={`min-w-0 p-2 transition-colors ${isSelected ? "cursor-pointer border border-focus bg-neutral-25" : `border-r border-b border-border-default ${inMonth ? "cursor-pointer bg-white hover:bg-neutral-25" : "bg-neutral-100 text-neutral-650"}`}`}
                 >
                   <div className="mb-2 flex items-start justify-between gap-1">
                     <button
@@ -321,7 +321,7 @@ function CalendarPanel({
                       aria-label={`Chuyển đến ngày ${dayFormat.format(date)}`}
                       disabled={!inMonth}
                       onClick={() => onDateSelect(date)}
-                      className={`grid size-7 place-items-center rounded-full border-0 text-sm font-bold ${inMonth ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" : "cursor-default"} ${isToday ? "bg-[#285f51] text-white" : "bg-transparent text-inherit"}`}
+                      className={`grid size-7 place-items-center rounded-full border-0 text-sm font-bold ${inMonth ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" : "cursor-default"} ${isToday ? "bg-brand-800 text-white" : "bg-transparent text-inherit"}`}
                     >
                       {date.getDate()}
                     </button>
@@ -367,7 +367,7 @@ function TimelineRow({
     <>
       <span
         aria-hidden="true"
-        className="absolute top-1/2 -left-5 z-10 h-px w-5 bg-[#78978a]"
+        className="absolute top-1/2 -left-5 z-10 h-px w-5 bg-neutral-700"
       />
       <span
         aria-hidden="true"
@@ -384,10 +384,10 @@ function TimelineRow({
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") onFocus();
       }}
-      className={`group relative mb-2 flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 outline-none transition-colors last:mb-0 hover:bg-[#f8fbf9] focus-visible:border-focus ${selected ? "border-focus bg-[#f8fbf9]" : "border-border-default bg-white hover:border-[#9eb4aa]"}`}
+      className={`group relative mb-2 flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 outline-none transition-colors last:mb-0 hover:bg-neutral-25 focus-visible:border-focus ${selected ? "border-focus bg-neutral-25" : "border-border-default bg-white hover:border-neutral-600"}`}
     >
       {marker}
-      <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#e1ebe6] text-ink-subtle">
+      <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-neutral-250 text-ink-subtle">
         {entry.imageUrl ? (
           <img src={entry.imageUrl} alt="" className="size-full object-cover" />
         ) : entry.kind === "EVENT" ? (
@@ -519,7 +519,7 @@ export function TimelinePage() {
           { label: "Dòng thời gian" },
         ]}
       >
-        <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-[#5d7167] min-[801px]:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-neutral-800 min-[801px]:w-auto">
           <span>{query.data?.entries.length ?? 0} dấu mốc</span>
           {query.data?.canCreateEvent && (
             <div className="flex items-center gap-2">
@@ -624,7 +624,7 @@ export function TimelinePage() {
               className={`${surfaceCardClass} flex h-[min(38rem,calc(100dvh-8rem))] min-h-[28rem] min-w-0 flex-col overflow-hidden xl:h-full xl:min-h-0`}
               aria-label="Danh sách dòng thời gian"
             >
-              <header className="flex shrink-0 items-center justify-between border-b border-border-default bg-[#f8faf9] px-4 py-3">
+              <header className="flex shrink-0 items-center justify-between border-b border-border-default bg-neutral-25 px-4 py-3">
                 <div>
                   <h2 className="m-0 font-display text-lg">Timeline</h2>
                 </div>
@@ -637,7 +637,7 @@ export function TimelinePage() {
                   </div>
                 )}
                 <div
-                  className={`relative min-h-full py-3 ${filtered.length ? "before:absolute before:top-0 before:bottom-0 before:left-[7.25rem] before:z-0 before:block before:w-px before:bg-[#78978a] before:content-['']" : ""}`}
+                  className={`relative min-h-full py-3 ${filtered.length ? "before:absolute before:top-0 before:bottom-0 before:left-[7.25rem] before:z-0 before:block before:w-px before:bg-neutral-700 before:content-['']" : ""}`}
                 >
                   {groups.map((group) => (
                     <section
@@ -645,7 +645,7 @@ export function TimelinePage() {
                       id={`timeline-day-${group.date}`}
                       className="relative z-10 grid grid-cols-[6rem_minmax(0,1fr)] gap-6 px-4 pb-4 last:pb-1"
                     >
-                      <div className="sticky top-2 z-10 self-start rounded-lg bg-[#edf3f0] px-2 py-2 text-right">
+                      <div className="sticky top-2 z-10 self-start rounded-lg bg-neutral-150 px-2 py-2 text-right">
                         <time
                           className="block font-display text-sm font-bold text-ink"
                           dateTime={group.date}

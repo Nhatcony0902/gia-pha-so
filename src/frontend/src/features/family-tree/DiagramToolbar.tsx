@@ -11,6 +11,8 @@ import {
   type DiagramPreferences,
 } from "@family-tree/shared-types/diagram";
 import {
+  ArrowDown,
+  ArrowRight,
   Crosshair,
   Filter,
   LayoutGrid,
@@ -31,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
 import { StyledCheckbox } from "./ListFilterControls";
+import type { TreeDirection } from "./layout";
 import { normalizeSearch, type FamilyModel } from "./model";
 import { genderLabel, genderSymbol, readableText } from "./person-style";
 import {
@@ -64,6 +67,15 @@ export const chartOptions: ReadonlyArray<{
   { value: "tree", label: "Cây phả hệ", icon: <ListTree size={15} /> },
   { value: "radial", label: "Cây tỏa tròn", icon: <Network size={15} /> },
   { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
+];
+
+export const treeDirectionOptions: ReadonlyArray<{
+  value: TreeDirection;
+  label: string;
+  icon: JSX.Element;
+}> = [
+  { value: "vertical", label: "Dọc", icon: <ArrowDown size={15} /> },
+  { value: "horizontal", label: "Ngang", icon: <ArrowRight size={15} /> },
 ];
 
 /** Người khớp chuỗi tìm (họ tên, tên thường gọi, mã số), không phân biệt dấu. */
@@ -400,7 +412,7 @@ function ColorPanel({
     { key: "other", gender: "OTHER" },
   ];
   const optionClass = (selected: boolean) =>
-    `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-[#eef5f1] font-bold" : "border-transparent hover:bg-surface-hover"}`;
+    `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-neutral-150 font-bold" : "border-transparent hover:bg-surface-hover"}`;
   return (
     <div className="grid gap-3">
       <div role="radiogroup" aria-label="Bộ màu" className="grid gap-1">
@@ -581,7 +593,12 @@ export function DiagramToolbar({
   canMeView,
   panelOpen,
   onPanelToggle,
+  treeDirection,
+  onTreeDirectionChange,
 }: {
+  /** Hướng sơ đồ cây (chỉ hiện nút khi đang xem Cây phả hệ). */
+  treeDirection: TreeDirection;
+  onTreeDirectionChange: (direction: TreeDirection) => void;
   /** Bảng thông tin bên phải đang mở (ẩn/hiện như menu). Không truyền thì không có nút. */
   panelOpen?: boolean | undefined;
   onPanelToggle?: (() => void) | undefined;
@@ -667,6 +684,14 @@ export function DiagramToolbar({
             ref={endRef}
             className="ml-auto flex shrink-0 items-center gap-2 group-data-[wrap=true]/toolbar:ml-0 group-data-[wrap=true]/toolbar:gap-1"
           >
+            {chart === "tree" && (
+              <Segmented<TreeDirection>
+                label="Hướng sơ đồ cây"
+                value={treeDirection}
+                onChange={onTreeDirectionChange}
+                options={treeDirectionOptions}
+              />
+            )}
             <Segmented
               label="Kiểu sơ đồ"
               value={chart}

@@ -160,7 +160,7 @@ function PersonButton({
   return (
     <button
       type="button"
-      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-[#f0f5f2] p-2 text-left text-ink-strong transition-colors hover:bg-[#e3ece7] focus-visible:outline-2 focus-visible:outline-focus"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-neutral-100 p-2 text-left text-ink-strong transition-colors hover:bg-neutral-250 focus-visible:outline-2 focus-visible:outline-focus"
       onClick={() => onSelect(person.id)}
       aria-label={accessibleDetails}
     >
@@ -185,7 +185,7 @@ function PersonButton({
           {year}
         </small>
       )}
-      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-[#82938b]" />
+      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-neutral-700" />
     </button>
   );
 }
@@ -201,7 +201,7 @@ export function KinshipBadge({
   if (kinship.isMe)
     return (
       <div className={className}>
-        <span className="inline-flex rounded-full bg-[#e3eee8] px-2.5 py-1 text-xs font-semibold text-[#2f5a4c]">
+        <span className="inline-flex rounded-full bg-neutral-250 px-2.5 py-1 text-xs font-semibold text-brand-800">
           Đây là bạn
         </span>
       </div>
@@ -398,7 +398,7 @@ export function PersonSidebar({
             <section>
               <SectionTitle Icon={IdCard}>Thông tin</SectionTitle>
               {rows.length ? (
-                <dl className="m-0 divide-y divide-[#e6ece8] rounded-xl border border-border-default px-3">
+                <dl className="m-0 divide-y divide-neutral-250 rounded-xl border border-border-default px-3">
                   {rows.map(([label, value]) => (
                     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2" key={label}>
                       <dt className="text-[0.78rem] text-ink-subtle">{label}</dt>

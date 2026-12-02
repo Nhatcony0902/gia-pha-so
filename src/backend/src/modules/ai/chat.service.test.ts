@@ -69,6 +69,7 @@ const fakeAccess = {
       personId: null,
       canCreateEvent: false,
       canContributeArchive: false,
+      canExport: false,
     };
   },
   async load(treeId: string, userId: string) {

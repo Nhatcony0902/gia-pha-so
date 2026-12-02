@@ -19,6 +19,7 @@ import type {
   SunburstView,
 } from "./chart-types";
 import { ExportDialog } from "./ExportDialog";
+import type { TreeDirection } from "./layout";
 import {
   DiagramToolbar,
   filtersActive,
@@ -138,6 +139,8 @@ export function FamilyDiagram({
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<DiagramFilters>(NO_FILTERS);
   const [focus, setFocus] = useState(false);
+  // Không lưu: mỗi lần mở trang đều bắt đầu với cây dọc.
+  const [treeDirection, setTreeDirection] = useState<TreeDirection>("vertical");
   const [centerRequest, setCenterRequest] = useState<ChartProps["centerRequest"]>(null);
 
   const hidden = useMemo(() => hiddenByCollapse(model, view.collapsed), [model, view.collapsed]);
@@ -275,6 +278,7 @@ export function FamilyDiagram({
     branches,
     generationBranches,
     preferences,
+    treeDirection,
     details,
     showKinship,
     callOf: kinship.callOf,
@@ -349,6 +353,8 @@ export function FamilyDiagram({
         canMeView={kinship.linked}
         panelOpen={panelOpen}
         onPanelToggle={onPanelToggle}
+        treeDirection={treeDirection}
+        onTreeDirectionChange={setTreeDirection}
       />
       <div className="relative min-h-0 min-w-0 overflow-hidden">
         <Chart {...chartProps} />
@@ -357,9 +363,12 @@ export function FamilyDiagram({
         <ExportDialog
           treeName={graph.tree.name}
           chart={preferences.chart}
+          treeDirection={treeDirection}
           {...(exportView.sunburst ? { sunburst: exportView.sunburst } : {})}
           preparing={needsDetails && preferences.chart === "tree" && persons.isLoading}
-          renderChart={(exportMode) => <Chart {...exportProps} exportMode={exportMode} />}
+          renderChart={(exportMode, direction) => (
+            <Chart {...exportProps} treeDirection={direction} exportMode={exportMode} />
+          )}
           onClose={() => setExportView(null)}
         />
       )}

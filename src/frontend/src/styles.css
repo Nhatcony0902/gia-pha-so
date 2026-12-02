@@ -30,9 +30,96 @@
   --color-status-danger: #ed806d;
   --color-status-pending: #d7a95d;
 
+  /* Chữ đậm trên nền accent (nút chính). */
+  --color-on-accent: #182b27;
+
+  /*
+   * Thang màu trung tính theo tông của theme: nền, viền, chữ phụ. Thay cho bảng neutral mặc định
+   * của Tailwind. Dùng thay mã hex viết cứng để đổi theme thì mọi chỗ đổi theo.
+   */
+  --color-neutral-*: initial;
+  --color-neutral-25: #f8faf9;
+  --color-neutral-50: #f4f7f5;
+  --color-neutral-100: #f1f5f3;
+  --color-neutral-150: #eef3f0;
+  --color-neutral-200: #e8f0ec;
+  --color-neutral-250: #e4ebe7;
+  --color-neutral-300: #e0e7e3;
+  --color-neutral-350: #dbe4df;
+  --color-neutral-400: #d6e0db;
+  --color-neutral-450: #c9d5cf;
+  --color-neutral-500: #bdccc4;
+  --color-neutral-550: #b5c6bd;
+  --color-neutral-600: #a9b7b0;
+  --color-neutral-650: #9aa7a1;
+  --color-neutral-700: #82938b;
+  --color-neutral-750: #788982;
+  --color-neutral-800: #63756d;
+  --color-neutral-850: #56655e;
+  --color-neutral-900: #4b5852;
+  --color-neutral-950: #3a4540;
+
+  /* Tông thương hiệu đậm hơn thang trung tính: nền thông báo chưa đọc, vòng chọn, chữ nhấn. */
+  --color-brand-50: #edf6f1;
+  --color-brand-100: #e2f0e8;
+  --color-brand-200: #cfe3d9;
+  --color-brand-700: #2f6f5c;
+  --color-brand-800: #2f5a4c;
+
   --radius-control: 0.5rem;
   --radius-card: 0.75rem;
   --radius-pill: 9999px;
+}
+
+/*
+ * Theme "Xanh dương + vàng" (ocean-gold): ghi đè các token tông xanh rêu ở @theme, giữ nguyên
+ * accent vàng và màu trạng thái. Sinh từ bộ mặc định: cùng độ sáng, tông 212°, bão hoà cao hơn;
+ * độ tương phản chữ/nền bằng hoặc cao hơn bộ mặc định. Theme mặc định (forest-gold) không cần
+ * khối riêng. `data-theme` đặt trên <html> (xem index.html và ThemeProvider).
+ */
+:root[data-theme="ocean-gold"] {
+  --color-ink: #10243b;
+  --color-ink-strong: #203650;
+  --color-ink-soft: #2c4562;
+  --color-ink-muted: #5c6978;
+  --color-ink-subtle: #6c7987;
+  --color-ink-label: #4b5d71;
+  --color-surface-soft: #f9fafb;
+  --color-surface-page: #eceff3;
+  --color-surface-raised: #e2e7ec;
+  --color-surface-hover: #eceff3;
+  --color-border-default: #c8d0d9;
+  --color-border-control: #c6ced7;
+  --color-focus: #3b6391;
+  --color-outline: #3b6391;
+  --color-on-accent: #122031;
+
+  --color-neutral-25: #f8f9fa;
+  --color-neutral-50: #f3f5f8;
+  --color-neutral-100: #f0f3f6;
+  --color-neutral-150: #edf0f4;
+  --color-neutral-200: #e7ecf1;
+  --color-neutral-250: #e3e7ec;
+  --color-neutral-300: #dfe3e8;
+  --color-neutral-350: #d9dfe6;
+  --color-neutral-400: #d4dbe2;
+  --color-neutral-450: #c7ced7;
+  --color-neutral-500: #bac4cf;
+  --color-neutral-550: #b2bdc9;
+  --color-neutral-600: #a7afb9;
+  --color-neutral-650: #98a0a9;
+  --color-neutral-700: #7f8a96;
+  --color-neutral-750: #75808c;
+  --color-neutral-800: #5e6b7a;
+  --color-neutral-850: #525d6a;
+  --color-neutral-900: #47515c;
+  --color-neutral-950: #373f48;
+
+  --color-brand-50: #ebf1f8;
+  --color-brand-100: #e0e8f2;
+  --color-brand-200: #ccd8e7;
+  --color-brand-700: #1c4c82;
+  --color-brand-800: #224267;
 }
 
 /*
@@ -88,16 +175,16 @@
 .react-flow__controls,
 .react-flow__minimap {
   overflow: hidden;
-  border: 1px solid #b6c8bf;
+  border: 1px solid var(--color-neutral-550);
   border-radius: 0.5rem;
 }
 
 .react-flow__controls-button {
-  border-color: #d6e0db;
+  border-color: var(--color-neutral-400);
 }
 
 .react-flow__edge-textbg {
-  fill: #f8faf9;
+  fill: var(--color-neutral-25);
 }
 
 .react-flow__edge-text {

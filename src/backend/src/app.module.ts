@@ -21,6 +21,8 @@ import { ProfileSyncModule } from "./modules/profile/profile-sync.module.js";
 import { AdminModule } from "./modules/admin/admin.module.js";
 import { HistoryModule } from "./modules/history/history.module.js";
 import { ChangeSetsModule } from "./modules/change-sets/change-sets.module.js";
+import { RemindersModule } from "./modules/reminders/reminders.module.js";
+import { AccountModule } from "./modules/account/account.module.js";
 
 @Module({
   imports: [
@@ -29,6 +31,7 @@ import { ChangeSetsModule } from "./modules/change-sets/change-sets.module.js";
     AccessModule,
     MailModule,
     AuthModule,
+    AccountModule,
     TreesModule,
     MembershipsModule,
     EventsModule,
@@ -43,6 +46,7 @@ import { ChangeSetsModule } from "./modules/change-sets/change-sets.module.js";
     AdminModule,
     HistoryModule,
     ChangeSetsModule,
+    RemindersModule,
     HealthModule,
   ],
   providers: [

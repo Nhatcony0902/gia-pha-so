@@ -758,7 +758,7 @@ export function PersonDetailPage() {
                     {pendingImages.map((image, index) => (
                       <figure
                         key={`${image.file.name}-${image.file.lastModified}-${index}`}
-                        className="group relative m-0 aspect-square overflow-hidden rounded-lg bg-[#e7ede9]"
+                        className="group relative m-0 aspect-square overflow-hidden rounded-lg bg-neutral-250"
                       >
                         <img
                           src={image.previewUrl}
@@ -908,7 +908,7 @@ export function PersonDetailPage() {
         </PageBreadcrumbBar>
         <PageHeading title="Hồ sơ thành viên" className="mb-5" />
         {(treeView.isDraft || draftPerson) && (
-          <div className="mb-5 grid justify-items-start gap-2 rounded-xl border border-[#cfe0d6] bg-[#f3f8f5] p-3 text-sm text-ink-soft">
+          <div className="mb-5 grid justify-items-start gap-2 rounded-xl border border-neutral-400 bg-neutral-50 p-3 text-sm text-ink-soft">
             <span>
               Đang xem bản nháp. Thay đổi hồ sơ này vào bản nháp, xuất bản (hoặc được trưởng họ duyệt) mới ghi vào gia phả.
               {person.mappedToMe && " Hồ sơ của chính bạn thì lưu thẳng, không qua bản nháp."}
@@ -923,7 +923,7 @@ export function PersonDetailPage() {
           </p>
         )}
         {person.mappedToMe && (
-          <p className="mt-0 mb-5 rounded-xl border border-border-default bg-[#eef6f0] p-3 text-sm">
+          <p className="mt-0 mb-5 rounded-xl border border-border-default bg-brand-50 p-3 text-sm">
             Đây là hồ sơ của bạn. Bấm nút Công khai/Riêng tư cạnh từng trường khi chỉnh sửa
             để chọn thông tin nào người khác thấy được. Trưởng họ cũng không
             thấy các trường Riêng tư của bạn.
@@ -983,7 +983,7 @@ export function PersonDetailPage() {
                       <Link
                         key={`${relative.relationshipId}-${relative.role}`}
                         to={viewHref(`/trees/${treeId}/persons/${relative.person.id}`, treeView)}
-                        className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
+                        className="flex min-w-0 items-center gap-2 rounded-lg bg-neutral-100 p-2 text-ink-strong no-underline transition-colors hover:bg-neutral-250"
                       >
                         <Avatar
                           name={relative.person.fullName}
@@ -1002,7 +1002,7 @@ export function PersonDetailPage() {
                         </span>
                         <ChevronRight
                           aria-hidden="true"
-                          className="size-3.5 shrink-0 text-[#82938b]"
+                          className="size-3.5 shrink-0 text-neutral-700"
                         />
                       </Link>
                     ))}

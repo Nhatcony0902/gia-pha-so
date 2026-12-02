@@ -20,6 +20,7 @@ import type {
   BookFile,
   BookPaperSize,
   BookSection,
+  ChartDirection,
 } from "@family-tree/shared-types";
 import {
   Download,
@@ -70,6 +71,10 @@ const defaultOrder: BookSection[] = [
   "rules",
   "index",
 ];
+const chartDirectionLabels: Record<ChartDirection, string> = {
+  vertical: "sơ đồ dọc",
+  horizontal: "sơ đồ ngang",
+};
 /** Phần lấy nội dung từ trang tổng quan: chưa có thì chỉ dẫn sang đó để bổ sung. */
 const profileSections = new Set<BookSection>(["intro", "rules"]);
 
@@ -263,7 +268,7 @@ function BookViewer({
             <Download size={16} /> Tải xuống
           </button>
         </div>
-        <div className="grid h-[min(72dvh,52rem)] place-items-center overflow-hidden rounded-xl border border-border-default bg-[#e3ebe7]">
+        <div className="grid h-[min(72dvh,52rem)] place-items-center overflow-hidden rounded-xl border border-border-default bg-surface-raised">
           {url ? (
             <iframe
               src={url}
@@ -299,6 +304,8 @@ export function BookPage() {
   const [name, setName] = useState<string | null>(null);
   const [paperSize, setPaperSize] = useState<BookPaperSize>("A4");
   const [maxGenerations, setMaxGenerations] = useState(3);
+  const [chartDirection, setChartDirection] =
+    useState<ChartDirection>("vertical");
   const [includePhotos, setIncludePhotos] = useState(false);
   const [order, setOrder] = useState<BookSection[]>(defaultOrder);
   /** Phần người dùng đã bỏ chọn. Phần không có dữ liệu luôn bị bỏ, không chọn lại được. */
@@ -407,6 +414,7 @@ export function BookPage() {
       name: fileName.trim(),
       paperSize,
       maxGenerations,
+      chartDirection,
       includePhotos,
       sections,
     });
@@ -435,7 +443,7 @@ export function BookPage() {
                 className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 border-0 bg-transparent p-0 text-left text-ink"
                 onClick={() => setViewing(file)}
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e6efe9] text-accent-deep">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-200 text-accent-deep">
                   <FileText size={18} />
                 </span>
                 <span className="grid min-w-0 gap-0.5 text-sm">
@@ -448,7 +456,8 @@ export function BookPage() {
                     {file.paperSize}
                   </span>
                   <span className="text-xs text-ink-subtle">
-                    {file.maxGenerations} đời mỗi sơ đồ
+                    {file.maxGenerations} đời mỗi sơ đồ ·{" "}
+                    {chartDirectionLabels[file.chartDirection]}
                     {file.includePhotos ? " · có ảnh" : ""}
                     {file.createdBy ? ` · tạo bởi ${file.createdBy.name}` : ""}
                   </span>
@@ -597,6 +606,23 @@ export function BookPage() {
                   đời {2 * maxGenerations - 1}–{3 * maxGenerations - 2}…
                 </p>
               </div>
+              <ChoiceGroup
+                label="Hướng sơ đồ"
+                value={chartDirection}
+                onChange={setChartDirection}
+                options={[
+                  {
+                    value: "vertical",
+                    label: "Dọc",
+                    hint: "Các đời từ trên xuống, anh chị em từ trái sang phải. In trang khổ ngang.",
+                  },
+                  {
+                    value: "horizontal",
+                    label: "Ngang",
+                    hint: "Các đời từ trái sang phải, anh chị em từ trên xuống. In trang khổ dọc.",
+                  },
+                ]}
+              />
               <fieldset className="m-0 grid gap-2 border-0 p-0">
                 <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">
                   Các phần cần in
@@ -649,7 +675,7 @@ export function BookPage() {
                   phải tải ảnh.
                 </p>
               </div>
-              <div className="flex justify-end border-t border-[#e4ebe7] pt-4">
+              <div className="flex justify-end border-t border-neutral-250 pt-4">
                 <button
                   type="button"
                   className={compactPrimaryButtonClass}

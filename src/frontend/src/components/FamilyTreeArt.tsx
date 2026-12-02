@@ -66,7 +66,8 @@ export function FamilyTreeArt({
           cx={x}
           cy={y}
           r={r}
-          fill={index === 0 ? "#d7a95d" : dark ? "#1f3d34" : "#fffaf0"}
+          fill={index === 0 ? "#d7a95d" : "#fffaf0"}
+          style={dark && index !== 0 ? { fill: "var(--color-ink)" } : undefined}
           stroke="currentColor"
           strokeOpacity={dark ? 0.85 : 0.4}
           strokeWidth={dark ? 1.4 : 1.5}

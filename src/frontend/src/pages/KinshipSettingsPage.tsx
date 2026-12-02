@@ -74,7 +74,7 @@ function ChoiceItem({
       type="button"
       onClick={onSelect}
       aria-current={selected ? "true" : undefined}
-      className={`grid w-full cursor-pointer gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-focus ${selected ? "border-focus bg-[#e8f0ec]" : "border-transparent bg-transparent hover:bg-surface-hover"}`}
+      className={`grid w-full cursor-pointer gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-focus ${selected ? "border-focus bg-neutral-200" : "border-transparent bg-transparent hover:bg-surface-hover"}`}
     >
       <span className="flex items-center gap-2">
         <strong className="min-w-0 flex-1 truncate text-sm text-ink">{title}</strong>
@@ -470,7 +470,7 @@ export function KinshipSettingsPage() {
 
             {view === "diagram" ? (
               <>
-                <div className="min-h-10 rounded-lg bg-[#f3f7f5] px-3 py-2">
+                <div className="min-h-10 rounded-lg bg-neutral-50 px-3 py-2">
                   <QuickEdit
                     termKey={selectedKey}
                     overrides={overrides}

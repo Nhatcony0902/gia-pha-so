@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 const toneClass = {
-  neutral: "border-[#d5e0da] bg-[#f1f5f3] text-ink-soft",
+  neutral: "border-neutral-400 bg-neutral-100 text-ink-soft",
   accent: "border-[#ecd3a6] bg-[#fff4e0] text-[#7a571e]",
   success: "border-[#bfdcc9] bg-[#eaf6ee] text-[#2f6b45]",
   info: "border-[#cdd6f0] bg-[#eef1fb] text-[#3b4a8a]",
@@ -40,7 +40,7 @@ export function Badge({
 export function CodeBadge({ code }: { code: number | null | undefined }) {
   if (!code) return null;
   return (
-    <span className="inline-flex shrink-0 items-center rounded-md bg-[#eef2ef] px-1.5 py-px font-mono text-[0.7rem] font-semibold text-ink-muted">
+    <span className="inline-flex shrink-0 items-center rounded-md bg-neutral-150 px-1.5 py-px font-mono text-[0.7rem] font-semibold text-ink-muted">
       #{code}
     </span>
   );

@@ -37,8 +37,27 @@ const initialsOf = (name: string) =>
 /** Chữ dài thì xuống dòng (kể cả giữa từ), không bao giờ bị cắt. */
 const wrapClass = "[overflow-wrap:anywhere]";
 
+/**
+ * Cạnh thẻ của từng điểm nối. Dọc: cha mẹ ở trên, con ở dưới, vợ chồng hai bên. Ngang: cha mẹ
+ * bên trái, con bên phải, vợ chồng trên dưới. `pairStart`/`pairEnd` là phía người đứng trước/sau
+ * trong cặp vợ chồng.
+ */
+const verticalHandles = {
+  child: Position.Top,
+  parent: Position.Bottom,
+  pairStart: Position.Left,
+  pairEnd: Position.Right,
+};
+const horizontalHandles = {
+  child: Position.Left,
+  parent: Position.Right,
+  pairStart: Position.Top,
+  pairEnd: Position.Bottom,
+};
+
 function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyFlowNode>) {
-  const { preferences, details, showKinship, interactive } = useDiagramContext();
+  const { preferences, details, showKinship, interactive, horizontal } = useDiagramContext();
+  const handles = horizontal ? horizontalHandles : verticalHandles;
   const fields = new Set(preferences.fields);
   const content = cardContent(person, details.get(person.id), fields);
   const sexColor = genderColor(preferences.colors, person.gender);
@@ -52,7 +71,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
   const mark = person.draftMark ?? null;
   const removed = mark === "REMOVED";
   const borderClass = person.selectedPerson
-    ? "border-[#2f6d5f]"
+    ? "border-brand-700"
     : mark
       ? `${markTone[mark].border} ${mark === "ADDED" || removed ? "border-dashed" : ""}`
       : person.isMe
@@ -60,8 +79,8 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
       : showKinship && person.lineage
         ? "border-[#d9b26a]"
         : deceased
-          ? "border-[#9aa69f]"
-          : "border-[#b5c6bd]";
+          ? "border-neutral-650"
+          : "border-neutral-550";
   const shadowClass = person.selectedPerson
     ? "shadow-[0_10px_24px_-8px_rgba(24,51,46,0.45)] -translate-y-0.5"
     : "shadow-[0_1px_3px_rgba(24,51,46,0.1)]";
@@ -71,7 +90,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
 
   return (
     <article
-      className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-[#e9eceb] text-[#46524c]" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : removed ? "opacity-60" : ""}`}
+      className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-neutral-200 text-neutral-900" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : removed ? "opacity-60" : ""}`}
       style={{ width, minHeight: height }}
       aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
     >
@@ -94,17 +113,17 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
           {call}
         </span>
       )}
-      <Handle id="child-target" type="target" position={Position.Top} />
+      <Handle id="child-target" type="target" position={handles.child} />
       <Handle
         id="pair-target-left"
         type="target"
-        position={Position.Left}
+        position={handles.pairStart}
         className="family-horizontal-handle"
       />
       <Handle
         id="pair-source-left"
         type="source"
-        position={Position.Left}
+        position={handles.pairStart}
         className="family-horizontal-handle"
       />
       <div
@@ -133,7 +152,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
         )}
         <div className="grid min-w-0 flex-1" style={{ rowGap: CARD.rowGap }}>
           <strong
-            className={`font-bold ${wrapClass} ${deceased ? "text-[#3f4a45]" : "text-ink"}`}
+            className={`font-bold ${wrapClass} ${deceased ? "text-neutral-950" : "text-ink"}`}
             style={{ fontSize: CARD.name.size, lineHeight: `${CARD.name.line}px` }}
           >
             {content.name}
@@ -141,7 +160,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
           <span className="flex min-w-0 items-start" style={{ gap: CARD.metaGap }}>
             {content.code && (
               <span
-                className={`shrink-0 rounded-[5px] font-semibold ${deceased ? "bg-[#d6dcd9] text-[#34403a]" : "bg-[#e4ece8] text-ink-strong"}`}
+                className={`shrink-0 rounded-[5px] font-semibold ${deceased ? "bg-neutral-400 text-neutral-950" : "bg-neutral-250 text-ink-strong"}`}
                 style={{
                   fontSize: CARD.chip.size,
                   lineHeight: `${CARD.chip.height}px`,
@@ -166,7 +185,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
             </span>
             {content.meta && (
               <span
-                className={`min-w-0 flex-1 ${wrapClass} ${deceased ? "text-[#4f5b55]" : "text-ink-muted"}`}
+                className={`min-w-0 flex-1 ${wrapClass} ${deceased ? "text-neutral-900" : "text-ink-muted"}`}
                 style={{ fontSize: CARD.meta.size, lineHeight: `${CARD.meta.line}px` }}
               >
                 {content.meta}
@@ -175,7 +194,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
           </span>
           {content.status && (
             <small
-              className={`w-fit rounded-full font-bold ${deceased ? "bg-[#56615b] text-white" : "bg-[#dcf2e4] text-[#1f6e45]"}`}
+              className={`w-fit rounded-full font-bold ${deceased ? "bg-neutral-850 text-white" : "bg-[#dcf2e4] text-[#1f6e45]"}`}
               style={{
                 fontSize: CARD.status.size,
                 lineHeight: `${CARD.status.height}px`,
@@ -189,7 +208,7 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
       </div>
       {content.rows.length > 0 && (
         <dl
-          className={`m-0 grid content-start border-t ${deceased ? "border-[#d3d9d6]" : "border-[#e3ebe7]"}`}
+          className={`m-0 grid content-start border-t ${deceased ? "border-neutral-400" : "border-surface-raised"}`}
           style={{
             marginLeft: CARD.padLeft,
             marginRight: CARD.padRight,
@@ -207,10 +226,10 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
                 lineHeight: `${CARD.detail.line}px`,
               }}
             >
-              <dt className={`shrink-0 ${deceased ? "text-[#5c6862]" : "text-ink-subtle"}`}>
+              <dt className={`shrink-0 ${deceased ? "text-neutral-850" : "text-ink-subtle"}`}>
                 {label}
               </dt>
-              <dd className={`m-0 min-w-0 flex-1 ${wrapClass} ${deceased ? "text-[#34403a]" : "text-ink-strong"}`}>
+              <dd className={`m-0 min-w-0 flex-1 ${wrapClass} ${deceased ? "text-neutral-950" : "text-ink-strong"}`}>
                 {value}
               </dd>
             </div>
@@ -220,16 +239,16 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
       <Handle
         id="pair-target-right"
         type="target"
-        position={Position.Right}
+        position={handles.pairEnd}
         className="family-horizontal-handle"
       />
       <Handle
         id="pair-source-right"
         type="source"
-        position={Position.Right}
+        position={handles.pairEnd}
         className="family-horizontal-handle"
       />
-      <Handle id="parent-source" type="source" position={Position.Bottom} />
+      <Handle id="parent-source" type="source" position={handles.parent} />
     </article>
   );
 }
