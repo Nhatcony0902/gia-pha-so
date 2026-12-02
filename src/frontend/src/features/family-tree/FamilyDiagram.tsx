@@ -1,5 +1,4 @@
 import type { DraftChanges, FamilyTreeGraph } from "@family-tree/shared-types";
-import { isDiagramDetailField } from "@family-tree/shared-types/diagram";
 import { useTreePersons } from "../drafts/view";
 import {
   useCallback,
@@ -128,7 +127,8 @@ export function FamilyDiagram({
 }) {
   const { preferences, update } = useDiagramPreferences();
   const model = useMemo(() => buildFamilyModel(graph), [graph]);
-  const needsDetails = preferences.fields.some(isDiagramDetailField);
+  // Phần đầu thẻ luôn có email (nằm trong hồ sơ đầy đủ), nên sơ đồ cây luôn cần tải hồ sơ.
+  const needsDetails = true;
   const persons = useTreePersons(treeId, needsDetails && preferences.chart === "tree");
   const details = useMemo(
     () => new Map((persons.data?.persons ?? []).map((person) => [person.id, person])),

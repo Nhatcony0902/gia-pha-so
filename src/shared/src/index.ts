@@ -1088,10 +1088,18 @@ export interface AiBranchSummaryRequest {
   instruction?: string;
 }
 
-export interface AiAssistResponse {
-  text: string;
-  /** Số lượt hỏi AI còn lại hôm nay (dùng chung với Hỏi đáp AI). */
+/** Hạn mức hỏi AI trong ngày của tài khoản (dùng chung giữa Hỏi đáp AI và AI viết giúp). */
+export interface AiQuotaResponse {
+  /** Số lượt hỏi AI còn lại hôm nay. */
   remainingToday: number;
+  /** Tổng số lượt hỏi AI mỗi ngày. */
+  dailyQuestions: number;
+  /** Thời điểm hạn mức được làm mới (ISO 8601). */
+  resetsAt: string;
+}
+
+export interface AiAssistResponse extends AiQuotaResponse {
+  text: string;
 }
 
 // ── Trích người và quan hệ từ ảnh, PDF gia phả (Task 21) ─────────────────
@@ -1577,6 +1585,8 @@ export interface ChatContextResponse {
     questionMaxLength: number;
     dailyQuestions: number;
     remainingToday: number;
+    /** Thời điểm hạn mức câu hỏi được làm mới (ISO 8601). */
+    resetsAt: string;
     /** Dung lượng tối đa của ảnh gửi kèm (byte, sau khi giải mã base64). */
     imageMaxBytes: number;
     dailyImages: number;

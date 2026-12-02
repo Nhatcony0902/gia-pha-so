@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type {
+  AiQuotaResponse,
   ChatAbout,
   ChatContextResponse,
   ChatConversationDetail,
@@ -94,6 +95,9 @@ export const CONVERSATION_LIST_LIMIT = 100;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+/** Số đếm theo ngày UTC (dayKey), nên hạn mức làm mới lúc 0 giờ UTC hôm sau. */
+const resetsAt = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_MS).toISOString();
 
 export { trimHistory };
 
@@ -114,7 +118,6 @@ export function suggestionsFor(hasMe: boolean) {
       : ["Ai là cụ tổ đời đầu của dòng họ?"]),
     "Ai sống thọ nhất trong dòng họ?",
     "Dòng họ có bao nhiêu người, mấy đời?",
-    "Ai trong họ từng đi bộ đội?",
   ];
 }
 
@@ -362,9 +365,24 @@ export class ChatService {
     const now = new Date();
     const used = await this.consumeQuota(userId, attachment, now);
     const day = dayKey(now);
+    const limit = this.dailyLimit();
     return {
-      remainingToday: Math.max(0, this.dailyLimit() - used.questions),
+      remainingToday: Math.max(0, limit - used.questions),
+      dailyQuestions: limit,
+      resetsAt: resetsAt(day),
       refund: () => this.store.decrementUsage(userId, day, attachment),
+    };
+  }
+
+  /** Hạn mức hỏi AI hôm nay của tài khoản, không trừ lượt (hiện trong khung AI viết giúp). */
+  async questionQuota(userId: string, now = new Date()): Promise<AiQuotaResponse> {
+    const day = dayKey(now);
+    const used = await this.store.usage(userId, day);
+    const limit = this.dailyLimit();
+    return {
+      remainingToday: Math.max(0, limit - used.questions),
+      dailyQuestions: limit,
+      resetsAt: resetsAt(day),
     };
   }
 
@@ -403,6 +421,7 @@ export class ChatService {
     aboutRequest: ChatAbout | null = null,
   ): Promise<ChatContextResponse> {
     const context = await this.askContext(treeId, userId);
+    const day = dayKey(new Date());
     const [tree, me, used, about] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
@@ -414,7 +433,7 @@ export class ChatService {
             select: { id: true, fullName: true },
           })
         : null,
-      this.store.usage(userId, dayKey(new Date())),
+      this.store.usage(userId, day),
       aboutRequest
         ? resolveAbout(this.prisma, treeId, aboutRequest, context.mePersonId)
         : null,
@@ -434,6 +453,7 @@ export class ChatService {
         questionMaxLength: QUESTION_MAX_LENGTH,
         dailyQuestions: limit,
         remainingToday: Math.max(0, limit - used.questions),
+        resetsAt: resetsAt(day),
         imageMaxBytes: CHAT_IMAGE_MAX_BYTES,
         dailyImages: imageLimit,
         remainingImagesToday: Math.max(0, imageLimit - used.images),

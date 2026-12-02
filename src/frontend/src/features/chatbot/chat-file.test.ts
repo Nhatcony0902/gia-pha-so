@@ -31,7 +31,7 @@ describe("tệp gửi kèm câu hỏi", () => {
 
   it("báo trước khi gửi: tệp không có chữ, hoặc dài quá thì nói rõ số ký tự (không tự cắt)", () => {
     assert.match(textProblem("", 100)!, /Không đọc được chữ/);
-    assert.match(textProblem("x".repeat(120), 100)!, /120 ký tự, tối đa 100/);
+    assert.match(textProblem("x".repeat(120), 100)!, /120\/100 ký tự/);
     assert.equal(textProblem("x".repeat(100), 100), null);
   });
 

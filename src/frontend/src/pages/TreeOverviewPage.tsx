@@ -70,8 +70,11 @@ const hintClass = "m-0 text-sm text-ink-subtle";
 const listItemClass =
   "flex items-center gap-3 rounded-lg bg-neutral-50 p-2.5 text-ink-strong no-underline transition-colors hover:bg-neutral-200";
 /** Nút nổi trên ảnh đại diện: nền trắng mờ để đọc được trên mọi ảnh. */
-const coverButtonClass =
-  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 text-sm font-semibold text-ink shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60";
+const coverButtonBaseClass =
+  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60";
+const coverButtonClass = `${coverButtonBaseClass} border-white/50 bg-white/55 text-ink hover:bg-white/80`;
+/** Nút xóa ảnh: cùng khung với nút đổi ảnh nhưng tông đỏ. */
+const coverDangerButtonClass = `${coverButtonBaseClass} border-white/30 bg-[#b91c1c]/65 text-white hover:not-disabled:bg-[#b91c1c]/85`;
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
@@ -127,14 +130,14 @@ const textSections: Array<{
   },
   {
     key: "clanRules",
-    title: "Quy ước của dòng họ",
+    title: "Quy ước dòng họ",
     hint: "Ngày họp họ, việc giỗ chạp, trách nhiệm của con cháu…",
   },
 ];
 
 function Paragraphs({ text }: { text: string }) {
   return (
-    <div className="grid gap-2 text-sm leading-6 text-ink-soft">
+    <div className="grid gap-2 text-sm leading-6 text-ink">
       {text
         .split(/\n\s*\n/)
         .map((paragraph) => paragraph.trim())
@@ -478,7 +481,7 @@ export function TreeOverviewPage() {
                       {profile.coverUrl && (
                         <button
                           type="button"
-                          className={`${coverButtonClass} border-[#f0c9c2] text-[#b23a2c] hover:bg-[#fff1ee] hover:text-[#8f2a1e]`}
+                          className={coverDangerButtonClass}
                           disabled={cover.isPending}
                           title="Xóa ảnh đại diện"
                           onClick={async () => {
@@ -608,8 +611,11 @@ export function TreeOverviewPage() {
                   title="Thông tin chung"
                   className=""
                 />
-                {textSections.map((section) => (
-                  <div key={section.key} className="grid gap-1.5">
+                {textSections.map((section, index) => (
+                  <div
+                    key={section.key}
+                    className={`grid ${editing ? "gap-1.5" : "gap-2"} ${!editing && index > 0 ? "border-t border-border-default pt-4" : ""}`}
+                  >
                     {editing ? (
                       <label className={formLabelClass}>
                         <span className="flex items-center justify-between gap-2">
@@ -644,15 +650,14 @@ export function TreeOverviewPage() {
                       </label>
                     ) : (
                       <>
-                        <h3 className="m-0 text-sm font-bold text-ink-label">
+                        <h3 className="m-0 text-xs font-bold tracking-wide text-ink-subtle uppercase">
                           {section.title}
                         </h3>
                         {profile[section.key]?.trim() ? (
                           <ClampedParagraphs text={profile[section.key]!} />
                         ) : (
-                          <p className={hintClass}>
+                          <p className={`${hintClass} italic`}>
                             Chưa có thông tin.
-                            {canEdit ? " Bấm Chỉnh sửa để bổ sung." : ""}
                           </p>
                         )}
                       </>
@@ -665,7 +670,6 @@ export function TreeOverviewPage() {
                 <CardHeader
                   Icon={Sigma}
                   title="Số liệu"
-                  subtitle="Không tính các thông tin Riêng tư trong hồ sơ"
                 />
                 <StatsTiles
                   stats={stats}
@@ -681,7 +685,6 @@ export function TreeOverviewPage() {
               <CardHeader
                 Icon={ChartColumn}
                 title="Biểu đồ thống kê"
-                subtitle="Không tính các thông tin Riêng tư trong hồ sơ"
               />
               <StatsCharts stats={stats} treeId={treeId} />
             </section>
@@ -693,7 +696,6 @@ export function TreeOverviewPage() {
               <CardHeader
                 Icon={Flame}
                 title="Ngày giỗ sắp tới"
-                subtitle="Tính theo ngày mất âm lịch"
               />
               {data.upcomingAnniversaries.length ? (
                 <ul className="m-0 grid list-none gap-2 p-0">

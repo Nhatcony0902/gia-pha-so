@@ -31,17 +31,26 @@ import { genderLabel } from "./person-style";
  * Chữ được đo bằng canvas với đúng phông, cỡ chữ và khoảng cách dùng khi vẽ thẻ (`CARD`).
  */
 
-export const headerFieldLabel: Record<DiagramHeaderField, string> = {
+/** Phần đầu thẻ (luôn hiện), theo thứ tự trên bảng Hiển thị. Họ tên không phải trường chọn được. */
+export const headerFieldLabel: Record<DiagramHeaderField | "name", string> = {
   avatar: "Ảnh đại diện",
   code: "Mã số",
   lifespan: "Năm sinh – năm mất",
+  name: "Họ tên",
+  email: "Email (nếu có)",
+};
+export const HEADER_FIELD_ORDER = ["avatar", "code", "lifespan", "name", "email"] as const;
+
+/** Trường không có trong hồ sơ (tính ra từ dữ liệu khác) có nhãn riêng. */
+const computedLabel: Partial<Record<DiagramDetailField, string>> = {
+  gender: "Giới tính",
   age: "Tuổi / hưởng thọ",
-  gender: "Giới tính (chữ)",
-  status: "Còn sống / đã mất",
+  status: "Trạng thái",
 };
 
-export const detailFieldLabel = (field: DiagramDetailField) =>
-  personFieldLabel[field];
+export const detailFieldLabel = (field: DiagramDetailField): string =>
+  computedLabel[field] ??
+  personFieldLabel[field as Exclude<DiagramDetailField, "gender" | "age" | "status">];
 
 const FONT_FAMILY = '"DM Sans", sans-serif';
 
@@ -118,6 +127,12 @@ export function detailValue(
       const lunar = lunarAnniversaryOf(person);
       return lunar ? formatLunar(lunar.day, lunar.month, false) : null;
     }
+    case "gender":
+      return genderLabel[person.gender];
+    case "age":
+      return ageText(person);
+    case "status":
+      return person.isDeceased ? "Đã mất" : "Còn sống";
     default: {
       const value = person[field];
       return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -130,31 +145,40 @@ export type CardContent = {
   name: string;
   code: string | null;
   meta: string;
-  status: string | null;
+  /** Email trong hồ sơ, dưới dòng năm sinh – năm mất. Null nếu trống hoặc Riêng tư. */
+  email: string | null;
   avatar: boolean;
   rows: Array<{ field: DiagramDetailField; label: string; value: string }>;
 };
 
+/** Trường tính từ thẻ (không cần hồ sơ đầy đủ); null nếu không phải loại này. */
+function computedValue(person: PersonNode, field: DiagramDetailField): string | null | undefined {
+  if (field === "gender") return genderLabel[person.gender];
+  if (field === "age") return ageText(person);
+  if (field === "status") return person.isDeceased ? "Đã mất" : "Còn sống";
+  return undefined;
+}
+
+/**
+ * Phần đầu thẻ luôn có ảnh đại diện, mã số, họ tên, năm sinh – năm mất và email (nếu có).
+ * `fields` chỉ quyết định các hàng thông tin hồ sơ bên dưới.
+ */
 export function cardContent(
   person: PersonNode,
   detail: PersonListItem | undefined,
   fields: ReadonlySet<DiagramField>,
 ): CardContent {
-  const meta = [
-    fields.has("gender") ? genderLabel[person.gender] : null,
-    fields.has("lifespan") ? lifespanText(person) : null,
-    fields.has("age") ? ageText(person) : null,
-  ].filter(Boolean);
   return {
     name: person.fullName,
     // Người mới trong bản nháp chưa có mã số (0).
-    code: fields.has("code") && person.code ? `#${person.code}` : null,
-    meta: meta.join(" · "),
-    status: fields.has("status") ? (person.isDeceased ? "Đã mất" : "Còn sống") : null,
-    avatar: fields.has("avatar"),
+    code: person.code ? `#${person.code}` : null,
+    meta: lifespanText(person) ?? "",
+    email: detail?.email?.trim() || null,
+    avatar: true,
     rows: DIAGRAM_DETAIL_FIELDS.flatMap((field) => {
       if (!fields.has(field)) return [];
-      const value = detailValue(detail, field);
+      const computed = computedValue(person, field);
+      const value = computed === undefined ? detailValue(detail, field) : computed;
       return value ? [{ field, label: `${detailFieldLabel(field)}:`, value }] : [];
     }),
   };
@@ -219,7 +243,7 @@ function naturalWidth(content: CardContent) {
   const header = Math.max(
     measure(content.name, cardFont(CARD.name)),
     metaRow,
-    content.status ? measure(content.status, cardFont(CARD.status)) + 2 * CARD.status.padX : 0,
+    content.email ? measure(content.email, cardFont(CARD.meta)) : 0,
   );
   const detail = Math.max(
     0,
@@ -245,7 +269,9 @@ export function cardHeight(content: CardContent, width: number) {
     lineCount(content.name, cardFont(CARD.name), textWidth) * CARD.name.line +
     CARD.rowGap +
     Math.max(metaLines * CARD.meta.line, content.code ? CARD.chip.height : 0) +
-    (content.status ? CARD.rowGap + CARD.status.height : 0);
+    (content.email
+      ? CARD.rowGap + lineCount(content.email, cardFont(CARD.meta), textWidth) * CARD.meta.line
+      : 0);
   const header = 2 * CARD.padY + Math.max(content.avatar ? CARD.avatar : 0, column);
   const innerWidth = width - detailOverhead;
   const rows = content.rows.reduce((total, row) => {

@@ -52,6 +52,7 @@ describe("fromStored: tin nhắn đã lưu thành tin nhắn hiển thị", () =
         persons,
         choices,
         feedback: "up",
+        createdAt: "2026-11-29T08:00:00.000Z",
       },
     );
   });

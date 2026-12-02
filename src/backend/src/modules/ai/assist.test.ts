@@ -135,7 +135,12 @@ function serviceWith(model: ChatModel, fake: FakeAccess = {}) {
     }),
     reserveQuestion: async () => {
       calls.reserved++;
-      return { remainingToday: 7, refund: async () => void calls.refunded++ };
+      return {
+        remainingToday: 7,
+        dailyQuestions: 20,
+        resetsAt: "2026-12-03T00:00:00.000Z",
+        refund: async () => void calls.refunded++,
+      };
     },
   };
   // Thay phần đọc gia phả (cần DB) bằng cây mẫu.
@@ -164,7 +169,12 @@ describe("AssistService", () => {
   it("trả nội dung đã làm sạch và số lượt còn lại; không có person/tree thì không đọc gia phả", async () => {
     const { service, calls } = serviceWith(answering("Đây là bản nháp:\n\nCụ Lê Đình Khang sinh năm [...]."));
     const result = await service.assist("u", request);
-    assert.deepEqual(result, { text: "Cụ Lê Đình Khang sinh năm [...].", remainingToday: 7 });
+    assert.deepEqual(result, {
+      text: "Cụ Lê Đình Khang sinh năm [...].",
+      remainingToday: 7,
+      dailyQuestions: 20,
+      resetsAt: "2026-12-03T00:00:00.000Z",
+    });
     assert.equal(calls.reserved, 1);
     assert.equal(calls.refunded, 0);
     assert.equal(calls.loads, 0);

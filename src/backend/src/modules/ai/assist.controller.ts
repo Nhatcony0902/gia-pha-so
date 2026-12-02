@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Inject,
   Param,
@@ -34,6 +35,12 @@ export class AssistController {
     @Inject(AssistService) private readonly assistant: AssistService,
     @Inject(ExtractService) private readonly extractor: ExtractService,
   ) {}
+
+  /** Hạn mức hỏi AI hôm nay của tài khoản (dùng chung với Hỏi đáp AI). */
+  @Get("ai/quota")
+  quota(@Req() request: AuthenticatedRequest) {
+    return this.assistant.quota(request.user.userId);
+  }
 
   /** Nút ✨ AI viết giúp trong ô nhập. Trả về nội dung để người dùng xem lại, không tự lưu. */
   @Post("ai/assist")

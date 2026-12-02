@@ -50,7 +50,7 @@ export function CardHeader({
       {to && (
         <Link
           to={to}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-sm font-bold text-accent-deep no-underline transition-colors hover:bg-[#f6ecda] hover:text-[#70470d]"
+          className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-accent-deep no-underline underline-offset-4 transition-colors hover:text-[#70470d] hover:underline"
         >
           {linkLabel} <ArrowRight size={15} />
         </Link>

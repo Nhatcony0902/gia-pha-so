@@ -5,15 +5,10 @@ import {
   CircleCheck,
   CircleSlash,
   Minus,
-  RotateCcw,
   TextSearch,
 } from "lucide-react";
-import { useState, type ReactNode, type RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Select } from "../../components/ui/Select";
-import {
-  compactPrimaryButtonClass,
-  compactSecondaryButtonClass,
-} from "../../lib/ui-classes";
 
 export type ColumnFilter = {
   mode?: "contains" | "empty" | "not-empty";
@@ -21,6 +16,31 @@ export type ColumnFilter = {
   values?: string[];
   sort?: "asc" | "desc";
 };
+
+export const isEmptyCell = (value: unknown) =>
+  value === null || value === undefined || value === "";
+
+/** So sánh chữ (tiếng Việt) hoặc số để sắp xếp. */
+export const compareValues = (a: unknown, b: unknown) =>
+  typeof a === "number" && typeof b === "number"
+    ? a - b
+    : String(a).localeCompare(String(b), "vi", { numeric: true });
+
+/**
+ * So sánh hai ô khi sắp xếp: ô trống luôn nằm cuối, dù tăng hay giảm dần; chỉ các ô có giá trị
+ * mới đảo chiều theo `direction`.
+ */
+export function compareForSort<T>(
+  a: T | null | undefined,
+  b: T | null | undefined,
+  direction: 1 | -1,
+  compare: (a: T, b: T) => number = compareValues,
+) {
+  const emptyA = isEmptyCell(a);
+  const emptyB = isEmptyCell(b);
+  if (emptyA || emptyB) return emptyA === emptyB ? 0 : emptyA ? 1 : -1;
+  return compare(a as T, b as T) * direction;
+}
 
 type FilterableColumn = {
   enumValues?: Array<[string, string]>;
@@ -84,10 +104,22 @@ export function ColumnFilterPopup({
   onClose: () => void;
   popupRef: RefObject<HTMLDivElement>;
 }) {
-  const [draft, setDraft] = useState<ColumnFilter>(() => ({
-    ...value,
-    ...(!column.enumValues && !value.mode ? { mode: "contains" as const } : {}),
-  }));
+  // Bấm là áp dụng ngay (không có nút Áp dụng / Đặt lại). Bấm lại kiểu sắp xếp đang chọn là bỏ.
+  const draft = value;
+  const setDraft = (next: ColumnFilter) => {
+    const clean = { ...next };
+    if (!clean.sort) delete clean.sort;
+    if (!clean.values?.length) delete clean.values;
+    if (!clean.text) delete clean.text;
+    if (!clean.mode || clean.mode === "contains") delete clean.mode;
+    onChange(clean);
+  };
+  const toggleSort = (sort: "asc" | "desc") => {
+    const next = { ...draft };
+    if (draft.sort === sort) delete next.sort;
+    else next.sort = sort;
+    setDraft(next);
+  };
 
   return (
     <div
@@ -101,14 +133,16 @@ export function ColumnFilterPopup({
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => setDraft({ ...draft, sort: "asc" })}
+          aria-pressed={draft.sort === "asc"}
+          onClick={() => toggleSort("asc")}
           className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "asc" ? "border-accent-deep bg-[#fff8ec]" : "border-neutral-400 bg-white"}`}
         >
           <ArrowDownAZ size={15} /> Tăng dần
         </button>
         <button
           type="button"
-          onClick={() => setDraft({ ...draft, sort: "desc" })}
+          aria-pressed={draft.sort === "desc"}
+          onClick={() => toggleSort("desc")}
           className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-2 py-2 ${draft.sort === "desc" ? "border-accent-deep bg-[#fff8ec]" : "border-neutral-400 bg-white"}`}
         >
           <ArrowUpAZ size={15} /> Giảm dần
@@ -146,8 +180,8 @@ export function ColumnFilterPopup({
             onChange={(mode) => setDraft({ ...draft, mode })}
             options={[
               { value: "contains", label: "Có chứa", icon: TextSearch },
-              { value: "empty", label: "Để trống", icon: CircleSlash },
-              { value: "not-empty", label: "Không để trống", icon: CircleCheck },
+              { value: "empty", label: "Trống", icon: CircleSlash },
+              { value: "not-empty", label: "Có giá trị", icon: CircleCheck },
             ]}
           />
           {(draft.mode ?? "contains") === "contains" && (
@@ -163,29 +197,6 @@ export function ColumnFilterPopup({
           )}
         </>
       )}
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setDraft({});
-            onChange({});
-            onClose();
-          }}
-          className={compactSecondaryButtonClass}
-        >
-          <RotateCcw size={14} /> Đặt lại
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onChange(draft);
-            onClose();
-          }}
-          className={compactPrimaryButtonClass}
-        >
-          <Check size={14} /> Áp dụng
-        </button>
-      </div>
     </div>
   );
 }

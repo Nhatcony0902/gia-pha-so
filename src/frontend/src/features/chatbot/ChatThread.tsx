@@ -6,7 +6,6 @@ import type {
   ChatFeedbackValue,
 } from "@family-tree/shared-types";
 import {
-  Camera,
   Check,
   Copy,
   CornerDownRight,
@@ -39,11 +38,10 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../../app/providers/NotificationProvider";
+import { formatAiQuota } from "../../lib/ai-quota";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { sameAbout } from "./about";
-import { CameraCapture } from "./CameraCapture";
-import { cameraSupported, prefersNativeCamera } from "./camera";
-import { answerPlainText } from "./chat-format";
+import { answerPlainText, messageDayKey, messageDayLabel, messageTime } from "./chat-format";
 import {
   CHAT_FILE_ACCEPT,
   fileSummary,
@@ -65,14 +63,16 @@ import { activeChoices, type ChatMessage } from "./useChat";
 import { useVoiceInput } from "../voice/useVoiceInput";
 import { VoiceButton } from "../voice/VoiceButton";
 
+/** Nút biểu tượng dưới tin nhắn (chép, đọc, 👍 👎): không khung, không hiệu ứng rê chuột. Màu chữ đặt riêng từng nút. */
 const messageActionClass =
-  "inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full border border-transparent bg-transparent px-2 py-1 text-xs font-semibold text-ink-muted hover:border-border-default hover:bg-surface-hover hover:text-ink-soft";
+  "inline-flex w-fit cursor-pointer items-center justify-center border-0 bg-transparent p-1";
 
 /** Chỉ gửi tệp mà không gõ gì thì hỏi câu này. */
 const DEFAULT_FILE_QUESTION = "Tóm tắt tệp này và cho biết tệp nhắc tới ai trong gia phả.";
 
+/** Nút đính kèm ở hàng công cụ dưới ô hỏi: chỉ biểu tượng, không hiệu ứng rê chuột. */
 const attachButtonClass =
-  "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted hover:not-disabled:bg-surface-hover hover:not-disabled:text-ink-soft disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink-muted disabled:cursor-not-allowed disabled:opacity-45";
 
 /** Chỉ gửi loại và id lên máy chủ, không gửi tên. */
 const aboutOf = (view: ChatAboutView | null | undefined): ChatAbout | null =>
@@ -83,7 +83,7 @@ export const activeAboutOf = (info: ChatContextResponse, about: ChatAbout | null
   info.about && sameAbout(info.about, about) ? info.about : null;
 
 /**
- * Nội dung một cuộc trò chuyện: các tin nhắn và ô hỏi (ảnh, camera, ngữ cảnh "Đang hỏi về…").
+ * Nội dung một cuộc trò chuyện: các tin nhắn và ô hỏi (gửi kèm ảnh hoặc tệp, ngữ cảnh "Đang hỏi về…").
  * Dùng chung cho trang Hỏi đáp AI và bong bóng chat nổi; trạng thái nằm trong phiên chat dùng chung.
  */
 export function ChatThread({
@@ -105,10 +105,7 @@ export function ChatThread({
   /** Tệp PDF, Word, TXT gửi kèm. Mỗi câu hỏi kèm một ảnh hoặc một tệp. */
   const [docFile, setDocFile] = useState<PreparedFile | null>(null);
   const [preparingDocument, setPreparingDocument] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const documentInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -168,20 +165,43 @@ export function ChatThread({
   const remainingImages = info.limits.remainingImagesToday ?? 0;
   const canAttach =
     info.available && !outOfQuota && dailyImages > 0 && remainingImages > 0;
-  const attachTitle =
-    remainingImages > 0
-      ? "Gửi kèm ảnh (bia mộ, trang gia phả, ảnh cũ có chữ…)"
-      : `Bạn đã gửi đủ ${dailyImages} ảnh hôm nay`;
   const preparing = preparingImage || preparingDocument;
-  const attachDisabled = !canAttach || chat.streaming || preparing;
   const dailyFiles = info.limits.dailyFiles ?? 0;
   const remainingFiles = info.limits.remainingFilesToday ?? 0;
   const canAttachDocument =
     info.available && !outOfQuota && dailyFiles > 0 && remainingFiles > 0;
-  const documentTitle =
-    remainingFiles > 0
-      ? "Gửi kèm tệp PDF, Word (.docx) hoặc TXT (bản gia phả chép lại, tiểu sử…)"
-      : `Bạn đã gửi đủ ${dailyFiles} tệp hôm nay`;
+  /**
+   * Một nút gửi kèm cho cả ảnh và tệp: ảnh đi đường ảnh (AI nhìn ảnh), PDF, Word, TXT đi đường tệp.
+   * Hạn mức ảnh và tệp vẫn tính riêng.
+   */
+  const imagesEnabled = dailyImages > 0;
+  const filesEnabled = dailyFiles > 0;
+  const attachAccept = [imagesEnabled ? "image/*" : "", filesEnabled ? CHAT_FILE_ACCEPT : ""]
+    .filter(Boolean)
+    .join(",");
+  const attachTitle =
+    !canAttach && !canAttachDocument ? "Bạn đã gửi đủ ảnh và tệp hôm nay" : "Đính kèm file";
+  const attachDisabled = (!canAttach && !canAttachDocument) || chat.streaming || preparing;
+  /** Chọn hoặc kéo thả một tệp: chia theo loại, hết lượt loại nào thì báo đúng loại đó. */
+  const pickAttachment = (file: File) => {
+    if (file.type.startsWith("image/")) {
+      if (canAttach) void attach(file);
+      else
+        setImageError(
+          imagesEnabled
+            ? `Bạn đã gửi đủ ${dailyImages} ảnh hôm nay. Bạn vẫn gửi tệp hoặc hỏi bằng chữ được nhé.`
+            : "Máy chủ chưa bật hỏi bằng ảnh.",
+        );
+      return;
+    }
+    if (canAttachDocument) void attachDocument(file);
+    else
+      setImageError(
+        filesEnabled
+          ? `Bạn đã gửi đủ ${dailyFiles} tệp hôm nay. Bạn vẫn hỏi bằng chữ được nhé.`
+          : "Máy chủ chưa bật gửi kèm tệp.",
+      );
+  };
   const attachDocument = async (file: File) => {
     if (!canAttachDocument) return;
     setImageError(null);
@@ -197,11 +217,6 @@ export function ChatThread({
       setPreparingDocument(false);
       inputRef.current?.focus();
     }
-  };
-  const openCamera = () => {
-    // Điện thoại: ứng dụng camera của máy. Máy tính: webcam ngay trong trang.
-    if (cameraSupported() && !prefersNativeCamera()) setCameraOpen(true);
-    else cameraInputRef.current?.click();
   };
   const attach = async (file: Blob) => {
     if (!canAttach) return;
@@ -264,12 +279,10 @@ export function ChatThread({
   };
   const onDrop = (event: DragEvent<HTMLFormElement>) => {
     const files = Array.from(event.dataTransfer.files);
-    const image = files.find((f) => f.type.startsWith("image/"));
-    const doc = files.find(isChatDocument);
-    if (!image && !doc) return;
+    const file = files.find((f) => f.type.startsWith("image/") || isChatDocument(f));
+    if (!file) return;
     event.preventDefault();
-    if (image) void attach(image);
-    else if (doc) void attachDocument(doc);
+    pickAttachment(file);
   };
   const toggleSpeech = (message: ChatMessage) => {
     if (speech.status === "no-voice") session.setVoiceHint(true);
@@ -299,7 +312,7 @@ export function ChatThread({
   };
 
   return (
-    <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
+    <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]">
       <div
         ref={listRef}
         className="min-h-0 overflow-y-auto"
@@ -309,7 +322,8 @@ export function ChatThread({
             el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
-        <div className={`mx-auto grid w-full max-w-3xl gap-5 ${padding} ${compact ? "py-4" : "py-6"}`}>
+        {/* Khung chat nổi nhỏ: chữ tin nhắn cỡ sm cho vừa khung. */}
+        <div className={`mx-auto grid w-full max-w-3xl ${padding} ${compact ? "gap-4 py-4 text-sm" : "gap-5 py-6"}`}>
           {chat.loadError && (
             <p
               role="status"
@@ -334,18 +348,41 @@ export function ChatThread({
               compact={compact}
             />
           ) : (
-            chat.messages.map((message) =>
-              message.role === "user" ? (
+            chat.messages.map((message, index) => {
+              // Dải ngày trước tin đầu tiên của mỗi ngày (theo giờ máy người dùng).
+              const previous = chat.messages[index - 1];
+              const day = message.createdAt ? messageDayKey(message.createdAt) : null;
+              const showDay =
+                day !== null &&
+                (!previous?.createdAt || messageDayKey(previous.createdAt) !== day);
+              const separator = showDay && message.createdAt && (
+                <DaySeparator key={`day-${day}`} label={messageDayLabel(message.createdAt)} />
+              );
+              const bubble = message.role === "user" ? (
                 <UserBubble
                   key={message.id}
                   text={message.text}
                   image={message.image}
                   hasImage={message.hasImage}
                   fileName={message.fileName}
+                  time={message.createdAt ? messageTime(message.createdAt) : undefined}
+                  compact={compact}
+                  speaking={speech.speakingId === message.id}
+                  onToggleSpeech={
+                    speech.status === "unsupported"
+                      ? undefined
+                      : () => toggleSpeech(message)
+                  }
                 />
               ) : (
                 <AssistantBubble
                   key={message.id}
+                  compact={compact}
+                  time={
+                    message.createdAt && message.status !== "streaming"
+                      ? messageTime(message.createdAt)
+                      : undefined
+                  }
                   message={message}
                   showChoices={choices?.messageId === message.id}
                   onChoose={canAsk ? askChoice : undefined}
@@ -368,15 +405,16 @@ export function ChatThread({
                   }
                   onRate={(value) => rate(message.id, value)}
                 />
-              ),
-            )
+              );
+              return separator ? [separator, bubble] : bubble;
+            })
           )}
         </div>
       </div>
 
       <footer className="border-t border-border-default bg-surface-soft">
         <form
-          className={`mx-auto grid w-full max-w-3xl gap-1.5 ${padding} py-3`}
+          className={`mx-auto grid w-full max-w-3xl grid-cols-[minmax(0,1fr)] gap-1.5 ${padding} py-3`}
           onSubmit={onSubmit}
           onDragOver={(event) => {
             if ((canAttach || canAttachDocument) && event.dataTransfer.types.includes("Files"))
@@ -415,27 +453,13 @@ export function ChatThread({
             </Notice>
           )}
           {voice.error && (
-            <Notice tone="warning">
-              {voice.error}{" "}
-              <button
-                type="button"
-                onClick={voice.clearError}
-                className="cursor-pointer border-0 bg-transparent p-0 font-bold text-inherit underline"
-              >
-                Đóng
-              </button>
+            <Notice tone="warning" onClose={voice.clearError}>
+              {voice.error}
             </Notice>
           )}
           {imageError && (
-            <Notice tone="warning">
-              {imageError}{" "}
-              <button
-                type="button"
-                onClick={() => setImageError(null)}
-                className="cursor-pointer border-0 bg-transparent p-0 font-bold text-inherit underline"
-              >
-                Đóng
-              </button>
+            <Notice tone="warning" onClose={() => setImageError(null)}>
+              {imageError}
             </Notice>
           )}
           {activeAbout && (
@@ -490,7 +514,7 @@ export function ChatThread({
               )}
               <span className="text-xs text-ink-muted">
                 {attachment
-                  ? `Ảnh gửi kèm câu hỏi · ${Math.max(1, Math.round(attachment.bytes / 1024))} KB · không lưu trên máy chủ`
+                  ? `${Math.max(1, Math.round(attachment.bytes / 1024))} KB`
                   : "Đang thu nhỏ ảnh…"}
               </span>
             </div>
@@ -509,7 +533,7 @@ export function ChatThread({
                   </span>
                   {docFile && (
                     <span className="block text-xs text-ink-muted">
-                      {fileSummary(docFile)} · không lưu trên máy chủ
+                      {fileSummary(docFile)}
                     </span>
                   )}
                 </span>
@@ -527,84 +551,11 @@ export function ChatThread({
               </span>
             </div>
           )}
-          <div className="flex items-end gap-2 rounded-xl border border-border-control bg-surface p-1.5 focus-within:border-focus">
-            {dailyImages > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={attachDisabled}
-                  className={attachButtonClass}
-                  aria-label="Gửi kèm ảnh"
-                  title={attachTitle}
-                >
-                  <ImagePlus size={19} />
-                </button>
-                <button
-                  type="button"
-                  onClick={openCamera}
-                  disabled={attachDisabled}
-                  className={`${attachButtonClass} -ml-2`}
-                  aria-label="Chụp ảnh để hỏi"
-                  title={
-                    remainingImages > 0 ? "Chụp ảnh bằng camera" : attachTitle
-                  }
-                >
-                  <Camera size={19} />
-                </button>
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  tabIndex={-1}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void attach(file);
-                  }}
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  tabIndex={-1}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void attach(file);
-                  }}
-                />
-              </>
-            )}
-            {dailyFiles > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => documentInputRef.current?.click()}
-                  disabled={!canAttachDocument || chat.streaming || preparing}
-                  className={`${attachButtonClass} ${dailyImages > 0 ? "-ml-2" : ""}`}
-                  aria-label="Gửi kèm tệp"
-                  title={documentTitle}
-                >
-                  <Paperclip size={19} />
-                </button>
-                <input
-                  ref={documentInputRef}
-                  type="file"
-                  accept={CHAT_FILE_ACCEPT}
-                  className="hidden"
-                  tabIndex={-1}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void attachDocument(file);
-                  }}
-                />
-              </>
-            )}
+          {/*
+            Hai hàng như ô Yêu cầu của AI viết giúp: chữ chiếm trọn bề ngang ở trên (nhiều dòng vẫn
+            thẳng hàng), hàng công cụ ở dưới: đính kèm bên trái; số ký tự, micro, gửi bên phải.
+          */}
+          <div className="grid grid-cols-[minmax(0,1fr)] rounded-xl border border-border-control bg-surface focus-within:border-focus">
             <label htmlFor={compact ? "chat-question-panel" : "chat-question"} className="sr-only">
               Câu hỏi cho trợ lý gia phả
             </label>
@@ -627,81 +578,117 @@ export function ChatThread({
                       ? "Hỏi về ảnh này…"
                       : "Đặt câu hỏi về gia phả…"
               }
-              className="max-h-40 min-h-10 flex-1 resize-none border-0 bg-transparent px-2.5 py-2 text-ink outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed"
+              className={`max-h-40 min-h-10 w-full min-w-0 resize-none rounded-t-xl border-0 bg-transparent px-3 pt-2.5 pb-1 ${compact ? "text-sm" : ""} text-ink outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed`}
             />
-            <VoiceButton
-              supported={voice.supported}
-              listening={voice.listening}
-              onToggle={toggleVoice}
-              disabled={!info.available || outOfQuota}
-              className="size-10"
-            />
-            {chat.streaming ? (
-              <button
-                type="button"
-                onClick={chat.stop}
-                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline bg-surface text-ink-soft hover:bg-surface-hover"
-                aria-label="Dừng trả lời"
-                title="Dừng trả lời"
+            <div className="flex items-center gap-1.5 px-1.5 pb-1.5">
+              {(imagesEnabled || filesEnabled) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={attachDisabled}
+                    className={attachButtonClass}
+                    aria-label="Đính kèm file"
+                    title={attachTitle}
+                  >
+                    <Paperclip size={18} />
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={attachAccept}
+                    className="hidden"
+                    tabIndex={-1}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) pickAttachment(file);
+                    }}
+                  />
+                </>
+              )}
+              <span
+                className={`ml-auto text-xs tabular-nums ${nearLimit ? "font-bold text-accent-deep" : "text-ink-muted"}`}
+                title="Số ký tự đã nhập / tối đa"
               >
-                <Square size={14} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={
-                  !canAsk || preparing || (!draft.trim() && !attachment && !docFile)
-                }
-                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-45"
-                aria-label="Gửi câu hỏi"
-                title="Gửi (Enter)"
-              >
-                <SendHorizontal size={18} />
-              </button>
-            )}
+                {draft.length}/{info.limits.questionMaxLength}
+              </span>
+              <VoiceButton
+                supported={voice.supported}
+                listening={voice.listening}
+                onToggle={toggleVoice}
+                disabled={!info.available || outOfQuota}
+                className="size-8"
+                size={17}
+              />
+              {chat.streaming ? (
+                <button
+                  type="button"
+                  onClick={chat.stop}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline bg-surface text-ink-soft hover:bg-surface-hover"
+                  aria-label="Dừng trả lời"
+                  title="Dừng trả lời"
+                >
+                  <Square size={13} fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={
+                    !canAsk || preparing || (!draft.trim() && !attachment && !docFile)
+                  }
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-45"
+                  aria-label="Gửi câu hỏi"
+                  title="Gửi (Enter)"
+                >
+                  <SendHorizontal size={16} />
+                </button>
+              )}
+            </div>
           </div>
           <p className="m-0 flex flex-wrap justify-between gap-x-3 px-1 text-xs text-ink-muted">
-            <span>
-              {compact
-                ? "Có thể sai, hãy kiểm tra lại trên hồ sơ."
-                : "Trả lời dựa trên dữ liệu trong gia phả và có thể sai. Hãy kiểm tra lại trên hồ sơ."}
-            </span>
-            <span className={nearLimit ? "font-bold text-accent-deep" : ""}>
-              {nearLimit
-                ? `${draft.length}/${info.limits.questionMaxLength} ký tự`
-                : `Còn ${info.limits.remainingToday}/${info.limits.dailyQuestions} câu hôm nay`}
-            </span>
+            {/* Khung chat nổi chật: bỏ dòng nhắc, chỉ giữ hạn mức ở bên phải. */}
+            {!compact && (
+              <span>
+                Trả lời dựa trên dữ liệu trong gia phả và có thể sai. Hãy kiểm tra lại trên hồ sơ.
+              </span>
+            )}
+            <span className="ml-auto">{formatAiQuota(info.limits)}</span>
           </p>
         </form>
       </footer>
-      {cameraOpen && (
-        <CameraCapture
-          onClose={() => setCameraOpen(false)}
-          onPickFile={() => fileInputRef.current?.click()}
-          onCapture={(photo) => {
-            setCameraOpen(false);
-            void attach(photo);
-          }}
-        />
-      )}
     </div>
   );
 }
 
+/** Hộp nhắc trong khung chat. Biểu tượng và nút ✕ (nếu có `onClose`) căn giữa theo chiều dọc. */
 export function Notice({
   tone,
   children,
+  onClose,
 }: {
   tone: "warning" | "info";
   children: ReactNode;
+  onClose?: () => void;
 }) {
   const Icon = tone === "warning" ? TriangleAlert : Info;
   return (
     <div
-      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${tone === "warning" ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-neutral-450 bg-brand-50 text-ink-soft"}`}
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${onClose ? "pr-1.5" : ""} ${tone === "warning" ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-neutral-450 bg-brand-50 text-ink-soft"}`}
     >
-      <Icon size={16} className="mt-0.5 shrink-0" />
-      <span>{children}</span>
+      <Icon size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1">{children}</span>
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-inherit"
+          aria-label="Đóng"
+          title="Đóng"
+        >
+          <X size={14} />
+        </button>
+      )}
     </div>
   );
 }
@@ -731,11 +718,14 @@ function EmptyState({
         <h1 className={`m-0 font-display font-semibold text-ink ${compact ? "text-lg" : "text-2xl"}`}>
           {about ? `Hỏi về ${about.label}` : "Hỏi đáp về gia phả"}
         </h1>
-        <p className={`m-0 max-w-xl text-ink-muted ${compact ? "text-sm" : ""}`}>
-          {about
-            ? `Câu hỏi không nêu tên (ví dụ “${about.kind === "person" ? "người này" : "sự kiện này"} …”) sẽ được hiểu là hỏi về ${about.kind === "person" ? "người" : "sự kiện"} này. Bấm × ở ô hỏi để hỏi chung về gia phả.`
-            : `Trợ lý trả lời bằng dữ liệu thật của ${info.treeName}: ai là ai, xưng hô thế nào, ai sống thọ nhất, ai từng làm nghề gì…`}
-        </p>
+        {/* Khung chat nổi chỉ giữ lời dặn khi hỏi về một người, sự kiện cụ thể. */}
+        {(about || !compact) && (
+          <p className={`m-0 max-w-xl text-ink-muted ${compact ? "text-sm" : ""}`}>
+            {about
+              ? `Câu hỏi không nêu tên (ví dụ “${about.kind === "person" ? "người này" : "sự kiện này"} …”) sẽ được hiểu là hỏi về ${about.kind === "person" ? "người" : "sự kiện"} này. Bấm × ở ô hỏi để hỏi chung về gia phả.`
+              : `Trợ lý trả lời bằng dữ liệu thật của ${info.treeName}: ai là ai, xưng hô thế nào, ai sống thọ nhất, ai từng làm nghề gì…`}
+          </p>
+        )}
       </div>
       {info.me ? (
         <p className="m-0 inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-sm text-ink-soft">
@@ -747,7 +737,7 @@ function EmptyState({
             {info.me.name}
           </Link>
         </p>
-      ) : (
+      ) : compact ? null : (
         <div className="max-w-xl text-left">
           <Notice tone="info">
             Tài khoản của bạn chưa gắn với hồ sơ nào trong gia phả này, nên trợ
@@ -773,19 +763,87 @@ function EmptyState({
   );
 }
 
+/** Dải ngày giữa các tin nhắn: "Hôm nay", "Hôm qua", "28/11/2026". */
+function DaySeparator({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 text-xs font-semibold text-ink-muted" role="separator">
+      <span className="h-px flex-1 bg-border-default" aria-hidden />
+      {label}
+      <span className="h-px flex-1 bg-border-default" aria-hidden />
+    </div>
+  );
+}
+
+const messageTimeClass = "text-[0.7rem] text-ink-muted tabular-nums";
+
+/** Nút chép (chỉ biểu tượng), dùng cho cả câu hỏi và câu trả lời. Chép xong đổi thành dấu ✓ 2 giây. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // trình duyệt chặn clipboard (trang không an toàn): bỏ qua
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void copy()}
+      className={`${messageActionClass} text-ink-muted`}
+      aria-label={copied ? "Đã chép" : label}
+      title={copied ? "Đã chép" : label}
+    >
+      {copied ? <Check size={13} /> : <Copy size={13} />}
+    </button>
+  );
+}
+
+/** Nút đọc to / dừng đọc (chỉ biểu tượng). */
+function SpeakButton({ speaking, onToggle }: { speaking: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={speaking}
+      className={`${messageActionClass} text-ink-muted`}
+      aria-label={speaking ? "Dừng đọc" : "Đọc to"}
+      title={speaking ? "Dừng đọc" : "Đọc to"}
+    >
+      {speaking ? <Square size={11} fill="currentColor" /> : <Volume2 size={13} />}
+    </button>
+  );
+}
+
 function UserBubble({
   text,
   image,
   hasImage,
   fileName,
+  time,
+  compact,
+  speaking,
+  onToggleSpeech,
 }: {
   text: string;
   image?: string;
   hasImage?: boolean;
   fileName?: string;
+  speaking: boolean;
+  /** Không truyền thì trình duyệt không đọc được, ẩn nút. */
+  onToggleSpeech?: (() => void) | undefined;
+  /** "14:05"; không có thì không hiện. */
+  time?: string | undefined;
+  compact: boolean;
 }) {
   return (
-    <div className="flex flex-col items-end gap-1.5">
+    <div className="flex flex-col items-end gap-1">
       {fileName && (
         <span
           className="inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-border-default bg-surface-soft px-2.5 py-1 text-xs text-ink-muted"
@@ -808,9 +866,16 @@ function UserBubble({
           </span>
         )
       )}
-      <p className="m-0 max-w-[85%] rounded-2xl rounded-br-md bg-ink-strong px-4 py-2.5 whitespace-pre-wrap text-white">
+      <p
+        className={`m-0 max-w-[85%] rounded-2xl rounded-br-md bg-ink-strong whitespace-pre-wrap text-white ${compact ? "px-3 py-2" : "px-4 py-2.5"}`}
+      >
         {text}
       </p>
+      <div className="-mt-0.5 flex items-center gap-0.5">
+        {text && <CopyButton text={text} label="Chép câu hỏi" />}
+        {text && onToggleSpeech && <SpeakButton speaking={speaking} onToggle={onToggleSpeech} />}
+        {time && <span className={`${messageTimeClass} pr-1 pl-1`}>{time}</span>}
+      </div>
     </div>
   );
 }
@@ -823,8 +888,13 @@ function AssistantBubble({
   speaking,
   onToggleSpeech,
   onRate,
+  time,
+  compact,
 }: {
   message: ChatMessage;
+  /** "14:05"; đang trả lời thì chưa hiện. */
+  time?: string | undefined;
+  compact: boolean;
   /** Hiện nút lựa chọn (chỉ ở câu hỏi lại cuối cùng). */
   showChoices: boolean;
   /** Không truyền thì nút bị khóa (đang trả lời câu khác hoặc hết lượt hỏi). */
@@ -837,20 +907,6 @@ function AssistantBubble({
   onRate: (value: ChatFeedbackValue | null) => void;
 }) {
   const waiting = message.status === "streaming" && !message.text;
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(answerPlainText(message.text));
-      setCopied(true);
-    } catch {
-      // trình duyệt chặn clipboard (trang không an toàn): bỏ qua
-    }
-  };
   return (
     <div className="flex items-start gap-2.5">
       <span
@@ -859,8 +915,9 @@ function AssistantBubble({
       >
         <Sparkles size={16} />
       </span>
+      <div className="grid max-w-[calc(100%-2.75rem)] min-w-0 justify-items-start gap-1">
       <div
-        className={`grid max-w-[calc(100%-2.75rem)] min-w-0 gap-2.5 rounded-2xl rounded-tl-md border px-4 py-3 ${message.status === "error" ? "border-[#e5b5ad] bg-[#fff8f6] text-[#8a3328]" : "border-border-default bg-surface"}`}
+        className={`grid max-w-full min-w-0 gap-2.5 rounded-2xl rounded-tl-md border ${compact ? "px-3 py-2.5" : "px-4 py-3"} ${message.status === "error" ? "border-[#e5b5ad] bg-[#fff8f6] text-[#8a3328]" : "border-border-default bg-surface"}`}
         aria-busy={message.status === "streaming"}
       >
         {waiting ? (
@@ -926,65 +983,6 @@ function AssistantBubble({
               ))}
             </div>
           )}
-        {message.status === "done" && message.text && (
-          <div className="-mb-1 -ml-1.5 flex flex-wrap items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => void copy()}
-              className={messageActionClass}
-              title="Chép câu trả lời"
-            >
-              {copied ? (
-                <>
-                  <Check size={13} /> Đã chép
-                </>
-              ) : (
-                <>
-                  <Copy size={13} /> Chép
-                </>
-              )}
-            </button>
-            {onToggleSpeech && (
-              <button
-                type="button"
-                onClick={onToggleSpeech}
-                aria-pressed={speaking}
-                className={messageActionClass}
-              >
-                {speaking ? (
-                  <>
-                    <Square size={11} fill="currentColor" /> Dừng đọc
-                  </>
-                ) : (
-                  <>
-                    <Volume2 size={13} /> Đọc
-                  </>
-                )}
-              </button>
-            )}
-            <span className="mx-1 h-4 w-px bg-border-default" aria-hidden />
-            <button
-              type="button"
-              onClick={() => onRate(message.feedback === "up" ? null : "up")}
-              aria-pressed={message.feedback === "up"}
-              className={`${messageActionClass} ${message.feedback === "up" ? "text-[#2f8552]" : ""}`}
-              aria-label="Câu trả lời hữu ích"
-              title="Hữu ích"
-            >
-              <ThumbsUp size={13} fill={message.feedback === "up" ? "currentColor" : "none"} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onRate(message.feedback === "down" ? null : "down")}
-              aria-pressed={message.feedback === "down"}
-              className={`${messageActionClass} ${message.feedback === "down" ? "text-[#b5412f]" : ""}`}
-              aria-label="Câu trả lời chưa đúng hoặc chưa hữu ích"
-              title="Chưa đúng / chưa hữu ích"
-            >
-              <ThumbsDown size={13} fill={message.feedback === "down" ? "currentColor" : "none"} />
-            </button>
-          </div>
-        )}
         {(message.status === "error" || message.status === "stopped") &&
           onRetry && (
             <button
@@ -995,6 +993,40 @@ function AssistantBubble({
               <RotateCcw size={14} /> Hỏi lại
             </button>
           )}
+      </div>
+      {/* Giờ và các nút nằm ngoài khung, cùng một hàng (đối xứng với câu hỏi bên phải). */}
+      {(time || (message.status === "done" && message.text)) && (
+        <div className="-mt-0.5 flex flex-wrap items-center gap-0.5">
+          {time && <span className={`${messageTimeClass} pr-1 pl-1`}>{time}</span>}
+          {message.status === "done" && message.text && (
+            <>
+              <CopyButton text={answerPlainText(message.text)} label="Chép câu trả lời" />
+              {onToggleSpeech && <SpeakButton speaking={speaking} onToggle={onToggleSpeech} />}
+              <span className="mx-1 h-3.5 w-px bg-border-default" aria-hidden />
+              <button
+                type="button"
+                onClick={() => onRate(message.feedback === "up" ? null : "up")}
+                aria-pressed={message.feedback === "up"}
+                className={`${messageActionClass} text-ink-muted`}
+                aria-label="Câu trả lời hữu ích"
+                title="Hữu ích"
+              >
+                <ThumbsUp size={13} fill={message.feedback === "up" ? "currentColor" : "none"} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onRate(message.feedback === "down" ? null : "down")}
+                aria-pressed={message.feedback === "down"}
+                className={`${messageActionClass} text-ink-muted`}
+                aria-label="Câu trả lời chưa đúng hoặc chưa hữu ích"
+                title="Chưa đúng / chưa hữu ích"
+              >
+                <ThumbsDown size={13} fill={message.feedback === "down" ? "currentColor" : "none"} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
       </div>
     </div>
   );

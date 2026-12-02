@@ -45,3 +45,26 @@ export function answerPlainText(text: string) {
     .replace(/^#{1,6}\s+/gm, "")
     .trim();
 }
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+/** Khóa ngày theo giờ máy người dùng, để chia tin nhắn theo ngày. */
+export function messageDayKey(iso: string) {
+  const date = new Date(iso);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** Nhãn ngày trên dải phân cách: "Hôm nay", "Hôm qua", hoặc "28/11/2026". */
+export function messageDayLabel(iso: string, now = new Date()) {
+  const date = new Date(iso);
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
+  if (daysAgo === 0) return "Hôm nay";
+  if (daysAgo === 1) return "Hôm qua";
+  return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+/** Giờ gửi của một tin nhắn: "14:05". */
+export function messageTime(iso: string) {
+  const date = new Date(iso);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}

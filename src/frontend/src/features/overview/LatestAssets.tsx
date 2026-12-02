@@ -85,7 +85,7 @@ export function LatestAssets({ treeId }: { treeId: string }) {
           <p className="m-0 text-sm text-ink-subtle">Chưa có ảnh, tài liệu hay liên kết nào.</p>
           <Link
             to={`/trees/${treeId}/archive`}
-            className="text-sm font-bold text-accent-deep no-underline hover:text-[#70470d]"
+            className="text-sm font-bold text-accent-deep no-underline underline-offset-4 hover:text-[#70470d] hover:underline"
           >
             Mở kho lưu trữ
           </Link>

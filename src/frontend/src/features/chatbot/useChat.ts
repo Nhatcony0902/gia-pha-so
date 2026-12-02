@@ -180,6 +180,7 @@ export function useChat(treeId: string, onFinished?: () => void) {
         setMessages((current) =>
           current.map((m) => (m.id === answerId ? { ...m, ...patch(m) } : m)),
         );
+      const sentAt = new Date().toISOString();
       setMessages((current) => [
         ...current,
         {
@@ -187,12 +188,13 @@ export function useChat(treeId: string, onFinished?: () => void) {
           role: "user",
           text: question,
           status: "done",
+          createdAt: sentAt,
           ...(image ? { hasImage: true } : {}),
           ...(thumbnail ? { image: thumbnail } : {}),
           ...(file ? { fileName: file.name } : {}),
           ...(about ? { about } : {}),
         },
-        { id: answerId, role: "assistant", text: "", status: "streaming" },
+        { id: answerId, role: "assistant", text: "", status: "streaming", createdAt: sentAt },
       ]);
 
       const controller = new AbortController();

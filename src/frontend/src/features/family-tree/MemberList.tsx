@@ -1,6 +1,7 @@
 import type { DeathDate, PartialDate, PersonListItem } from "@family-tree/shared-types";
 import {
   comparePartialDates,
+  deathDateLunar,
   deathDateSolar,
   formatDeathDate,
   formatPartialDate,
@@ -8,13 +9,14 @@ import {
 import { Columns3, FilterX, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { PageHeading } from "../../components/PageHeader";
-import type { SheetData } from "./excel-export";
+import { partialDateCell, type SheetCell, type SheetData } from "./excel-export";
 import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import {
   ColumnFilterPopup,
   StyledCheckbox,
+  compareForSort,
   type ColumnFilter,
 } from "./ListFilterControls";
 import { personLabel } from "../../lib/person-label";
@@ -22,18 +24,65 @@ import { DraftBadge, ProblemBadge } from "../drafts/DraftBadge";
 import { draftChangesOf, problemsById } from "../drafts/marks";
 import { useTreePersons } from "../drafts/view";
 
-/** Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ). */
-type MemberRow = PersonListItem & { kinship: string | null };
+/**
+ * Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ), và ngày mất
+ * viết theo từng lịch (cột "Ngày mất (âm lịch)" và "Ngày mất (dương lịch)").
+ */
+type MemberRow = PersonListItem & {
+  kinship: string | null;
+  deathLunar: string | null;
+  deathSolar: string | null;
+};
 type Key = keyof MemberRow;
 type Column = {
   key: Key;
   label: string;
   enumValues?: Array<[string, string]>;
+  /** Giá trị là PartialDate (hiện dạng 15/03/1920). */
   date?: boolean;
+  /** Ngày dương lịch dùng để sắp xếp cột ngày (cả hai cột ngày mất xếp theo ngày thật). */
+  sortDate?: (row: MemberRow) => PartialDate | null;
   default?: boolean;
+  /** Luôn hiện, không bỏ chọn được. */
+  locked?: boolean;
 };
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+const lunarDateText = (year: number, month: number | null, day: number | null, leap: boolean) => {
+  if (month === null) return String(year);
+  const monthText = `${pad2(month)}${leap ? " nhuận" : ""}`;
+  return day === null ? `${monthText}/${year}` : `${pad2(day)}/${monthText}/${year}`;
+};
+
+/** Ngày mất dương lịch: nhập dương lịch, hoặc đổi từ âm lịch đủ ngày. Âm lịch thiếu ngày thì giữ nguyên kèm "âm lịch". */
+function deathSolarText(value: DeathDate | null): string | null {
+  if (!value) return null;
+  const exact = exactSolarDeath(value);
+  return exact ? formatPartialDate(exact) : formatDeathDate(value);
+}
+
+/** Ngày mất dương lịch chính xác (null nếu là âm lịch thiếu ngày, không đổi được). */
+function exactSolarDeath(value: DeathDate): PartialDate | null {
+  if (value.calendar === "SOLAR") return value.date;
+  const solar = deathDateSolar(value);
+  return solar?.day != null ? solar : null;
+}
+
+/** Ngày mất âm lịch: nhập âm lịch, hoặc đổi từ dương lịch đủ ngày. Dương lịch thiếu ngày thì giữ nguyên kèm "dương lịch". */
+function deathLunarText(value: DeathDate | null): string | null {
+  if (!value) return null;
+  if (value.calendar === "LUNAR")
+    return lunarDateText(value.date.year, value.date.month, value.date.day, value.leap);
+  const lunar = deathDateLunar(value);
+  if (lunar) return lunarDateText(lunar.year, lunar.month, lunar.day, lunar.leap);
+  return `${formatPartialDate(value.date)} (dương lịch)`;
+}
+
+const deathSortDate = (row: MemberRow) => deathDateSolar(row.deathDate);
+
+/** Thứ tự cột: thông tin hay dùng ở bên trái. */
 const allColumns: Column[] = [
-  { key: "fullName", label: "Họ và tên", default: true },
+  { key: "fullName", label: "Họ và tên", default: true, locked: true },
   { key: "kinship", label: "Bạn gọi là", default: true },
   { key: "preferredName", label: "Tên thường gọi", default: true },
   {
@@ -46,8 +95,7 @@ const allColumns: Column[] = [
       ["OTHER", "Khác"],
     ],
   },
-  { key: "birthDate", label: "Ngày sinh", date: true, default: true },
-  { key: "birthPlace", label: "Nơi sinh", default: true },
+  { key: "birthDate", label: "Ngày sinh", date: true, default: true, sortDate: (row) => row.birthDate },
   {
     key: "isDeceased",
     label: "Trạng thái",
@@ -57,15 +105,24 @@ const allColumns: Column[] = [
       ["true", "Đã mất"],
     ],
   },
-  { key: "deathDate", label: "Ngày mất", date: true },
-  { key: "deathPlace", label: "Nơi mất" },
+  { key: "deathLunar", label: "Ngày mất (âm lịch)", default: true, sortDate: deathSortDate },
+  { key: "deathSolar", label: "Ngày mất (dương lịch)", sortDate: deathSortDate },
   { key: "hometown", label: "Quê quán", default: true },
-  { key: "title", label: "Chức danh" },
   { key: "occupation", label: "Nghề nghiệp", default: true },
-  { key: "phone", label: "Điện thoại" },
-  { key: "email", label: "Email" },
-  { key: "address", label: "Địa chỉ" },
+  { key: "title", label: "Chức danh", default: true },
+  { key: "phone", label: "Điện thoại", default: true },
+  { key: "email", label: "Email", default: true },
+  { key: "address", label: "Địa chỉ", default: true },
+  { key: "birthPlace", label: "Nơi sinh", default: true },
+  { key: "deathPlace", label: "Nơi mất", default: true },
 ];
+
+const toRow = (person: PersonListItem, kinship: string | null): MemberRow => ({
+  ...person,
+  kinship,
+  deathLunar: deathLunarText(person.deathDate),
+  deathSolar: deathSolarText(person.deathDate),
+});
 
 type Filter = ColumnFilter;
 const isFilterActive = (filter?: Filter) => {
@@ -79,9 +136,6 @@ const isFilterActive = (filter?: Filter) => {
   );
 };
 const valueOf = (person: MemberRow, key: Key) => person[key];
-/** Ngày dương lịch để sắp xếp (ngày mất âm lịch được đổi sang dương lịch). */
-const solarDateOf = (person: MemberRow, key: Key): PartialDate | null =>
-  key === "deathDate" ? deathDateSolar(person.deathDate) : (person[key] as PartialDate | null);
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
   if (column.enumValues)
@@ -89,10 +143,29 @@ const format = (value: unknown, column: Column) => {
       column.enumValues.find(([key]) => key === String(value))?.[1] ??
       String(value)
     );
-  if (column.key === "deathDate") return formatDeathDate(value as DeathDate) ?? "—";
   if (column.date) return formatPartialDate(value as PartialDate) ?? "—";
   return String(value);
 };
+/** Giá trị để sắp xếp: ngày theo ngày thật, cột liệt kê theo chữ hiển thị, còn lại theo giá trị. */
+const sortValueOf = (row: MemberRow, column: Column) => {
+  if (column.sortDate) return column.sortDate(row);
+  const raw = valueOf(row, column.key);
+  if (raw === null || raw === undefined || raw === "") return null;
+  return column.enumValues ? format(raw, column) : (raw as string | number | boolean);
+};
+
+/** Ô Excel của một cột: ngày đủ là ô ngày, chỉ có năm là ô số, còn lại là chữ. */
+function excelCell(row: MemberRow, column: Column): SheetCell {
+  if (column.key === "birthDate") return partialDateCell(row.birthDate);
+  if (column.key === "deathSolar" && row.deathDate) {
+    const exact = exactSolarDeath(row.deathDate);
+    if (exact) return partialDateCell(exact);
+  }
+  if (column.key === "deathLunar" && row.deathDate?.calendar === "LUNAR" && row.deathDate.date.month === null)
+    return row.deathDate.date.year;
+  const text = format(valueOf(row, column.key), column);
+  return text === "—" ? "" : text;
+}
 
 const normalizeSearch = (value: unknown) =>
   String(value ?? "")
@@ -114,15 +187,14 @@ export function memberSheet(persons: PersonListItem[], keys?: Key[]): SheetData 
   );
   return {
     name: "Thành viên",
-    headers: ["Mã số", ...chosen.map((column) => column.label)],
-    rows: persons.map((person) => {
-      const row: MemberRow = { ...person, kinship: null };
+    headers: ["STT", "Mã số", ...chosen.map((column) => column.label)],
+    rows: persons.map((person, index) => {
+      const row = toRow(person, null);
       return [
-        person.code,
-        ...chosen.map((column) => {
-          const text = format(valueOf(row, column.key), column);
-          return text === "—" ? "" : text;
-        }),
+        index + 1,
+        // Người mới trong bản nháp chưa có mã số (0).
+        person.code > 0 ? `#${person.code}` : "",
+        ...chosen.map((column) => excelCell(row, column)),
       ];
     }),
   };
@@ -155,16 +227,25 @@ export function MemberList({
   );
   const memberRows = useMemo<MemberRow[]>(
     () =>
-      (query.data?.persons ?? []).map((person) => ({
-        ...person,
-        kinship: kinshipOf?.(person.id) ?? null,
-      })),
+      (query.data?.persons ?? []).map((person) => toRow(person, kinshipOf?.(person.id) ?? null)),
     [kinshipOf, query.data],
   );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
-  const [draftVisible, setDraftVisible] = useState<Key[]>(visible);
+  /** Bật/tắt cột ngay khi tick. Ẩn cột thì bỏ luôn bộ lọc, sắp xếp của cột đó. */
+  const applyVisible = (next: Key[]) => {
+    const keys = [
+      ...columns.filter((column) => column.locked).map((column) => column.key),
+      ...next.filter((key) => !columns.find((column) => column.key === key)?.locked),
+    ];
+    setVisible(keys);
+    setFilters((current) => {
+      const filtered = { ...current };
+      for (const column of columns) if (!keys.includes(column.key)) delete filtered[column.key];
+      return filtered;
+    });
+  };
   const [columnWidths, setColumnWidths] = useState<Record<Key, number>>(
     () =>
       Object.fromEntries(
@@ -231,15 +312,11 @@ export function MemberList({
     const sorted = columns.find((column) => filters[column.key]?.sort);
     if (sorted) {
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
-      result.sort(
-        (left, right) =>
-          (sorted.date
-            ? comparePartialDates(solarDateOf(left, sorted.key), solarDateOf(right, sorted.key))
-            : String(valueOf(left, sorted.key) ?? "").localeCompare(
-                String(valueOf(right, sorted.key) ?? ""),
-                "vi",
-                { numeric: true },
-              )) * direction,
+      // Ô trống luôn ở cuối, dù tăng hay giảm dần.
+      result.sort((left, right) =>
+        sorted.sortDate
+          ? compareForSort(sorted.sortDate(left), sorted.sortDate(right), direction, comparePartialDates)
+          : compareForSort(sortValueOf(left, sorted), sortValueOf(right, sorted), direction),
       );
     }
     return result;
@@ -273,33 +350,23 @@ export function MemberList({
             >
               <button
                 type="button"
-                onClick={() => {
-                  if (open === "columns") {
-                    setOpen(null);
-                    return;
-                  }
-                  setDraftVisible(visible);
-                  setOpen("columns");
-                }}
+                onClick={() => setOpen(open === "columns" ? null : "columns")}
                 className={compactSecondaryButtonClass}
+                aria-label={`Cột: hiện ${activeColumns.length} trên ${columns.length} cột`}
               >
-                <Columns3 size={17} /> Chọn cột
+                <Columns3 size={17} /> Cột ({activeColumns.length}/{columns.length})
               </button>
               {open === "columns" && (
+                // Tick / bỏ tick là áp dụng ngay. Cột Họ và tên luôn hiện.
                 <div className="absolute top-full right-0 z-20 mt-2 flex max-h-96 w-72 flex-col rounded-xl border border-border-control bg-white p-2">
                   <div className="grid min-h-0 gap-1 overflow-auto">
                     <StyledCheckbox
                       className="rounded-lg px-2 py-2 text-sm font-bold hover:bg-surface-hover"
-                      checked={draftVisible.length === columns.length}
-                      indeterminate={
-                        draftVisible.length > 0 &&
-                        draftVisible.length < columns.length
-                      }
+                      checked={visible.length === columns.length}
+                      indeterminate={visible.length > 0 && visible.length < columns.length}
                       onChange={() =>
-                        setDraftVisible(
-                          draftVisible.length === columns.length
-                            ? []
-                            : columns.map((column) => column.key),
+                        applyVisible(
+                          visible.length === columns.length ? [] : columns.map((column) => column.key),
                         )
                       }
                       label="Chọn tất cả"
@@ -307,39 +374,19 @@ export function MemberList({
                     {columns.map((column) => (
                       <StyledCheckbox
                         key={column.key}
-                        className="rounded-lg px-2 py-2 text-sm hover:bg-surface-hover"
-                        checked={draftVisible.includes(column.key)}
+                        className={`rounded-lg px-2 py-2 text-sm ${column.locked ? "" : "hover:bg-surface-hover"}`}
+                        checked={column.locked || visible.includes(column.key)}
+                        disabled={column.locked}
                         onChange={() =>
-                          setDraftVisible((current) =>
-                            current.includes(column.key)
-                              ? current.filter((key) => key !== column.key)
-                              : [...current, column.key],
+                          applyVisible(
+                            visible.includes(column.key)
+                              ? visible.filter((key) => key !== column.key)
+                              : [...visible, column.key],
                           )
                         }
                         label={column.label}
                       />
                     ))}
-                  </div>
-                  <div className="mt-2 flex justify-end border-t border-neutral-250 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisible(draftVisible);
-                        setFilters((current) => {
-                          const next = { ...current };
-                          for (const column of columns) {
-                            if (!draftVisible.includes(column.key)) {
-                              delete next[column.key];
-                            }
-                          }
-                          return next;
-                        });
-                        setOpen(null);
-                      }}
-                      className="rounded-lg bg-ink-strong px-4 py-2 text-sm font-bold text-white hover:bg-ink"
-                    >
-                      Áp dụng
-                    </button>
                   </div>
                 </div>
               )}
@@ -347,6 +394,7 @@ export function MemberList({
             <button
               type="button"
               aria-label={`Xóa tất cả bộ lọc; ${activeFilterCount} bộ lọc đang áp dụng`}
+              disabled={activeFilterCount === 0}
               onClick={() => {
                 setFilters({});
                 setOpen(null);
@@ -451,7 +499,7 @@ export function MemberList({
                         onChange={(value) =>
                           setFilters((current) => {
                             const next = { ...current };
-                            if (Object.keys(value).length === 0) {
+                            if (!isFilterActive(value)) {
                               delete next[column.key];
                             } else {
                               next[column.key] = value;

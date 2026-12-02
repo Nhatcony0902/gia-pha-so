@@ -100,7 +100,7 @@ function AppearanceTab() {
     <Section title="Theme màu" Icon={Palette}>
       <p className="m-0 max-w-2xl text-sm leading-6 text-ink-muted">
         Chọn bộ màu cho giao diện. Theme đi theo tài khoản: đăng nhập trên thiết bị khác vẫn dùng theme bạn
-        chọn. Màu giới tính và màu theo đời trên sơ đồ cây chỉnh riêng ở thanh công cụ của sơ đồ.
+        chọn. Màu theo đời trên sơ đồ cây chỉnh riêng ở thanh công cụ của sơ đồ.
       </p>
       <div role="radiogroup" aria-label="Theme màu" className="grid max-w-2xl gap-3 sm:grid-cols-2">
         {THEMES.map(({ id, label }) => (

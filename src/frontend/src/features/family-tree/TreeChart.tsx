@@ -12,6 +12,7 @@ import {
   type Edge,
   type Viewport,
 } from "@xyflow/react";
+import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
 import { edgeMark, markTone, problemsById } from "../drafts/marks";
@@ -303,12 +304,29 @@ function Legend({
   railLeft: boolean;
 }) {
   const item = "flex items-center gap-[0.55rem] text-[0.74rem]";
+  const ref = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  // Đang mở thì bấm ra ngoài là đóng.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && ref.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
   return (
     <details
-      className="absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-neutral-500 bg-surface-soft/97 text-ink-strong"
+      ref={ref}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-neutral-500 bg-surface-soft/97 text-ink-strong"
       style={{ left: (railLeft ? RAIL_WIDTH : 0) + 67 }}
     >
-      <summary className="cursor-pointer p-[0.65rem_0.8rem] text-[0.78rem] font-bold [list-style-position:inside]">
+      {/* Tự vẽ mũi tên (thay dấu ▶ mặc định) để có khoảng cách với chữ. */}
+      <summary className="flex cursor-pointer list-none items-center gap-2 p-[0.65rem_0.8rem] text-[0.78rem] font-bold [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={14} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
         Chú thích
       </summary>
       <div className="grid max-h-[50vh] gap-[0.5rem] overflow-y-auto px-[0.8rem] pb-[0.8rem]">

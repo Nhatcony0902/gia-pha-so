@@ -2,7 +2,9 @@ import type {
   AiAssistAction,
   AiAssistField,
   AiAssistRequest,
+  AiQuotaResponse,
 } from "@family-tree/shared-types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Check,
@@ -29,12 +31,10 @@ import {
 import { createPortal } from "react-dom";
 import { useVoiceInput } from "../voice/useVoiceInput";
 import { VoiceButton } from "../voice/VoiceButton";
+import { formatAiQuota } from "../../lib/ai-quota";
 import { ApiError } from "../../lib/api/client";
-import {
-  compactPrimaryButtonClass,
-  compactSecondaryButtonClass,
-} from "../../lib/ui-classes";
-import { aiAssist } from "./api";
+import { compactSecondaryButtonClass } from "../../lib/ui-classes";
+import { aiAssist, aiQuotaQueryKey, getAiQuota } from "./api";
 import { FIELD_LABEL, INSTRUCTION_MAX_LENGTH, cleanContext } from "./assist-context";
 
 const POPOVER_WIDTH = 352;
@@ -46,6 +46,20 @@ type Phase =
   | { kind: "loading"; action: AiAssistAction }
   | { kind: "result"; action: AiAssistAction; text: string }
   | { kind: "error"; action: AiAssistAction; message: string };
+
+/** Nút "Quay lại" chỉ có biểu tượng ở đầu khung: không khung, nền nhạt khi rê chuột. */
+const iconButtonClass =
+  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent transition-colors hover:bg-surface-hover";
+
+/** Nút nhỏ dưới kết quả AI: cùng màu với nút compact nhưng thấp và chữ nhỏ hơn để vừa khung bật lên. */
+const smallButtonBaseClass =
+  "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-55";
+const smallSecondaryButtonClass = `${smallButtonBaseClass} border-outline bg-transparent text-ink-soft hover:not-disabled:bg-surface-hover`;
+const smallPrimaryButtonClass = `${smallButtonBaseClass} border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77]`;
+
+/** Nút gửi chỉ có biểu tượng, không khung, không nền; nằm trong khung ô yêu cầu. */
+const sendButtonClass =
+  "inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-1 text-accent-deep transition-colors hover:not-disabled:text-[#70470d] disabled:cursor-not-allowed disabled:text-ink-muted disabled:opacity-60";
 
 const actionItemClass =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm font-semibold text-ink-soft hover:not-disabled:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50";
@@ -92,7 +106,14 @@ export function AiAssistButton({
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "menu" });
   const [instruction, setInstruction] = useState("");
-  const [remaining, setRemaining] = useState<number | null>(null);
+  const queryClient = useQueryClient();
+  // Mở khung là hiện ngay số lượt còn lại; mỗi lần AI trả lời thì cập nhật lại cache này.
+  const { data: quota } = useQuery({
+    queryKey: aiQuotaQueryKey,
+    queryFn: getAiQuota,
+    enabled: open,
+    staleTime: 0,
+  });
   const [style, setStyle] = useState<CSSProperties>({});
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -188,10 +209,16 @@ export function AiAssistButton({
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      setRemaining(response.remainingToday);
+      queryClient.setQueryData<AiQuotaResponse>(aiQuotaQueryKey, {
+        remainingToday: response.remainingToday,
+        dailyQuestions: response.dailyQuestions,
+        resetsAt: response.resetsAt,
+      });
       setPhase({ kind: "result", action, text: response.text });
     } catch (error) {
       if (controller.signal.aborted) return;
+      // Lỗi thì máy chủ đã trả lại lượt (hoặc đã hết lượt): đọc lại số lượt cho đúng.
+      void queryClient.invalidateQueries({ queryKey: aiQuotaQueryKey });
       setPhase({
         kind: "error",
         action,
@@ -246,7 +273,7 @@ export function AiAssistButton({
         title={`AI viết giúp ${FIELD_LABEL[field]}`}
         className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#e2c58f] bg-[#fdf6e8] px-2.5 text-xs font-semibold text-[#7a5016] hover:bg-[#f6ead3]"
       >
-        <Sparkles size={13} /> AI viết giúp
+        <Sparkles size={13} /> AI
       </button>
       {open &&
         createPortal(
@@ -258,7 +285,19 @@ export function AiAssistButton({
             className="fixed z-[95] grid gap-3 overflow-y-auto rounded-xl border border-border-default bg-surface p-3 text-left text-sm font-normal text-ink shadow-[0_16px_40px_rgba(4,15,13,0.22)]"
           >
             <header className="flex items-center gap-2">
-              <Sparkles size={15} className="shrink-0 text-accent-deep" />
+              {phase.kind === "result" || phase.kind === "error" ? (
+                <button
+                  type="button"
+                  onClick={() => setPhase({ kind: "menu" })}
+                  className={`${iconButtonClass} -ml-1 text-ink-muted hover:text-ink-soft`}
+                  aria-label="Quay lại"
+                  title="Quay lại"
+                >
+                  <ArrowLeft size={15} />
+                </button>
+              ) : (
+                <Sparkles size={15} className="shrink-0 text-accent-deep" />
+              )}
               <span className="min-w-0 flex-1 truncate font-display font-semibold">
                 AI viết giúp {FIELD_LABEL[field]}
               </span>
@@ -289,8 +328,7 @@ export function AiAssistButton({
                 )}
                 {tree && (
                   <p className="m-0 text-xs text-ink-muted">
-                    Soạn từ dữ liệu gia phả dùng tên, quê gốc, tổ tiên đời đầu, số đời, số người,
-                    các nhánh chính và phần nguồn gốc đã viết. AI không tự thêm sự tích dòng họ.
+                    AI soạn dựa trên thông tin đã có của dòng họ.
                   </p>
                 )}
                 <div className="grid gap-0.5">
@@ -307,8 +345,9 @@ export function AiAssistButton({
                 </div>
                 <div className="grid gap-1.5 border-t border-border-default pt-3">
                   <div className="grid gap-1 text-xs font-bold text-ink-label">
-                    <label htmlFor={instructionId}>Yêu cầu thêm (không bắt buộc)</label>
-                    <div className="flex items-start gap-1.5">
+                    <label htmlFor={instructionId}>Yêu cầu</label>
+                    {/* Khung trông như một ô nhập: chữ ở trên, micro, số ký tự và nút gửi ở dưới. */}
+                    <div className="grid rounded-lg border border-border-control bg-white focus-within:border-focus">
                       <textarea
                         id={instructionId}
                         rows={2}
@@ -318,36 +357,38 @@ export function AiAssistButton({
                         placeholder={
                           voice.listening
                             ? "Đang nghe… hãy nói yêu cầu"
-                            : "Ví dụ: viết trang trọng hơn, nhắc việc cụ đi bộ đội"
+                            : "Ví dụ: viết trang trọng hơn..."
                         }
-                        className="min-w-0 flex-1 resize-none rounded-lg border border-border-control bg-white px-2.5 py-2 text-sm font-normal text-ink outline-none focus:border-focus"
+                        className="min-w-0 resize-none rounded-t-lg border-0 bg-transparent px-2.5 pt-2 pb-0 text-sm font-normal text-ink outline-none"
                       />
-                      <VoiceButton
-                        supported={voice.supported}
-                        listening={voice.listening}
-                        onToggle={voice.toggle}
-                        className="size-9"
-                        size={17}
-                      />
+                      <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+                        <VoiceButton
+                          supported={voice.supported}
+                          listening={voice.listening}
+                          onToggle={voice.toggle}
+                          className="size-8"
+                          size={16}
+                        />
+                        <span className="ml-auto text-xs font-normal text-ink-muted tabular-nums">
+                          {instruction.length}/{INSTRUCTION_MAX_LENGTH}
+                        </span>
+                        <button
+                          type="button"
+                          className={sendButtonClass}
+                          disabled={!instruction.trim()}
+                          onClick={() => void run("custom")}
+                          aria-label="Viết theo yêu cầu"
+                          title="Viết theo yêu cầu"
+                        >
+                          <Send size={16} />
+                        </button>
+                      </div>
                     </div>
                     {voice.error && (
                       <span role="alert" className="font-normal text-[#a33d32]">
                         {voice.error}
                       </span>
                     )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-ink-muted">
-                      {instruction.length}/{INSTRUCTION_MAX_LENGTH} ký tự · áp dụng cho mọi thao tác
-                    </span>
-                    <button
-                      type="button"
-                      className={compactSecondaryButtonClass}
-                      disabled={!instruction.trim()}
-                      onClick={() => void run("custom")}
-                    >
-                      <Send size={14} /> Viết theo yêu cầu
-                    </button>
                   </div>
                 </div>
               </>
@@ -376,36 +417,23 @@ export function AiAssistButton({
                 <div className="max-h-64 overflow-y-auto rounded-lg border border-border-default bg-surface-soft p-3 leading-6 whitespace-pre-wrap">
                   {phase.text}
                 </div>
-                <p className="m-0 text-xs text-ink-muted">
-                  Đọc lại trước khi dùng.
-                  {phase.text.includes("[...]") &&
-                    " Chỗ [...] là thông tin AI chưa biết, bạn tự điền."}{" "}
-                  Dùng xong vẫn cần bấm Lưu của trang.
-                </p>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex justify-end gap-1.5">
                   <button
                     type="button"
-                    className={compactSecondaryButtonClass}
-                    onClick={() => setPhase({ kind: "menu" })}
-                  >
-                    <ArrowLeft size={14} /> Quay lại
-                  </button>
-                  <button
-                    type="button"
-                    className={compactSecondaryButtonClass}
+                    className={smallSecondaryButtonClass}
                     onClick={() => void run(phase.action)}
                   >
-                    <RotateCcw size={14} /> Thử lại
+                    <RotateCcw size={13} /> Thử lại
                   </button>
                   <button
                     type="button"
-                    className={compactPrimaryButtonClass}
+                    className={smallPrimaryButtonClass}
                     onClick={() => {
                       onApply(phase.text);
                       close();
                     }}
                   >
-                    <Check size={14} /> Dùng bản này
+                    <Check size={13} /> Chấp nhận
                   </button>
                 </div>
               </>
@@ -419,28 +447,21 @@ export function AiAssistButton({
                 >
                   {phase.message}
                 </p>
-                <div className="flex justify-end gap-2">
+                <div className="flex justify-end">
                   <button
                     type="button"
-                    className={compactSecondaryButtonClass}
-                    onClick={() => setPhase({ kind: "menu" })}
-                  >
-                    <ArrowLeft size={14} /> Quay lại
-                  </button>
-                  <button
-                    type="button"
-                    className={compactSecondaryButtonClass}
+                    className={smallSecondaryButtonClass}
                     onClick={() => void run(phase.action)}
                   >
-                    <RotateCcw size={14} /> Thử lại
+                    <RotateCcw size={13} /> Thử lại
                   </button>
                 </div>
               </>
             )}
 
-            {remaining !== null && (
+            {quota && (
               <p className="m-0 text-right text-xs text-ink-muted">
-                Còn {remaining} lượt hỏi AI hôm nay (dùng chung với Hỏi đáp AI)
+                {formatAiQuota(quota)}
               </p>
             )}
           </div>,

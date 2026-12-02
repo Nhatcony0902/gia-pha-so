@@ -192,17 +192,13 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
               </span>
             )}
           </span>
-          {content.status && (
-            <small
-              className={`w-fit rounded-full font-bold ${deceased ? "bg-neutral-850 text-white" : "bg-[#dcf2e4] text-[#1f6e45]"}`}
-              style={{
-                fontSize: CARD.status.size,
-                lineHeight: `${CARD.status.height}px`,
-                padding: `0 ${CARD.status.padX}px`,
-              }}
+          {content.email && (
+            <span
+              className={`min-w-0 ${wrapClass} ${deceased ? "text-neutral-900" : "text-ink-muted"}`}
+              style={{ fontSize: CARD.meta.size, lineHeight: `${CARD.meta.line}px` }}
             >
-              {content.status}
-            </small>
+              {content.email}
+            </span>
           )}
         </div>
       </div>

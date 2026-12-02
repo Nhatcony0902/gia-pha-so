@@ -2,7 +2,6 @@ import type { Gender } from "@family-tree/shared-types";
 import {
   DIAGRAM_COLOR_PRESETS,
   DIAGRAM_DETAIL_FIELDS,
-  DIAGRAM_HEADER_FIELDS,
   DIAGRAM_MAX_GENERATION_COLORS,
   presetColors,
   type DiagramChart,
@@ -31,7 +30,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
-import { detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
+import { HEADER_FIELD_ORDER, detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
 import { StyledCheckbox } from "./ListFilterControls";
 import type { TreeDirection } from "./layout";
 import { normalizeSearch, type FamilyModel } from "./model";
@@ -261,9 +260,6 @@ function FilterPanel({
           ]}
         />
       </div>
-      <p className="m-0 text-xs text-ink-subtle">
-        Người không khớp được làm mờ, vẫn giữ nguyên vị trí trên sơ đồ.
-      </p>
       <button
         type="button"
         className={`${compactSecondaryButtonClass} justify-self-start`}
@@ -300,13 +296,15 @@ function DisplayPanel({
     <div className="grid gap-3">
       <div>
         <PanelHeading>Phần đầu thẻ</PanelHeading>
+        {/* Luôn hiện trên thẻ: đánh dấu sẵn và khóa. */}
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-          {DIAGRAM_HEADER_FIELDS.map((field) => (
+          {HEADER_FIELD_ORDER.map((field) => (
             <StyledCheckbox
               key={field}
-              className="rounded-md p-1 text-[0.8rem] hover:bg-surface-hover"
-              checked={fields.has(field)}
-              onChange={() => toggle(field)}
+              className="rounded-md p-1 text-[0.8rem]"
+              checked
+              disabled
+              onChange={() => undefined}
               label={headerFieldLabel[field]}
             />
           ))}
@@ -314,9 +312,6 @@ function DisplayPanel({
       </div>
       <div>
         <PanelHeading>Thông tin hồ sơ</PanelHeading>
-        <p className="mt-0 mb-1.5 text-xs text-ink-subtle">
-          Thẻ tự giãn cho vừa mọi thông tin đã chọn. Trường trống hoặc Riêng tư thì bỏ qua.
-        </p>
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
           {DIAGRAM_DETAIL_FIELDS.map((field) => (
             <StyledCheckbox
@@ -406,11 +401,6 @@ function ColorPanel({
       colors: next,
       customColors: next,
     }));
-  const genderEntries: Array<{ key: "male" | "female" | "other"; gender: Gender }> = [
-    { key: "male", gender: "MALE" },
-    { key: "female", gender: "FEMALE" },
-    { key: "other", gender: "OTHER" },
-  ];
   const optionClass = (selected: boolean) =>
     `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-neutral-150 font-bold" : "border-transparent hover:bg-surface-hover"}`;
   return (
@@ -511,21 +501,6 @@ function ColorPanel({
             <p className="mt-1.5 mb-0 text-xs text-ink-subtle">
               Nhiều đời hơn số màu thì màu lặp lại từ đầu.
             </p>
-          </div>
-          <div>
-            <PanelHeading>Màu giới tính</PanelHeading>
-            <div className="flex flex-wrap gap-3">
-              {genderEntries.map(({ key, gender }) => (
-                <span key={key} className="flex items-center gap-1.5 text-[0.8rem]">
-                  <ColorInput
-                    label={genderLabel[gender]}
-                    value={colors[key]}
-                    onChange={(value) => editCustom({ ...colors, [key]: value })}
-                  />
-                  {genderSymbol[gender]} {genderLabel[gender]}
-                </span>
-              ))}
-            </div>
           </div>
         </>
       )}
@@ -669,15 +644,26 @@ export function DiagramToolbar({
             <span className={toolbarLabelClass}>Tập trung</span>
           </button>
           {canMeView && (
+            // Công tắc: nhãn và rãnh gạt trong một nút. Thanh hẹp thì nhãn ẩn, còn biểu tượng và công tắc.
             <button
               type="button"
-              aria-pressed={meView}
+              role="switch"
+              aria-checked={meView}
+              aria-label="Góc nhìn của tôi"
               title="Hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
-              className={`${toolbarButtonClass} ${meView ? toolbarActiveClass : toolbarIdleClass}`}
+              className={`${toolbarButtonClass} ${toolbarIdleClass}`}
               onClick={() => onMeViewChange(!meView)}
             >
               <UserRound size={14} />
               <span className={toolbarLabelClass}>Góc nhìn của tôi</span>
+              <span
+                aria-hidden="true"
+                className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${meView ? "bg-focus" : "bg-neutral-450"}`}
+              >
+                <span
+                  className={`absolute top-0.5 size-3 rounded-full bg-white shadow transition-[left] ${meView ? "left-3.5" : "left-0.5"}`}
+                />
+              </span>
             </button>
           )}
           <div

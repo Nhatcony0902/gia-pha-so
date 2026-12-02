@@ -8,21 +8,21 @@ export const DIAGRAM_PREFERENCES_VERSION = 1;
 export type DiagramChart = "tree" | "radial" | "sunburst";
 export const DIAGRAM_CHARTS: readonly DiagramChart[] = ["tree", "radial", "sunburst"];
 
-/** Trường ở phần đầu thẻ (cạnh tên). */
-export const DIAGRAM_HEADER_FIELDS = [
-  "avatar",
-  "code",
-  "lifespan",
-  "age",
-  "gender",
-  "status",
-] as const;
+/**
+ * Phần đầu thẻ, luôn hiện (không tắt được): ảnh đại diện, mã số, năm sinh – năm mất, và email
+ * nếu hồ sơ có (cùng họ tên). Vẫn là trường hợp lệ để cài đặt đã lưu kiểu cũ không bị báo lỗi.
+ */
+export const DIAGRAM_HEADER_FIELDS = ["avatar", "code", "lifespan", "email"] as const;
 
 /**
- * Trường hồ sơ hiện thành từng hàng dưới tên. Không có tiểu sử, ghi chú (dài) và mạng xã hội
- * (không hợp với thẻ). Cài đặt đã lưu có trường đã bỏ thì `normalizeDiagramPreferences` bỏ qua.
+ * Trường hồ sơ hiện thành từng hàng dưới tên, người dùng chọn bật/tắt. Không có tiểu sử, ghi chú
+ * (dài) và mạng xã hội (không hợp với thẻ). Cài đặt đã lưu có trường đã bỏ thì
+ * `normalizeDiagramPreferences` bỏ qua.
  */
 export const DIAGRAM_DETAIL_FIELDS = [
+  "gender",
+  "age",
+  "status",
   "preferredName",
   "title",
   "birthDate",
@@ -35,7 +35,6 @@ export const DIAGRAM_DETAIL_FIELDS = [
   "address",
   "occupation",
   "phone",
-  "email",
 ] as const;
 
 export type DiagramHeaderField = (typeof DIAGRAM_HEADER_FIELDS)[number];
@@ -124,7 +123,8 @@ export const presetColors = (id: DiagramColorPresetId): DiagramColors =>
 
 export const DEFAULT_DIAGRAM_PREFERENCES: DiagramPreferences = {
   version: DIAGRAM_PREFERENCES_VERSION,
-  fields: ["avatar", "code", "lifespan", "status", "occupation", "hometown"],
+  // Phần đầu thẻ luôn hiện; trong phần thông tin hồ sơ mặc định chỉ bật quê quán và nghề nghiệp.
+  fields: ["hometown", "occupation"],
   chart: "tree",
   colorPreset: "default",
   colors: DEFAULT_DIAGRAM_COLORS,

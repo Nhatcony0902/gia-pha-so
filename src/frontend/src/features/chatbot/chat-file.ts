@@ -60,7 +60,7 @@ export function tidyText(text: string) {
 export function textProblem(text: string, maxChars: number) {
   if (!text) return "Không đọc được chữ nào trong tệp này (tệp trống, hoặc chỉ có ảnh).";
   if (text.length > maxChars)
-    return `Tệp dài quá (${text.length.toLocaleString("vi-VN")} ký tự, tối đa ${maxChars.toLocaleString("vi-VN")}). Bạn cắt bớt, chỉ giữ phần cần hỏi rồi gửi lại nhé.`;
+    return `Tệp quá dài (${text.length.toLocaleString("vi-VN")}/${maxChars.toLocaleString("vi-VN")} ký tự).`;
   return null;
 }
 
@@ -86,7 +86,7 @@ export async function prepareChatFile(
   if (!kind) {
     if (/\.doc$/i.test(file.name))
       throw new ImagePrepareError("Chỉ đọc được tệp Word dạng .docx. Bạn mở tệp và lưu lại thành .docx nhé.");
-    throw new ImagePrepareError("Chỉ gửi kèm được tệp PDF, Word (.docx) hoặc TXT.");
+    throw new ImagePrepareError("Chỉ gửi kèm được ảnh, tệp PDF, Word (.docx) hoặc TXT.");
   }
   if (kind === "pdf") {
     if (file.size > limits.fileMaxBytes)

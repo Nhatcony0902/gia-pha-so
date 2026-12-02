@@ -26,6 +26,8 @@ export type ChatMessage = {
   /** Chatbot hỏi lại: `text` là câu hỏi lại, mỗi lựa chọn hiện thành một nút. */
   choices?: ChatChoice[];
   feedback?: ChatFeedbackValue | null;
+  /** Thời điểm hỏi / trả lời (ISO). Tin vừa gửi lấy giờ máy, tin tải lại lấy giờ máy chủ. */
+  createdAt?: string;
 };
 
 /** Tin nhắn đã lưu trên máy chủ thành tin nhắn hiển thị. */
@@ -44,6 +46,7 @@ export function fromStored(
     ...(message.fileName ? { fileName: message.fileName } : {}),
     ...(thumbnail ? { image: thumbnail } : {}),
     feedback: message.feedback,
+    createdAt: message.createdAt,
   };
 }
 

@@ -12,13 +12,10 @@ import { PageHeading } from "../../components/PageHeader";
 import {
   ColumnFilterPopup,
   StyledCheckbox,
+  compareForSort,
   type ColumnFilter,
 } from "./ListFilterControls";
-import {
-  compactDangerButtonClass,
-  compactPrimaryButtonClass,
-  compactSecondaryButtonClass,
-} from "../../lib/ui-classes";
+import { compactDangerButtonClass, compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
 import { useKinshipTerms, type KinshipTerms } from "../kinship/useKinship";
 import type { SheetData } from "./excel-export";
@@ -40,6 +37,8 @@ type Column = {
   label: string;
   default?: boolean;
   enumValues?: Array<[string, string]>;
+  /** Luôn hiện, không bỏ chọn được. */
+  locked?: boolean;
 };
 type Filter = ColumnFilter;
 
@@ -47,15 +46,17 @@ type Filter = ColumnFilter;
 function relationshipColumns(terms: KinshipTerms): Column[] {
   const parent = capitalize(terms.parentWord);
   const types = [terms.typeLabel("PARENT_CHILD"), terms.typeLabel("SPOUSE")];
+  // Thứ tự cột: hai người trước, rồi loại và trạng thái quan hệ.
   return [
+    { key: "firstPerson", label: "Thành viên thứ nhất", default: true, locked: true },
+    { key: "secondPerson", label: "Thành viên thứ hai", default: true, locked: true },
     {
       key: "type",
       label: "Loại quan hệ",
       default: true,
+      locked: true,
       enumValues: types.map((value) => [value, value]),
     },
-    { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
-    { key: "secondPerson", label: "Thành viên thứ hai", default: true },
     {
       key: "status",
       label: "Trạng thái",
@@ -112,15 +113,16 @@ export function relationshipSheet(
     person ? `#${person.code} ${person.fullName}` : fallback;
   return {
     name: "Quan hệ",
-    headers: chosen.map((column) => column.label),
-    rows: buildRows(people, relationships, terms).map((row) =>
-      chosen.map((column) => {
+    headers: ["STT", ...chosen.map((column) => column.label)],
+    rows: buildRows(people, relationships, terms).map((row, index) => [
+      index + 1,
+      ...chosen.map((column) => {
         if (column.key === "firstPerson") return personText(row.first, row.firstPerson);
         if (column.key === "secondPerson") return personText(row.second, row.secondPerson);
         const value = valueOf(row, column.key);
         return value === null || value === undefined ? "" : value;
       }),
-    ),
+    ]),
   };
 }
 
@@ -226,8 +228,21 @@ export function RelationshipList({
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
-  const [draftVisible, setDraftVisible] = useState<Key[]>(visible);
   const [filters, setFilters] = useState<Partial<Record<Key, Filter>>>({});
+  /** Bật/tắt cột ngay khi tick. Ẩn cột thì bỏ luôn bộ lọc, sắp xếp của cột đó. */
+  const applyVisible = (next: Key[]) => {
+    // Cột khóa (hai thành viên, loại quan hệ) luôn được giữ, kể cả khi bỏ "Chọn tất cả".
+    const keys = [
+      ...columns.filter((column) => column.locked).map((column) => column.key),
+      ...next.filter((key) => !columns.find((column) => column.key === key)?.locked),
+    ];
+    setVisible(keys);
+    setFilters((current) => {
+      const next = { ...current };
+      for (const column of columns) if (!keys.includes(column.key)) delete next[column.key];
+      return next;
+    });
+  };
   const [open, setOpen] = useState<string | null>(null);
   const [columnWidths, setColumnWidths] = useState<Record<Key, number>>(
     () =>
@@ -281,13 +296,9 @@ export function RelationshipList({
     const sorted = columns.find((column) => filters[column.key]?.sort);
     if (sorted) {
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
-      result.sort(
-        (left, right) =>
-          String(valueOf(left, sorted.key) ?? "").localeCompare(
-            String(valueOf(right, sorted.key) ?? ""),
-            "vi",
-            { numeric: true },
-          ) * direction,
+      // Ô trống (ví dụ "Con thứ" của quan hệ vợ chồng) luôn ở cuối, dù tăng hay giảm dần.
+      result.sort((left, right) =>
+        compareForSort(valueOf(left, sorted.key), valueOf(right, sorted.key), direction),
       );
     }
     return result;
@@ -314,30 +325,23 @@ export function RelationshipList({
             >
               <button
                 type="button"
-                onClick={() => {
-                  if (open === "columns") return setOpen(null);
-                  setDraftVisible(visible);
-                  setOpen("columns");
-                }}
+                onClick={() => setOpen(open === "columns" ? null : "columns")}
                 className={compactSecondaryButtonClass}
+                aria-label={`Cột: hiện ${activeColumns.length} trên ${columns.length} cột`}
               >
-                <Columns3 size={17} /> Chọn cột
+                <Columns3 size={17} /> Cột ({activeColumns.length}/{columns.length})
               </button>
               {open === "columns" && (
+                // Tick / bỏ tick là áp dụng ngay.
                 <div className="absolute top-full right-0 z-30 mt-2 flex max-h-96 w-72 flex-col rounded-xl border border-border-control bg-white p-2">
                   <div className="grid min-h-0 gap-1 overflow-auto">
                     <StyledCheckbox
                       className="rounded-lg px-2 py-2 text-sm font-bold hover:bg-surface-hover"
-                      checked={draftVisible.length === columns.length}
-                      indeterminate={
-                        draftVisible.length > 0 &&
-                        draftVisible.length < columns.length
-                      }
+                      checked={visible.length === columns.length}
+                      indeterminate={visible.length > 0 && visible.length < columns.length}
                       onChange={() =>
-                        setDraftVisible(
-                          draftVisible.length === columns.length
-                            ? []
-                            : columns.map((column) => column.key),
+                        applyVisible(
+                          visible.length === columns.length ? [] : columns.map((column) => column.key),
                         )
                       }
                       label="Chọn tất cả"
@@ -345,37 +349,19 @@ export function RelationshipList({
                     {columns.map((column) => (
                       <StyledCheckbox
                         key={column.key}
-                        className="rounded-lg px-2 py-2 text-sm hover:bg-surface-hover"
-                        checked={draftVisible.includes(column.key)}
+                        className={`rounded-lg px-2 py-2 text-sm ${column.locked ? "" : "hover:bg-surface-hover"}`}
+                        checked={column.locked || visible.includes(column.key)}
+                        disabled={column.locked}
                         onChange={() =>
-                          setDraftVisible((current) =>
-                            current.includes(column.key)
-                              ? current.filter((key) => key !== column.key)
-                              : [...current, column.key],
+                          applyVisible(
+                            visible.includes(column.key)
+                              ? visible.filter((key) => key !== column.key)
+                              : [...visible, column.key],
                           )
                         }
                         label={column.label}
                       />
                     ))}
-                  </div>
-                  <div className="mt-2 flex justify-end border-t border-neutral-250 pt-2">
-                    <button
-                      type="button"
-                      className={compactPrimaryButtonClass}
-                      onClick={() => {
-                        setVisible(draftVisible);
-                        setFilters((current) => {
-                          const next = { ...current };
-                          for (const column of columns)
-                            if (!draftVisible.includes(column.key))
-                              delete next[column.key];
-                          return next;
-                        });
-                        setOpen(null);
-                      }}
-                    >
-                      Áp dụng
-                    </button>
                   </div>
                 </div>
               )}
@@ -383,6 +369,7 @@ export function RelationshipList({
             <button
               type="button"
               className={compactSecondaryButtonClass}
+              disabled={activeFilterCount === 0}
               onClick={() => {
                 setFilters({});
                 setOpen(null);

@@ -4,8 +4,15 @@ import type {
   AiBranchSummaryRequest,
   AiExtractRequest,
   AiExtractResponse,
+  AiQuotaResponse,
 } from "@family-tree/shared-types";
 import { apiRequest } from "../../lib/api/client";
+
+/** Khóa cache hạn mức hỏi AI; câu trả lời của AI viết giúp cập nhật lại khóa này. */
+export const aiQuotaQueryKey = ["ai", "quota"] as const;
+
+/** Số lượt hỏi AI còn lại hôm nay, không trừ lượt. */
+export const getAiQuota = () => apiRequest<AiQuotaResponse>("/ai/quota");
 
 /** Tóm tắt nhánh do một người đứng đầu, theo dữ liệu bạn được xem. */
 export const aiBranchSummary = (
