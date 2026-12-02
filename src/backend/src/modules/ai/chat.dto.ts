@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import {
+  IsBoolean,
   IsIn,
   IsObject,
   IsOptional,
@@ -281,4 +282,12 @@ export class ChatFeedbackDto {
   @IsOptional()
   @IsIn(["up", "down"], { message: "Phản hồi phải là up hoặc down" })
   value!: "up" | "down" | null;
+}
+
+const settingsMessage = { message: "Cài đặt AI không hợp lệ" };
+
+/** Body của `PUT /trees/:treeId/chat/settings` (LMS-023). */
+export class UpdateAiSettingsDto {
+  @IsBoolean(settingsMessage) enabled!: boolean;
+  @IsOptional() @IsBoolean(settingsMessage) shareLivingDetails?: boolean;
 }

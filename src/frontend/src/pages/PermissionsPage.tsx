@@ -98,6 +98,7 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   PROFILE_SYNCED: { label: "Hồ sơ cập nhật theo trang cá nhân", icon: UserCog, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_LINKED: { label: "Liên kết hồ sơ", icon: Link2, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_JOINED: { label: "Tham gia gia phả", icon: UserPlus, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
+  AI_SETTINGS_UPDATED: { label: "Đổi cài đặt trợ lý AI", icon: ShieldCheck, tone: "bg-[#fff4e0] text-[#7a571e]" },
   MEMBER_UNLINKED: { label: "Gỡ liên kết hồ sơ", icon: Unlink, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   MEMBER_REMOVED: { label: "Gỡ khỏi gia phả", icon: UserMinus, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   MEMBER_LEFT: { label: "Rời gia phả", icon: UserMinus, tone: "bg-[#f1f5f3] text-ink-soft" },

@@ -16,6 +16,7 @@ import type {
 import { OWNER_ONLY, TreeAccessService } from "../access/tree-access.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { ChatModel } from "./agent.js";
+import { snapshotForAi } from "./ai-privacy.js";
 import { biographyFacts, branchFacts, eventFacts, treeFacts } from "./assist-tree.js";
 import {
   AssistInputError,
@@ -103,14 +104,18 @@ export class AssistService {
   /** Người ngoài gia phả nhận 404 (TreeAccessService), như mọi API của gia phả. */
   protected async treeData(userId: string, treeId: string): Promise<AssistTreeData> {
     const access = await this.access.load(treeId, userId);
+    // Đọc dữ liệu gia phả để gửi sang AI: trưởng họ phải đã bật AI (LMS-023).
+    const settings = await this.chat.requireAiEnabled(treeId);
     const viewer = viewerFromAccess(access);
-    const [snapshot, tree] = await Promise.all([
+    const [loaded, tree] = await Promise.all([
       loadTreeSnapshot(this.prisma, treeId, viewer),
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
         select: { originPlace: true, originStory: true },
       }),
     ]);
+    // Ẩn chi tiết người còn sống theo cài đặt của gia phả (ADR-0008).
+    const snapshot = snapshotForAi(loaded, settings, access.membership.personId);
     const graph = new FamilyGraph(snapshot, {
       treeId,
       userId,

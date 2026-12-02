@@ -42,8 +42,32 @@ const personRow = (id: string, fullName: string) => ({
   biography: null,
   privateFields: [],
 });
+/** Cài đặt AI của gia phả giả (LMS-023). Mặc định đã bật để các test khác hỏi được. */
+const treeAi = {
+  aiEnabledAt: new Date("2026-11-28T00:00:00Z") as Date | null,
+  aiEnabledById: "u-owner" as string | null,
+  aiShareLivingDetails: true,
+};
+const writes = { executeRaw: 0, audits: [] as Array<{ action: string; details: unknown }> };
 const fakePrisma = {
-  familyTree: { findUniqueOrThrow: async () => ({ name: "Lê Đình" }) },
+  familyTree: {
+    findUniqueOrThrow: async () => ({ name: "Lê Đình", ...treeAi }),
+    update: async ({ data }: { data: Partial<typeof treeAi> }) => {
+      Object.assign(treeAi, data);
+      return { ...treeAi };
+    },
+  },
+  $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(fakePrisma),
+  $executeRaw: async () => {
+    writes.executeRaw++;
+    return 0;
+  },
+  auditLog: {
+    create: async ({ data }: { data: { action: string; details: unknown } }) => {
+      writes.audits.push({ action: data.action, details: data.details });
+      return data;
+    },
+  },
   person: { findMany: async () => [personRow("p-khang", "Lê Đình Khang")] },
   relationship: { findMany: async () => [] },
   familyEvent: { findMany: async () => [] },
@@ -53,9 +77,9 @@ const fakePrisma = {
   user: { findUnique: async () => ({ name: "Minh" }) },
 } as never;
 
-/** u-minh, u-hung là thành viên của tree-1; u-minh còn ở tree-2; người khác thì 404. */
+/** u-minh, u-hung là thành viên của tree-1, u-owner là trưởng họ; u-minh còn ở tree-2; người khác thì 404. */
 const memberships: Record<string, string[]> = {
-  [TREE]: ["u-minh", "u-hung"],
+  [TREE]: ["u-minh", "u-hung", "u-owner"],
   [OTHER_TREE]: ["u-minh"],
 };
 const fakeAccess = {
@@ -65,7 +89,7 @@ const fakeAccess = {
     return {
       treeId,
       userId,
-      role: "MEMBER" as const,
+      role: userId === "u-owner" ? ("OWNER" as const) : ("MEMBER" as const),
       personId: null,
       canCreateEvent: false,
       canContributeArchive: false,
@@ -558,5 +582,86 @@ describe("tệp gửi kèm câu hỏi (Task 23)", () => {
     const second = JSON.stringify(calls[1]);
     assert.ok(!second.includes("Nội dung riêng của tệp."));
     assert.match(calls[1]![0]!.parts![0]!.text!, /^\[Kèm tệp "ghi-chep\.txt", nay không còn nội dung\] Tóm tắt$/);
+  });
+});
+
+describe("đồng ý dùng AI của gia phả (LMS-023)", () => {
+  const enabled = { ...treeAi };
+  beforeEach(() => {
+    writes.executeRaw = 0;
+    writes.audits = [];
+  });
+  afterEach(() => {
+    Object.assign(treeAi, enabled);
+  });
+
+  it("gia phả chưa bật AI thì 403, không gọi model và không trừ lượt", async () => {
+    treeAi.aiEnabledAt = null;
+    const { service, calls, store } = setup([[{ text: "không được tới đây" }]]);
+    assert.equal(
+      await errorCode(service.prepare(TREE, "u-minh", { question: "Ông nội tôi là ai?" } as ChatRequestDto)),
+      "AI_CONSENT_REQUIRED",
+    );
+    assert.equal(calls.length, 0);
+    assert.equal((await store.usage("u-minh", new Date().toISOString().slice(0, 10))).questions, 0);
+  });
+
+  it("người ngoài gia phả vẫn nhận 404 trước, không lộ gia phả chưa bật AI", async () => {
+    treeAi.aiEnabledAt = null;
+    const { service } = setup();
+    await assert.rejects(
+      service.prepare(TREE, "u-la", { question: "?" } as ChatRequestDto),
+      NotFoundException,
+    );
+  });
+
+  it("màn hình chat báo trạng thái AI, chỉ trưởng họ được đổi", async () => {
+    const { service } = setup();
+    const member = await service.context(TREE, "u-minh");
+    assert.deepEqual(member.ai, {
+      enabled: true,
+      enabledAt: "2026-11-28T00:00:00.000Z",
+      shareLivingDetails: true,
+      canManage: false,
+    });
+    assert.equal((await service.context(TREE, "u-owner")).ai.canManage, true);
+  });
+
+  it("thành viên không phải trưởng họ không bật/tắt được", async () => {
+    const { service } = setup();
+    assert.equal(
+      await errorCode(service.updateSettings(TREE, "u-minh", { enabled: false })),
+      "AI_SETTINGS_FORBIDDEN",
+    );
+    assert.notEqual(treeAi.aiEnabledAt, null);
+  });
+
+  it("trưởng họ tắt AI thì xóa embedding và ghi nhật ký; bật lại thì ghi người đồng ý", async () => {
+    const { service } = setup();
+    const off = await service.updateSettings(TREE, "u-owner", { enabled: false });
+    assert.equal(off.enabled, false);
+    assert.equal(treeAi.aiEnabledAt, null);
+    assert.equal(writes.executeRaw, 1);
+    assert.deepEqual(writes.audits, [
+      { action: "AI_SETTINGS_UPDATED", details: { enabled: false, shareLivingDetails: true } },
+    ]);
+
+    const on = await service.updateSettings(TREE, "u-owner", {
+      enabled: true,
+      shareLivingDetails: false,
+    });
+    assert.equal(on.enabled, true);
+    assert.equal(on.shareLivingDetails, false);
+    assert.equal(treeAi.aiEnabledById, "u-owner");
+    assert.equal(writes.audits.length, 2);
+  });
+
+  it("đang bật mà chỉ đổi tùy chọn thì giữ thời điểm đồng ý, không ghi nhật ký nếu không đổi gì", async () => {
+    const { service } = setup();
+    const before = treeAi.aiEnabledAt;
+    await service.updateSettings(TREE, "u-owner", { enabled: true });
+    assert.equal(treeAi.aiEnabledAt, before);
+    assert.equal(writes.executeRaw, 0);
+    assert.equal(writes.audits.length, 0);
   });
 });

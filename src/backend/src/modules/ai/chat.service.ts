@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type {
+  AiSettings,
   ChatAbout,
   ChatContextResponse,
   ChatConversationDetail,
@@ -19,8 +20,16 @@ import type {
   ChatFile,
   ChatStreamEvent,
 } from "@family-tree/shared-types";
-import { TreeAccessService } from "../access/tree-access.service.js";
+import { audit } from "../access/audit.js";
+import { forbidden, TreeAccessService } from "../access/tree-access.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import {
+  AI_CONSENT_REQUIRED,
+  AI_SETTINGS_SELECT,
+  isAiEnabled,
+  snapshotForAi,
+  type AiTreeSettings,
+} from "./ai-privacy.js";
 import { KinshipService } from "../kinship/kinship.service.js";
 import {
   MAX_TOOL_ROUNDS,
@@ -29,7 +38,11 @@ import {
   type ChatModel,
   type ContentSearcher,
 } from "./agent.js";
-import { QUESTION_MAX_LENGTH, type ChatRequestDto } from "./chat.dto.js";
+import {
+  QUESTION_MAX_LENGTH,
+  type ChatRequestDto,
+  type UpdateAiSettingsDto,
+} from "./chat.dto.js";
 import {
   HISTORY_SCAN_MESSAGES,
   buildHistory,
@@ -397,6 +410,97 @@ export class ChatService {
     return conversation;
   }
 
+  // ── Đồng ý dùng AI (LMS-023, ADR-0008) ─────────────────────────────────────
+
+  /** Cài đặt AI của gia phả. */
+  aiSettings(treeId: string): Promise<AiTreeSettings> {
+    return this.prisma.familyTree.findUniqueOrThrow({
+      where: { id: treeId },
+      select: AI_SETTINGS_SELECT,
+    });
+  }
+
+  /**
+   * Gia phả chưa được trưởng họ bật AI thì 403 AI_CONSENT_REQUIRED, chưa gửi gì sang Gemini.
+   * Mọi tính năng AI đọc dữ liệu một gia phả (chat, viết giúp, tóm tắt nhánh, đọc ảnh gia phả)
+   * gọi hàm này sau khi kiểm tra thành viên và trước khi trừ lượt. Trả về cài đặt để ẩn chi tiết
+   * người còn sống (snapshotForAi).
+   */
+  async requireAiEnabled(treeId: string) {
+    const settings = await this.aiSettings(treeId);
+    if (!isAiEnabled(settings))
+      throw forbidden(AI_CONSENT_REQUIRED.code, AI_CONSENT_REQUIRED.message);
+    return settings;
+  }
+
+  private static settingsView(tree: AiTreeSettings, isOwner: boolean): AiSettings {
+    return {
+      enabled: isAiEnabled(tree),
+      enabledAt: tree.aiEnabledAt?.toISOString() ?? null,
+      shareLivingDetails: tree.aiShareLivingDetails,
+      canManage: isOwner,
+    };
+  }
+
+  /**
+   * Trưởng họ bật/tắt AI cho gia phả. Bật là đồng ý gửi dữ liệu gia phả sang Gemini.
+   * Tắt thì xóa embedding của mọi người trong gia phả (đã tạo từ dữ liệu gửi đi).
+   */
+  async updateSettings(
+    treeId: string,
+    userId: string,
+    body: UpdateAiSettingsDto,
+  ): Promise<AiSettings> {
+    const membership = await this.access.membership(treeId, userId);
+    if (membership.role !== "OWNER")
+      throw forbidden(
+        "AI_SETTINGS_FORBIDDEN",
+        "Chỉ trưởng họ (chủ gia phả) mới bật hoặc tắt được trợ lý AI",
+      );
+    const current = await this.aiSettings(treeId);
+    const share =
+      body.shareLivingDetails === undefined
+        ? {}
+        : { aiShareLivingDetails: body.shareLivingDetails };
+    // Đang bật mà chỉ đổi tùy chọn thì giữ nguyên thời điểm và người đã đồng ý.
+    const consent = !body.enabled
+      ? { aiEnabledAt: null, aiEnabledById: null }
+      : current.aiEnabledAt
+        ? {}
+        : { aiEnabledAt: new Date(), aiEnabledById: userId };
+    const tree = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.familyTree.update({
+        where: { id: treeId },
+        data: { ...consent, ...share },
+        select: AI_SETTINGS_SELECT,
+      });
+      if (!body.enabled)
+        await tx.$executeRaw`
+          DELETE FROM "PersonEmbedding"
+          WHERE "personId" IN (SELECT "personId" FROM "FamilyTreePerson" WHERE "treeId" = ${treeId})`;
+      if (
+        isAiEnabled(current) !== isAiEnabled(updated) ||
+        current.aiShareLivingDetails !== updated.aiShareLivingDetails
+      )
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          action: "AI_SETTINGS_UPDATED",
+          entityType: "TREE",
+          entityId: treeId,
+          details: {
+            enabled: isAiEnabled(updated),
+            shareLivingDetails: updated.aiShareLivingDetails,
+          },
+        });
+      return updated;
+    });
+    this.logger.log(
+      `ai settings tree=${treeId} by=${userId} enabled=${body.enabled} shareLiving=${tree.aiShareLivingDetails}`,
+    );
+    return ChatService.settingsView(tree, true);
+  }
+
   async context(
     treeId: string,
     userId: string,
@@ -406,7 +510,7 @@ export class ChatService {
     const [tree, me, used, about] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
-        select: { name: true },
+        select: { name: true, ...AI_SETTINGS_SELECT },
       }),
       context.mePersonId
         ? this.prisma.person.findUnique({
@@ -425,6 +529,7 @@ export class ChatService {
     return {
       treeName: tree.name,
       available: this.isConfigured(),
+      ai: ChatService.settingsView(tree, context.viewer?.role === "OWNER"),
       me: me ? { personId: me.id, name: me.fullName } : null,
       about: about ? toAboutView(about) : null,
       suggestions: about
@@ -549,6 +654,7 @@ export class ChatService {
   async prepare(treeId: string, userId: string, request: ChatRequestDto) {
     const ai = this.getAi();
     const context = await this.askContext(treeId, userId);
+    const settings = await this.requireAiEnabled(treeId);
     const question = request.question.trim();
     if (!question)
       throw new HttpException(
@@ -576,7 +682,11 @@ export class ChatService {
       ? buildHistory(await this.store.messages(existing.id, HISTORY_SCAN_MESSAGES))
       : [];
     const data = await loadAskData(this.prisma, context);
-    const graph = new FamilyGraph(data.snapshot, data.context);
+    // Ẩn chi tiết người còn sống trước khi dữ liệu tới bất kỳ tool hay embedding nào (ADR-0008).
+    const graph = new FamilyGraph(
+      snapshotForAi(data.snapshot, settings, context.mePersonId),
+      data.context,
+    );
     const about = aboutFromGraph(graph, request.about);
     const conversation =
       existing ??

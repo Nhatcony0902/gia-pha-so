@@ -241,6 +241,7 @@ export class FamilyGraph {
       generation: this.generation(person.id),
       ...this.askerCalls(person.id),
       ...this.hidden(person),
+      ...(person.detailsHidden ? { detailsHidden: true } : {}),
       link: this.link(person.id),
     };
   }

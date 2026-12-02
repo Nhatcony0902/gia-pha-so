@@ -116,6 +116,21 @@ describe("withTimeout", () => {
     assert.ok(Date.now() - started < 1_000);
   });
 
+  it("đã hủy từ trước: ném ngay, promise bị bỏ dở reject sau cũng không thành lỗi treo", async () => {
+    const controller = new AbortController();
+    controller.abort(new DOMException("stop", "AbortError"));
+    let fail!: (error: Error) => void;
+    const abandoned = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    await assert.rejects(withTimeout(abandoned, 1_000, controller.signal), {
+      name: "AbortError",
+    });
+    // Request bị hủy theo thì reject sau đó: không được thành unhandledRejection.
+    fail(new DOMException("aborted", "AbortError"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+
   it("treo quá hạn là lỗi tạm thời, báo người dùng như quá tải", () => {
     const error = new GeminiTimeoutError(30_000);
     assert.equal(isTransientError(error), true);

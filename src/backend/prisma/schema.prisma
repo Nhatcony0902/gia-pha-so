@@ -222,6 +222,12 @@ model FamilyTree {
   /// Cài đặt quy tắc gia phả (RuleSettings): chỉ lưu mức và tham số khác mặc định.
   ruleSettings          Json?
   ruleSettingsUpdatedAt DateTime?
+  /// Trưởng họ đã đồng ý gửi dữ liệu gia phả sang dịch vụ AI (Gemini) lúc nào. Null: AI tắt (LMS-023, ADR-0008)
+  aiEnabledAt           DateTime?
+  /// Người đã bật AI. Không đặt khóa ngoại để xóa tài khoản không ảnh hưởng gia phả
+  aiEnabledById         String?
+  /// false: ẩn nghề nghiệp, nơi ở, tiểu sử, ngày sinh cụ thể của người còn sống trước khi gửi sang AI
+  aiShareLivingDetails  Boolean            @default(false)
   /// Người tạo luôn là OWNER duy nhất của gia phả.
   createdById           String
   createdAt             DateTime           @default(now())
@@ -578,7 +584,7 @@ model AuditLog {
 /// mọi thành viên xem được. Lịch sử phân quyền nằm ở AuditLog. Tên người làm và nhãn đối tượng
 /// lưu sẵn vì tài khoản hay người có thể bị xóa sau này. Không lưu giá trị trường Riêng tư.
 model TreeChange {
-  id             String      @id @default(cuid())
+  id             String     @id @default(cuid())
   treeId         String
   /// Các thay đổi ghi cùng một lần (một lần xuất bản, một lần duyệt) có cùng batchId.
   batchId        String
@@ -601,10 +607,10 @@ model TreeChange {
   after          Json?
   details        Json?
   note           String?
-  createdAt      DateTime    @default(now())
-  tree           FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  actor          User?       @relation("TreeChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
-  approvedBy     User?       @relation("TreeChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime   @default(now())
+  tree           FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  actor          User?      @relation("TreeChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
+  approvedBy     User?      @relation("TreeChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@index([treeId, createdAt])
   @@index([treeId, batchId])

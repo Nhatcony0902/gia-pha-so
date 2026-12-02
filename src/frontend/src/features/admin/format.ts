@@ -68,6 +68,7 @@ const ACTION_LABELS: Record<string, string> = {
   ARCHIVE_CONTRIBUTE_REVOKED: "Thu hồi quyền đóng góp kho",
   MEMBER_LINKED: "Liên kết hồ sơ",
   MEMBER_JOINED: "Tham gia gia phả",
+  AI_SETTINGS_UPDATED: "Đổi cài đặt trợ lý AI",
   MEMBER_UNLINKED: "Gỡ liên kết hồ sơ",
   MEMBER_REMOVED: "Gỡ khỏi gia phả",
   MEMBER_LEFT: "Rời gia phả",

@@ -22,6 +22,7 @@ import {
   ChatFeedbackDto,
   ChatRequestDto,
   RenameConversationDto,
+  UpdateAiSettingsDto,
 } from "./chat.dto.js";
 import { ChatService, describeChatError } from "./chat.service.js";
 import { streamAgentAnswer } from "./sse.js";
@@ -51,6 +52,19 @@ export class ChatController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.chat.context(treeId, request.user.userId, parseAboutParam(about));
+  }
+
+  /**
+   * Trưởng họ bật/tắt trợ lý AI cho gia phả và chọn có chia sẻ chi tiết người còn sống không
+   * (LMS-023). Người khác nhận 403 AI_SETTINGS_FORBIDDEN.
+   */
+  @Put("settings")
+  updateSettings(
+    @Param("treeId") treeId: string,
+    @Body(validate(UpdateAiSettingsDto)) body: UpdateAiSettingsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.chat.updateSettings(treeId, request.user.userId, body);
   }
 
   /**

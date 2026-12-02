@@ -12,6 +12,7 @@ import {
   KINSHIP_KEYS,
   kinshipTerm,
 } from "@family-tree/shared-types/kinship";
+import { PRIVACY_RULES } from "./ai-privacy.js";
 import { FamilyGraph, ToolError } from "./family-graph.js";
 import {
   WEB_RETRY,
@@ -666,6 +667,11 @@ Cách xưng hô:
 - Từ có dấu "/" (ví dụ "bác/chú") nghĩa là gia phả thiếu dữ liệu để chọn một (thường là thiếu ngày sinh hoặc thứ tự con). Nói rõ điều đó thay vì chọn bừa.
 - Để tìm người theo vai trò: ông bà nội là bố mẹ của bố, ông bà ngoại là bố mẹ của mẹ; bác, chú, cô là anh chị em của bố; bác, cậu, dì là anh chị em của mẹ.
 - Con nuôi là con trong nhà, nhưng khi được hỏi "con ruột không" thì trả lời đúng là con nuôi.${kinshipGlossary(graph)}${
+    graph.persons.some((person) => person.detailsHidden)
+      ? `
+${PRIVACY_RULES}`
+      : ""
+  }${
     options.withHelp
       ? `
 ${HELP_RULES}`

@@ -57,11 +57,11 @@ Web (ChatPage) ──POST /api/trees/:treeId/chat {question, history}──▶ C
 
 ## Đồng ý và riêng tư (LMS-023, ADR-0008)
 
-- Gia phả **mặc định tắt AI**. Admin bật trên trang Hỏi đáp AI sau khi đọc dữ liệu nào được gửi sang Gemini (`PUT /api/trees/:treeId/chat/settings`). Chưa bật thì `POST /chat` trả `403 AI_CONSENT_REQUIRED` trước khi tải dữ liệu, không trừ hạn mức. Seed bật sẵn cho hai gia phả mẫu.
+- Gia phả **mặc định tắt AI**. Trưởng họ (`OWNER`) bật trên trang Hỏi đáp AI hoặc bong bóng chat sau khi đọc dữ liệu nào được gửi sang Gemini (`PUT /api/trees/:treeId/chat/settings`). Chưa bật thì `POST /chat`, AI viết giúp (khi đọc dữ liệu gia phả), tóm tắt nhánh và đọc ảnh gia phả trả `403 AI_CONSENT_REQUIRED` trước khi tải dữ liệu, không trừ hạn mức. Seed bật sẵn cho hai gia phả mẫu.
 - Mặc định **ẩn chi tiết người còn sống** (`aiShareLivingDetails = false`): `snapshotForAi()` trong `ai-privacy.ts` bỏ nghề nghiệp, nơi ở, tiểu sử và rút ngày sinh về năm, **trước khi** dựng `FamilyGraph`. Mọi tool, kết quả `search_content` và văn bản đem embed chỉ thấy bản đã ẩn. Hồ sơ của chính người hỏi và người đã mất giữ nguyên.
 - Người bị ẩn có `detailsHidden: true` trong kết quả tool. Khi có người bị ẩn, system prompt thêm `PRIVACY_RULES` để model nói "được ẩn theo cài đặt riêng tư" thay vì "gia phả chưa có".
 - Không bao giờ gửi điện thoại, email, địa chỉ, nhóm máu, mã định danh, ghi chú: `tree-snapshot.ts` không đọc các trường này.
-- Admin tắt AI thì xóa `PersonEmbedding` của mọi người trong gia phả.
+- Trưởng họ tắt AI thì xóa `PersonEmbedding` của mọi người trong gia phả.
 - `ai:chat`, `ai:eval` dùng cùng luật: gia phả chưa bật thì báo lỗi, chưa chia sẻ thì ẩn như server.
 - Nơi sinh, chức danh, học vấn (thêm vào snapshot cho tiểu sử AI) cũng bị ẩn với người còn sống.
 

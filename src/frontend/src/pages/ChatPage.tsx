@@ -195,7 +195,7 @@ function ChatView({ session }: { session: ChatSession }) {
           <History size={15} />
           <span className="hidden sm:inline">Lịch sử</span>
         </button>
-        {info.available && (
+        {info.available && info.ai.enabled && (
           <span
             className={`hidden rounded-full border px-2.5 py-1 text-xs font-semibold sm:inline ${outOfQuota ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-border-default bg-surface text-ink-muted"}`}
             title="Số câu hỏi còn lại hôm nay"

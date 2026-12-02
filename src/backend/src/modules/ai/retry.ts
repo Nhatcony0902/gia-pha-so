@@ -73,8 +73,8 @@ export function withTimeout<T>(
             onTimeout?.();
             reject(new GeminiTimeoutError(ms));
           }, ms);
-    if (signal?.aborted) return onAbort();
-    signal?.addEventListener("abort", onAbort, { once: true });
+    // Gắn handler trước: kể cả khi đã hủy, promise bị bỏ dở vẫn có người bắt lỗi (không
+    // thành unhandledRejection khi request bị hủy theo).
     promise.then(
       (value) => {
         cleanup();
@@ -85,6 +85,8 @@ export function withTimeout<T>(
         reject(error);
       },
     );
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
