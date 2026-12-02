@@ -35,15 +35,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(result.accessToken);
     setUser(result.user);
   }, []);
-  const expire = useCallback(() => {
-    setAccessToken(null);
-    setUser(null);
-    notifications.alert(
-      "Phiên đăng nhập đã hết hạn",
-      "Vui lòng đăng nhập lại để tiếp tục.",
-      "warning",
-    );
-  }, [notifications]);
+  const expire = useCallback(
+    (code?: string) => {
+      setAccessToken(null);
+      setUser(null);
+      if (code === "ACCOUNT_SUSPENDED")
+        notifications.alert(
+          "Tài khoản bị tạm khóa",
+          "Quản trị viên đã tạm khóa tài khoản của bạn. Vui lòng kiểm tra email để biết lý do.",
+          "error",
+        );
+      else
+        notifications.alert(
+          "Phiên đăng nhập đã hết hạn",
+          "Vui lòng đăng nhập lại để tiếp tục.",
+          "warning",
+        );
+    },
+    [notifications],
+  );
   useEffect(() => {
     setSessionExpiredHandler(expire);
     refreshAccessToken()

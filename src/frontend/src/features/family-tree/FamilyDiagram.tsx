@@ -1,6 +1,6 @@
-import type { FamilyTreeGraph } from "@family-tree/shared-types";
+import type { DraftChanges, FamilyTreeGraph } from "@family-tree/shared-types";
 import { isDiagramDetailField } from "@family-tree/shared-types/diagram";
-import { useQuery } from "@tanstack/react-query";
+import { useTreePersons } from "../drafts/view";
 import {
   useCallback,
   useEffect,
@@ -10,7 +10,6 @@ import {
   type MutableRefObject,
 } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
-import { getTreePersons } from "./api";
 import type {
   BranchState,
   ChartProps,
@@ -105,7 +104,10 @@ export function FamilyDiagram({
   panelOpen,
   onPanelToggle,
   exportRef,
+  draftChanges = null,
 }: {
+  /** Đang xem bản nháp: đánh dấu người và quan hệ Mới / Đã sửa / Sẽ xóa. */
+  draftChanges?: DraftChanges | null;
   /**
    * Trang chứa gọi `exportRef.current()` để mở hộp xuất ảnh (nút Xuất ảnh nằm ở thanh trên của
    * trang, cạnh nút thêm thành viên).
@@ -126,12 +128,7 @@ export function FamilyDiagram({
   const { preferences, update } = useDiagramPreferences();
   const model = useMemo(() => buildFamilyModel(graph), [graph]);
   const needsDetails = preferences.fields.some(isDiagramDetailField);
-  const persons = useQuery({
-    queryKey: ["tree-persons", treeId],
-    queryFn: () => getTreePersons(treeId),
-    enabled: needsDetails && preferences.chart === "tree",
-    staleTime: 60_000,
-  });
+  const persons = useTreePersons(treeId, needsDetails && preferences.chart === "tree");
   const details = useMemo(
     () => new Map((persons.data?.persons ?? []).map((person) => [person.id, person])),
     [persons.data],
@@ -293,6 +290,7 @@ export function FamilyDiagram({
     centerRequest,
     terms,
     viewRef,
+    draft: draftChanges,
   };
   const Chart =
     preferences.chart === "radial"

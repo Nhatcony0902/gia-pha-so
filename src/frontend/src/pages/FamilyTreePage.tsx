@@ -4,7 +4,7 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
 } from "@family-tree/shared-types";
-import { ImageDown, LoaderCircle, Plus } from "lucide-react";
+import { ImageDown, LoaderCircle, Plus, ScanText } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   Link,
@@ -14,12 +14,10 @@ import {
 } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar } from "../components/PageHeader";
-import {
-  createRelationship,
-  getPersonDetail,
-  getTreeGraph,
-  updateRelationship,
-} from "../features/family-tree/api";
+import { draftCreateRelationship, draftUpdateRelationship } from "../features/drafts/api";
+import { DraftBar } from "../features/drafts/DraftBar";
+import { draftChangesOf } from "../features/drafts/marks";
+import { refreshDraft, usePersonDetail, useTreeGraph } from "../features/drafts/view";
 import { useDeletion } from "../features/family-tree/useDeletion";
 import {
   canEditRelationship,
@@ -37,6 +35,7 @@ import {
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
 import { RelationshipList } from "../features/family-tree/RelationshipList";
+import { ImportFromDocumentDialog } from "../features/import/ImportFromDocumentDialog";
 import {
   RuleWarningsDeclined,
   ruleErrorText,
@@ -66,6 +65,7 @@ export function FamilyTreePage({
   const relationshipKey = searchParams.get("relationship");
   const activeTab = view;
   const [personChoiceOpen, setPersonChoiceOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   /** Sơ đồ gắn hàm mở hộp xuất ảnh vào đây; nút Xuất ảnh ở thanh trên gọi nó. */
   const exportRef = useRef<(() => void) | null>(null);
   /** Bảng thông tin bên phải của sơ đồ: mỗi lần vào trang đều ẩn, bấm nút ở thanh công cụ để mở. */
@@ -73,30 +73,25 @@ export function FamilyTreePage({
   const [relationshipEditor, setRelationshipEditor] = useState<
     PrimitiveRelationship | "new" | null
   >(null);
-  const graph = useQuery({
-    queryKey: ["tree-graph", treeId],
-    queryFn: () => getTreeGraph(treeId),
-    enabled: Boolean(treeId),
-  });
-  const detail = useQuery({
-    queryKey: ["person", treeId, selectedId],
-    queryFn: () => getPersonDetail(treeId, selectedId!),
-    enabled: Boolean(treeId && selectedId),
-  });
+  const graph = useTreeGraph(treeId);
+  const treeView = graph.view;
+  const detail = usePersonDetail(treeId, selectedId);
+  const draftChanges = draftChangesOf(graph.data);
+  const readOnly = Boolean(graph.data && "readOnly" in graph.data && graph.data.readOnly);
   const terms = useKinshipTerms();
   const myKinship = useMyKinship(graph.data);
   const saveRelationship = useMutation({
     mutationFn: (input: RelationshipInput) =>
       withRuleWarnings(notice.confirm, (acceptWarnings) =>
         relationshipEditor === "new" || !relationshipEditor
-          ? createRelationship(treeId, { ...input, acceptWarnings })
-          : updateRelationship(treeId, relationshipEditor.id, { ...input, acceptWarnings }),
+          ? draftCreateRelationship(treeId, { ...input, acceptWarnings })
+          : draftUpdateRelationship(treeId, relationshipEditor.id, { ...input, acceptWarnings }),
       ),
     onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["tree-graph", treeId] });
-      client.invalidateQueries({ queryKey: ["person", treeId] });
+      void refreshDraft(client, treeId);
       setRelationshipEditor(null);
-      notice.toast("Đã lưu quan hệ", "success");
+      treeView.setDraft(true);
+      notice.toast("Đã thêm vào bản nháp", "success");
     },
     onError: (error) => {
       if (error instanceof RuleWarningsDeclined) return;
@@ -121,9 +116,18 @@ export function FamilyTreePage({
         : undefined,
     [callOf, meId, myKinship.linked],
   );
-  const closeSidebar = () => setSearchParams({}, { replace: true });
-  const selectPerson = (personId: string) =>
-    setSearchParams({ person: personId }, { replace: true });
+  /** Đổi người/quan hệ đang chọn, giữ chế độ xem (bản nháp) trên URL. */
+  const selectParams = (next: Record<string, string>) =>
+    setSearchParams(
+      {
+        ...(treeView.isDraft ? { view: "draft" } : {}),
+        ...(treeView.changeSetId ? { changeSet: treeView.changeSetId } : {}),
+        ...next,
+      },
+      { replace: true },
+    );
+  const closeSidebar = () => selectParams({});
+  const selectPerson = (personId: string) => selectParams({ person: personId });
   const selectedRelationship = useMemo(() => {
     if (!graph.data || !relationshipKey) return null;
     if (relationshipKey.startsWith("parent:")) {
@@ -263,18 +267,20 @@ export function FamilyTreePage({
   const permissions = graph.data.permissions;
   const sets = permissionSets(permissions);
   const isOwner = permissions.isOwner;
-  const canAddPerson = isOwner || sets.addRelative.size > 0;
-  const canAddRelationship = isOwner || sets.structure.size > 0;
+  const canAddPerson = !readOnly && (isOwner || sets.addRelative.size > 0);
+  const canAddRelationship = !readOnly && (isOwner || sets.structure.size > 0);
   const relationshipEditable = (relationship: PrimitiveRelationship) =>
+    !readOnly &&
+    draftChanges?.relationships[relationship.id]?.mark !== "REMOVED" &&
     canEditRelationship(sets, relationship);
-  const selectedRelationshipEditable = selectedRelationship
+  const selectedRelationshipEditable = selectedRelationship && !readOnly
     ? selectedRelationship.type === "PARENT_CHILD"
       ? sets.parentEditable.has(selectedRelationship.child.id)
       : sets.structure.has(selectedRelationship.first.id) ||
         sets.structure.has(selectedRelationship.second.id)
     : false;
   return (
-    <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
+    <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_auto_minmax(0,1fr)] bg-surface-page text-ink">
       <PageBreadcrumbBar
         headerClassName="@container z-3 border-b border-border-default bg-surface-soft px-5"
         contentClassName="w-full min-w-0 justify-between gap-4"
@@ -323,6 +329,17 @@ export function FamilyTreePage({
             {canAddPerson && activeTab !== "relationships" && (
               <button
                 type="button"
+                className={compactSecondaryButtonClass}
+                onClick={() => setImportOpen(true)}
+                title="AI đọc ảnh hoặc PDF gia phả để liệt kê người và quan hệ"
+              >
+                <ScanText size={16} />
+                <span className="whitespace-nowrap @max-[44rem]:sr-only">Nhập từ ảnh, PDF</span>
+              </button>
+            )}
+            {canAddPerson && activeTab !== "relationships" && (
+              <button
+                type="button"
                 title="Thêm thành viên"
                 className={compactPrimaryButtonClass}
                 onClick={() =>
@@ -354,6 +371,11 @@ export function FamilyTreePage({
           </div>
         </div>
       </PageBreadcrumbBar>
+      <DraftBar
+        treeId={treeId}
+        requiresApproval={permissions.requiresApproval}
+        onSelect={(id) => selectPerson(id)}
+      />
       <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
         {activeTab === "tree" ? (
           <section
@@ -367,9 +389,8 @@ export function FamilyTreePage({
               selectedId={selectedId}
               relationshipKey={relationshipKey}
               onSelectPerson={selectPerson}
-              onSelectRelationship={(key) =>
-                setSearchParams({ relationship: key }, { replace: true })
-              }
+              onSelectRelationship={(key) => selectParams({ relationship: key })}
+              draftChanges={draftChanges}
               kinship={myKinship}
               terms={terms}
               panelOpen={panelOpen}
@@ -397,6 +418,7 @@ export function FamilyTreePage({
             }}
             readOnly={!canAddRelationship}
             canEdit={relationshipEditable}
+            draftChanges={draftChanges}
           />
         )}
         {selectedOpen && !hasSelection && <EmptySidebar />}
@@ -414,7 +436,7 @@ export function FamilyTreePage({
               isMe: selectedId === meId,
               call: callOf(selectedId),
             }}
-            {...(sets.deletable.has(selectedId)
+            {...(!readOnly && sets.deletable.has(selectedId)
               ? {
                   onDelete: () => void confirmDeletePerson(selectedId),
                   deleting: deletion.deleting,
@@ -446,6 +468,9 @@ export function FamilyTreePage({
             navigate(`/trees/${treeId}/persons/new?mode=${mode}`);
           }}
         />
+      )}
+      {importOpen && (
+        <ImportFromDocumentDialog treeId={treeId} onClose={() => setImportOpen(false)} />
       )}
       {relationshipEditor && (
         <RelationshipFormDialog

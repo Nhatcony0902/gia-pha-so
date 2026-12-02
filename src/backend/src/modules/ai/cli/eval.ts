@@ -2,15 +2,23 @@
  * Chạy bộ câu hỏi đánh giá chatbot và ghi báo cáo vào docs/ai/eval-results/ (LMS-016).
  *   npm run ai:eval -w @family-tree/api
  *   npm run ai:eval -w @family-tree/api -- --only Q01,Q13 --no-search
+ *   npm run ai:eval -w @family-tree/api -- --out .cache/eval-results --rpm 12
  * Cần đã seed dòng họ Lê Đình (npm run db:seed). Chấm tự động chỉ để sàng lọc, vẫn phải đọc lại câu trả lời.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { askFamilyAgent, type AgentResult } from "../agent.js";
+import { aboutFromGraph } from "../chat-about.js";
 import { gradeAnswer } from "../eval/grade.js";
 import { evalQuestions, type EvalQuestion } from "../eval/questions.js";
 import { isDailyQuotaError } from "../retry.js";
-import { agentModelOptions, createSession, parseArgs } from "./setup.js";
+import {
+  DEFAULT_CLI_RPM,
+  agentModelOptions,
+  createSession,
+  parseArgs,
+} from "./setup.js";
 
 const FIXTURES = new URL("../eval/fixtures/", import.meta.url);
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -29,11 +37,18 @@ async function loadFixture(name: string) {
 }
 
 const DEFAULT_ASKER = "minh@example.com";
+/** Bộ câu hỏi viết cho dòng họ Lê Đình; tài khoản thuộc nhiều gia phả (admin) vẫn hỏi trong cây này. */
+const DEFAULT_TREE = "seed-tree-le-dinh-an-phu";
 const { flags } = parseArgs(process.argv.slice(2));
 const only =
   typeof flags.only === "string" ? new Set(flags.only.split(",")) : null;
 const questions = evalQuestions.filter((q) => !only || only.has(q.id));
 const noSearch = Boolean(flags["no-search"]);
+// --rpm <số>: số lần gọi model chat tối đa mỗi phút (mặc định DEFAULT_CLI_RPM).
+const rpm =
+  typeof flags.rpm === "string" && Number(flags.rpm) > 0
+    ? Number(flags.rpm)
+    : DEFAULT_CLI_RPM;
 const session = await createSession({
   noSearch,
   memory: Boolean(flags.memory),
@@ -64,20 +79,29 @@ try {
     const started = Date.now();
     process.stdout.write(`${question.id} ${question.question} … `);
     try {
-      const { graph, contentIndex } = await session.graphFor(
+      const { graph, contentIndex, guide } = await session.graphFor(
         question.as ?? DEFAULT_ASKER,
+        typeof flags.tree === "string" ? flags.tree : DEFAULT_TREE,
       );
       const image = question.image ? await loadFixture(question.image) : null;
       const result = await askFamilyAgent({
-        ...agentModelOptions(session.gemini),
+        ...agentModelOptions(session.gemini, rpm),
         graph,
         contentIndex,
+        guide,
+        about: aboutFromGraph(graph, question.about),
         question: question.question,
         image,
       });
+      // Người dùng thấy cả các nút lựa chọn (khi chatbot hỏi lại) và thẻ "Hồ sơ liên quan" (họ tên
+      // đầy đủ của người có link, kể cả khi câu trả lời viết "[anh Hùng](…)").
       const grade = gradeAnswer(
         question,
-        result.answer,
+        [
+          result.answer,
+          ...(result.choices ?? []).map((c) => c.label),
+          ...result.persons.map((p) => p.name),
+        ].join("\n"),
         result.trace.map((t) => t.name),
       );
       rows.push({
@@ -158,7 +182,7 @@ ${rows
 ${rows
   .map(
     (r) => `
-### ${r.question.id} · ${r.question.group}${r.question.as ? ` · hỏi bằng ${r.question.as}` : ""}
+### ${r.question.id} · ${r.question.group}${r.question.as ? ` · hỏi bằng ${r.question.as}` : ""}${r.question.about ? ` · hỏi từ trang ${r.question.about.kind}:${r.question.about.id}` : ""}
 **Hỏi:** ${r.question.question}${r.question.image ? ` (kèm ảnh \`eval/fixtures/${r.question.image}\`)` : ""}
 
 **Đáp án đúng:** ${r.question.expected}
@@ -172,6 +196,10 @@ ${
         .result!.answer.split("\n")
         .map((line) => `> ${line}`)
         .join("\n")
+}${
+  r.result?.choices?.length
+    ? `\n>\n${r.result.choices.map((c) => `> - [nút] ${c.label} → ${c.value}`).join("\n")}`
+    : ""
 }
 
 ${
@@ -187,7 +215,11 @@ ${r.result.trace.map((t) => `- \`${t.name}(${JSON.stringify(t.args)})\`${t.error
   )
   .join("")}`;
 
-const dir = new URL("../../../../../../docs/ai/eval-results/", import.meta.url);
+// --out <thư mục>: ghi báo cáo chỗ khác (tính từ thư mục đang chạy lệnh).
+const dir =
+  typeof flags.out === "string"
+    ? pathToFileURL(`${resolve(flags.out)}/`)
+    : new URL("../../../../../../docs/ai/eval-results/", import.meta.url);
 await mkdir(dir, { recursive: true });
 const file = new URL(
   `${now.toISOString().slice(0, 10)}-${chatModel.replace(/[^a-z0-9.-]/gi, "_")}${only ? "-partial" : ""}.md`,

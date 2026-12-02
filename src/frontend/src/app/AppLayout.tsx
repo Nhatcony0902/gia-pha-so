@@ -2,6 +2,8 @@ import { Outlet, useLocation } from "react-router-dom";
 import { DesktopSidebar, MobileNavigation } from "../components/navigation/AppSidebar";
 import { GuestTopBar } from "../components/navigation/GuestTopBar";
 import { useSidebarCollapsed } from "../components/navigation/useSidebarCollapsed";
+import { ChatSessionHost } from "../features/chatbot/ChatSession";
+import { FloatingChat } from "../features/chatbot/FloatingChat";
 import { useAuth } from "./providers/AuthProvider";
 
 /**
@@ -31,10 +33,13 @@ export function AppLayout() {
         collapsed={collapsed}
         onToggle={() => setCollapsed((value) => !value)}
       />
-      <div className="min-w-0 flex-1">
-        <MobileNavigation />
-        <Outlet />
-      </div>
+      <ChatSessionHost>
+        <div className="min-w-0 flex-1">
+          <MobileNavigation />
+          <Outlet />
+        </div>
+        <FloatingChat />
+      </ChatSessionHost>
     </div>
   );
 }

@@ -37,6 +37,8 @@ import {
 } from "./api";
 import { fileSize, kindIcon, kindLabel } from "./asset-utils";
 import { EventTagPicker, PeopleTagPicker, type PickableEvent } from "./TagPickers";
+import { AiAssistButton } from "../ai-assist/AiAssistButton";
+import { namesOf } from "../ai-assist/assist-context";
 
 type Item = {
   id: string;
@@ -342,7 +344,24 @@ export function UploadDialog({
 
         <div className="grid content-start gap-3">
           <label className={formLabelClass}>
-            Mô tả
+            <span className="flex items-center justify-between gap-2">
+              Mô tả
+              <AiAssistButton
+                field="assetDescription"
+                disabled={busy}
+                value={description}
+                onApply={(text) => setDescription(text.slice(0, 5000))}
+                context={{
+                  title:
+                    tab === "files"
+                      ? items.map((item) => item.file.name).slice(0, 5).join(", ")
+                      : "",
+                  kind: tab === "link" ? "Liên kết" : "",
+                  people: namesOf(persons, personIds, (p) => p.fullName),
+                  event: namesOf(events, eventIds, (e) => e.title),
+                }}
+              />
+            </span>
             <textarea
               className={formTextareaClass}
               rows={3}

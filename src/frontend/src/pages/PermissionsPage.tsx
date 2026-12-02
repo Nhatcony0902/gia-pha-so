@@ -13,6 +13,7 @@ import {
   CalendarMinus,
   CalendarPlus,
   Check,
+  ClipboardCheck,
   Copy,
   Eye,
   GitBranch,
@@ -68,7 +69,9 @@ import {
 } from "../features/sharing/api";
 import { PersonChip, RoleBadge, roleMeta } from "../features/sharing/RoleBadge";
 import { errorMessage, ShareDialog } from "../features/sharing/ShareDialog";
+import { AccessRequestCard, useAccessRequests } from "../features/sharing/AccessRequests";
 import { personLabel } from "../lib/person-label";
+import { dayLabel, rangeOf, type RangePreset } from "../lib/date-range";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -90,6 +93,8 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   EVENT_CREATE_REVOKED: { label: "Bỏ quyền tạo sự kiện", icon: CalendarMinus, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   ARCHIVE_CONTRIBUTE_GRANTED: { label: "Cho phép đóng góp kho lưu trữ", icon: Archive, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
   ARCHIVE_CONTRIBUTE_REVOKED: { label: "Bỏ quyền đóng góp kho lưu trữ", icon: ArchiveX, tone: "bg-[#fdf0ed] text-[#a33d32]" },
+  APPROVAL_REQUIRED_ON: { label: "Bật chế độ cần trưởng họ duyệt", icon: ClipboardCheck, tone: "bg-[#fff4e0] text-[#7a571e]" },
+  APPROVAL_REQUIRED_OFF: { label: "Tắt chế độ cần trưởng họ duyệt", icon: ClipboardCheck, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
   PROFILE_SYNCED: { label: "Hồ sơ cập nhật theo trang cá nhân", icon: UserCog, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_LINKED: { label: "Liên kết hồ sơ", icon: Link2, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   MEMBER_JOINED: { label: "Tham gia gia phả", icon: UserPlus, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
@@ -101,6 +106,15 @@ const actionMeta: Record<string, { label: string; icon: LucideIcon; tone: string
   RELATIONSHIP_DELETED: { label: "Xóa quan hệ", icon: Trash2, tone: "bg-[#fdf0ed] text-[#a33d32]" },
   TREE_VISIBILITY_CHANGED: { label: "Đổi chế độ xem", icon: Globe, tone: "bg-[#eef1fb] text-[#3b4a8a]" },
   TREE_RULES_CHANGED: { label: "Đổi cài đặt quy tắc", icon: ListChecks, tone: "bg-[#fff4e0] text-[#7a571e]" },
+  ACCESS_REQUEST_SUBMITTED: { label: "Gửi yêu cầu phân quyền chờ duyệt", icon: ClipboardCheck, tone: "bg-[#fff4e0] text-[#7a571e]" },
+  ACCESS_REQUEST_APPROVED: { label: "Duyệt yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
+  ACCESS_REQUEST_REJECTED: { label: "Từ chối yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#fdf0ed] text-[#a33d32]" },
+  ACCESS_REQUEST_CANCELLED: { label: "Rút lại yêu cầu phân quyền", icon: ClipboardCheck, tone: "bg-[#f1f5f3] text-ink-soft" },
+  CHANGESET_REJECTED: { label: "Từ chối bản nháp chỉnh sửa", icon: ClipboardCheck, tone: "bg-[#fdf0ed] text-[#a33d32]" },
+};
+const requestKindLabel: Record<string, string> = {
+  INVITATION: "Lời mời",
+  ACCESS_CHANGE: "Giao, thu hồi nhánh hoặc chế độ duyệt",
 };
 const fallbackAction = { label: "", icon: History, tone: "bg-[#f1f5f3] text-ink-soft" };
 
@@ -119,6 +133,7 @@ function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
 }
 const reasonLabel: Record<string, string> = {
   GRANTOR_LOST_SCOPE: "Tự thu hồi vì người giao không còn quản lý nhánh này",
+  DEFAULT_GRANT_REMOVED: "Bỏ quyền quản lý nhánh mặc định khi liên kết hồ sơ",
 };
 
 /**
@@ -301,6 +316,11 @@ export function PermissionsPage() {
               </div>
             </section>
           )}
+          <AccessRequestsCard
+            treeId={treeId}
+            isOwner={isOwner}
+            requiresApproval={graph.data.permissions.requiresApproval}
+          />
           {isOwner && <AuditCard treeId={treeId} nodesById={nodesById} />}
         </div>
       </div>
@@ -313,6 +333,7 @@ export function PermissionsPage() {
           nodesById={nodesById}
           descendants={descendants}
           delegable={new Set(graph.data.permissions.delegablePersonIds)}
+          viewerRequiresApproval={graph.data.permissions.requiresApproval}
           onClose={() => setEditing(null)}
         />
       )}
@@ -357,6 +378,11 @@ function MemberRow({
           {member.role !== "OWNER" && !member.canContributeArchive && (
             <Badge tone="muted" icon={ArchiveX}>
               Không tải vào kho
+            </Badge>
+          )}
+          {member.requiresApproval && (
+            <Badge tone="accent" icon={ClipboardCheck}>
+              Cần trưởng họ duyệt
             </Badge>
           )}
         </div>
@@ -422,6 +448,7 @@ function MemberEditDialog({
   nodesById,
   descendants,
   delegable,
+  viewerRequiresApproval,
   onClose,
 }: {
   treeId: string;
@@ -431,6 +458,8 @@ function MemberEditDialog({
   nodesById: NodeMap;
   descendants: Descendants;
   delegable: Set<string>;
+  /** Người xem đang bị bật chế độ duyệt: thay đổi quyền thành yêu cầu chờ trưởng họ duyệt. */
+  viewerRequiresApproval: boolean;
   onClose: () => void;
 }) {
   const client = useQueryClient();
@@ -441,6 +470,9 @@ function MemberEditDialog({
   const [canContributeArchive, setCanContributeArchive] = useState(
     member.canContributeArchive,
   );
+  const [requiresApproval, setRequiresApproval] = useState(member.requiresApproval);
+  const approvalChanged =
+    member.canChangeApproval && requiresApproval !== member.requiresApproval;
   const refresh = () => {
     for (const key of ["tree-members", "delegation", "tree-graph", "audit", "person", "trees"])
       client.invalidateQueries({ queryKey: [key] });
@@ -456,7 +488,8 @@ function MemberEditDialog({
     removed.size > 0 ||
     added.length > 0 ||
     (isOwner && canCreateEvent !== member.canCreateEvent) ||
-    (isOwner && canContributeArchive !== member.canContributeArchive);
+    (isOwner && canContributeArchive !== member.canContributeArchive) ||
+    approvalChanged;
 
   /** Chọn là thêm luôn. Nhánh con của nhánh vừa thêm bị bỏ vì đã nằm trong nhánh cha. */
   const addBranch = (personId: string) => {
@@ -467,7 +500,7 @@ function MemberEditDialog({
       const next = new Set(current);
       if (previous) next.delete(previous.id);
       for (const grant of member.grants)
-        if (grant.canRevoke && grant.source === "ASSIGNED" && inside.has(grant.person.id))
+        if (grant.canRevoke && inside.has(grant.person.id))
           next.add(grant.id);
       return next;
     });
@@ -486,9 +519,16 @@ function MemberEditDialog({
         ...(isOwner && canContributeArchive !== member.canContributeArchive
           ? { canContributeArchive }
           : {}),
+        ...(approvalChanged ? { requiresApproval } : {}),
       }),
-    onSuccess: ({ cascadedCount }) => {
+    onSuccess: ({ cascadedCount, requestId }) => {
       refresh();
+      if (requestId) {
+        void client.invalidateQueries({ queryKey: ["access-requests", treeId] });
+        notice.toast("Đã gửi yêu cầu cho trưởng họ duyệt", "success");
+        onClose();
+        return;
+      }
       notice.toast(
         cascadedCount
           ? `Đã lưu. ${cascadedCount} quyền người này đã giao tiếp cũng bị thu hồi theo`
@@ -599,9 +639,7 @@ function MemberEditDialog({
               {visibleGrants.map((grant) =>
                 branchRow(
                   grant.person,
-                  grant.source === "ASSIGNED" && grant.grantedBy
-                    ? `Giao bởi ${grant.grantedBy.name}`
-                    : null,
+                  grant.grantedBy ? `Giao bởi ${grant.grantedBy.name}` : null,
                   grant.canRevoke,
                   () => setRemoved((current) => new Set(current).add(grant.id)),
                 ),
@@ -630,6 +668,21 @@ function MemberEditDialog({
             disabled={busy || !choices.length}
           />
         </section>
+
+        {member.canChangeApproval && (
+          <section className="grid gap-3">
+            <h3 className="m-0 flex items-center gap-2 font-display text-lg font-semibold">
+              <ClipboardCheck size={18} className="text-accent-deep" /> Duyệt thay đổi
+            </h3>
+            <Switch
+              checked={requiresApproval}
+              disabled={busy}
+              onChange={setRequiresApproval}
+              label="Thay đổi phải được trưởng họ duyệt"
+              description="Bật thì mọi thay đổi của người này trong gia phả (sửa cây, giao hoặc thu hồi nhánh, mời liên kết) chỉ được ghi nhận sau khi trưởng họ duyệt. Người này vẫn tự sửa được hồ sơ của chính mình."
+            />
+          </section>
+        )}
 
         {isOwner && (
           <section className="grid gap-3">
@@ -670,13 +723,13 @@ function MemberEditDialog({
                 <AccountAction
                   icon={Unlink}
                   title="Gỡ liên kết hồ sơ"
-                  description="Không còn là chủ hồ sơ, mất nhánh mặc định"
+                  description="Không còn là chủ hồ sơ, vẫn giữ các nhánh được giao"
                   disabled={busy}
                   onClick={async () => {
                     if (
                       await notice.confirm(
                         "Gỡ liên kết hồ sơ",
-                        `${member.name} sẽ không còn là chủ hồ sơ ${personLabel(member.person!)} và mất quyền quản lý nhánh mặc định. Nếu đây là liên kết cuối cùng của hồ sơ, dữ liệu các trường Riêng tư sẽ bị xóa vĩnh viễn.`,
+                        `${member.name} sẽ không còn là chủ hồ sơ ${personLabel(member.person!)}. Các nhánh đã giao cho tài khoản này vẫn giữ nguyên. Nếu đây là liên kết cuối cùng của hồ sơ, dữ liệu các trường Riêng tư sẽ bị xóa vĩnh viễn.`,
                       )
                     )
                       unlink.mutate();
@@ -703,6 +756,13 @@ function MemberEditDialog({
           </section>
         )}
       </div>
+      {viewerRequiresApproval && (
+        <p className="mt-6 mb-0 flex items-start gap-2 rounded-xl border border-[#ecd3a6] bg-[#fff4e0] p-3 text-sm text-[#7a571e]">
+          <ClipboardCheck size={16} className="mt-0.5 shrink-0" />
+          Tài khoản của bạn đang ở chế độ cần trưởng họ duyệt. Thay đổi quyền sẽ được gửi cho trưởng
+          họ và chỉ có hiệu lực sau khi được duyệt.
+        </p>
+      )}
       <footer className="mt-6 flex justify-end gap-2">
         <button
           type="button"
@@ -718,10 +778,72 @@ function MemberEditDialog({
           disabled={!dirty || busy}
           onClick={() => save.mutate()}
         >
-          <Check size={15} /> {save.isPending ? "Đang lưu…" : "Lưu thay đổi"}
+          <Check size={15} />
+          {save.isPending
+            ? "Đang lưu…"
+            : viewerRequiresApproval
+              ? "Gửi trưởng họ duyệt"
+              : "Lưu thay đổi"}
         </button>
       </footer>
     </DialogShell>
+  );
+}
+
+/**
+ * Trưởng họ: số yêu cầu phân quyền và lời mời đang chờ, dẫn tới trang duyệt.
+ * Người khác: yêu cầu mình đã gửi (rút lại được khi còn chờ).
+ */
+function AccessRequestsCard({
+  treeId,
+  isOwner,
+  requiresApproval,
+}: {
+  treeId: string;
+  isOwner: boolean;
+  requiresApproval: boolean;
+}) {
+  const requests = useAccessRequests(treeId);
+  const data = requests.data;
+  if (!data) return null;
+  if (isOwner) {
+    if (!data.pending.length) return null;
+    return (
+      <Link
+        to={`/trees/${treeId}/change-requests?tab=access`}
+        className={`${surfaceCardClass} flex items-center gap-3 p-4 text-ink no-underline hover:border-focus`}
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#fff4e0] text-[#7a571e]">
+          <ClipboardCheck size={18} />
+        </span>
+        <span className="min-w-0 flex-1 text-sm">
+          <strong className="block">{data.pending.length} yêu cầu phân quyền và lời mời chờ duyệt</strong>
+          <span className="text-xs text-ink-subtle">Của các tài khoản đang ở chế độ cần trưởng họ duyệt</span>
+        </span>
+      </Link>
+    );
+  }
+  if (!requiresApproval && !data.pending.length && !data.decided.length) return null;
+  return (
+    <section className={`${surfaceCardClass} grid gap-3 p-5`}>
+      <h2 className={cardTitleClass}>
+        <ClipboardCheck size={20} className="text-accent-deep" /> Yêu cầu của bạn
+      </h2>
+      {requiresApproval && (
+        <p className="m-0 text-xs text-ink-subtle">
+          Tài khoản của bạn đang ở chế độ cần trưởng họ duyệt: việc giao, thu hồi nhánh và lời mời
+          của bạn chờ trưởng họ duyệt rồi mới có hiệu lực.
+        </p>
+      )}
+      {!data.pending.length && !data.decided.length && (
+        <p className="m-0 text-sm text-ink-subtle">Chưa có yêu cầu nào.</p>
+      )}
+      <div className="grid max-h-[32rem] gap-2 overflow-y-auto pr-1">
+        {[...data.pending, ...data.decided].map((request) => (
+          <AccessRequestCard key={request.id} treeId={treeId} request={request} mode="mine" />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -881,47 +1003,11 @@ function VisibilityCard({
   );
 }
 
-type RangePreset = "ALL" | "TODAY" | "7D" | "30D" | "CUSTOM";
-
-const startOfDay = (date: Date) =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate());
-const addDays = (date: Date, days: number) => {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-};
-/** Mốc thời gian theo giờ địa phương, gửi lên dạng ISO. Mốc cuối là đầu ngày hôm sau. */
-function auditRange(preset: RangePreset, from: string, to: string) {
-  const today = startOfDay(new Date());
-  if (preset === "TODAY") return { from: today.toISOString() };
-  if (preset === "7D") return { from: addDays(today, -6).toISOString() };
-  if (preset === "30D") return { from: addDays(today, -29).toISOString() };
-  if (preset === "CUSTOM")
-    return {
-      ...(from ? { from: new Date(`${from}T00:00:00`).toISOString() } : {}),
-      ...(to ? { to: addDays(new Date(`${to}T00:00:00`), 1).toISOString() } : {}),
-    };
-  return {};
-}
-
-const dayLabel = (date: Date) => {
-  const today = new Date();
-  const yesterday = addDays(today, -1);
-  if (date.toDateString() === today.toDateString()) return "Hôm nay";
-  if (date.toDateString() === yesterday.toDateString()) return "Hôm qua";
-  return date.toLocaleDateString("vi-VN", {
-    weekday: "long",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
-
 function AuditCard({ treeId, nodesById }: { treeId: string; nodesById: NodeMap }) {
   const [preset, setPreset] = useState<RangePreset>("ALL");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const range = auditRange(preset, from, to);
+  const range = rangeOf(preset, from, to);
   const auditLog = useQuery({
     queryKey: ["audit", treeId, range],
     queryFn: () => getAuditLog(treeId, range),
@@ -942,7 +1028,7 @@ function AuditCard({ treeId, nodesById }: { treeId: string; nodesById: NodeMap }
     <section className={`${surfaceCardClass} grid gap-4 p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className={cardTitleClass}>
-          <History size={20} className="text-accent-deep" /> Lịch sử thay đổi
+          <History size={20} className="text-accent-deep" /> Lịch sử phân quyền
         </h2>
         <div className="w-44">
           <Select<RangePreset>
@@ -1032,7 +1118,15 @@ function AuditRow({
         : null;
   const node = personId ? nodesById.get(personId) : undefined;
   const deletedName = typeof details.fullName === "string" ? details.fullName : null;
-  const reason = typeof details.reason === "string" ? reasonLabel[details.reason] : null;
+  const rejected = entry.action.endsWith("_REJECTED");
+  const reason =
+    typeof details.reason === "string"
+      ? rejected
+        ? `Lý do: ${details.reason}`
+        : reasonLabel[details.reason]
+      : null;
+  const approved = typeof details.approvedById === "string";
+  const kind = typeof details.kind === "string" ? requestKindLabel[details.kind] : null;
   const visibilityTo =
     entry.action === "TREE_VISIBILITY_CHANGED" && typeof details.to === "string"
       ? details.to === "PUBLIC"
@@ -1068,7 +1162,13 @@ function AuditRow({
             )}
           </span>
         )}
+        {kind && <span className="text-[0.8rem] text-ink-muted">{kind}</span>}
         {reason && <span className="text-[0.8rem] text-ink-subtle italic">{reason}</span>}
+        {approved && (
+          <span className="inline-flex items-center gap-1 text-[0.8rem] text-[#2f6b45]">
+            <ClipboardCheck size={13} /> Trưởng họ đã duyệt
+          </span>
+        )}
         {entry.action === "TREE_RULES_CHANGED" && Array.isArray(details.changes) && (
           <ul className="m-0 grid gap-0.5 p-0 text-[0.8rem] text-ink-muted">
             {(details.changes as Array<{ key: string; from: unknown; to: unknown }>).map((change) => (

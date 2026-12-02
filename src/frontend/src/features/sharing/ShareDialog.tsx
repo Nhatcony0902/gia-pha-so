@@ -27,6 +27,7 @@ import { Badge, type BadgeTone } from "../../components/ui/Badge";
 import { PersonPicker } from "../../components/ui/PersonPicker";
 import { Switch } from "../../components/ui/Switch";
 import { PersonChip } from "./RoleBadge";
+import { AccessRequestCard, useAccessRequests } from "./AccessRequests";
 import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
@@ -99,6 +100,10 @@ export function ShareDialog({
   });
   const permissions = graph.data?.permissions;
   const isOwner = Boolean(permissions?.isOwner);
+  const needsApproval = Boolean(permissions?.requiresApproval);
+  const accessRequests = useAccessRequests(treeId, Boolean(graph.data) && !isOwner);
+  const pendingInvitations =
+    accessRequests.data?.pending.filter((request) => request.kind === "INVITATION") ?? [];
   const mappable = new Set(permissions?.mappablePersonIds ?? []);
   const linkablePersons = (
     graph.data?.nodes.filter((person) => mappable.has(person.id)) ?? []
@@ -117,13 +122,21 @@ export function ShareDialog({
         ...(isOwner && canCreateEvent ? { canCreateEvent: true } : {}),
         ...(isOwner && !canContributeArchive ? { canContributeArchive: false } : {}),
       }),
-    onSuccess: (invitation) => {
+    onSuccess: (result) => {
       setEmail("");
       setPersonId("");
       setCanCreateEvent(false);
       setCanContributeArchive(true);
       refresh();
-      notice.toast(`Đã gửi lời mời tới ${invitation.email}`, "success");
+      if ("requested" in result) {
+        void client.invalidateQueries({ queryKey: ["access-requests", treeId] });
+        notice.toast(
+          "Đã gửi yêu cầu cho trưởng họ duyệt. Email mời chỉ được gửi sau khi trưởng họ duyệt",
+          "success",
+        );
+        return;
+      }
+      notice.toast(`Đã gửi lời mời tới ${result.email}`, "success");
     },
     onError: (error) => notice.alert("Không thể gửi lời mời", errorMessage(error)),
   });
@@ -216,8 +229,10 @@ export function ShareDialog({
             )}
             {!isOwner && (
               <p className="m-0 text-xs text-ink-subtle">
-                Bạn chỉ mời được người chưa liên kết trong nhánh của mình. Trưởng
-                họ sẽ nhận được thông báo.
+                Bạn chỉ mời được người chưa liên kết trong nhánh của mình.{" "}
+                {needsApproval
+                  ? "Tài khoản của bạn đang ở chế độ cần trưởng họ duyệt: lời mời chỉ được gửi email sau khi trưởng họ duyệt."
+                  : "Trưởng họ sẽ nhận được thông báo."}
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -242,11 +257,25 @@ export function ShareDialog({
                 }
               >
                 <Mail size={16} />
-                {send.isPending ? "Đang gửi…" : "Gửi lời mời"}
+                {send.isPending
+                  ? "Đang gửi…"
+                  : needsApproval
+                    ? "Gửi trưởng họ duyệt"
+                    : "Gửi lời mời"}
               </button>
             </div>
           </form>
         </section>
+        {pendingInvitations.length > 0 && (
+          <section>
+            <h3 className={sectionTitleClass}>Lời mời chờ trưởng họ duyệt</h3>
+            <div className="grid gap-2">
+              {pendingInvitations.map((request) => (
+                <AccessRequestCard key={request.id} treeId={treeId} request={request} mode="mine" />
+              ))}
+            </div>
+          </section>
+        )}
         <section>
           <h3 className={sectionTitleClass}>Lời mời đã gửi</h3>
           {invitations.isLoading && (

@@ -8,30 +8,67 @@ import {
   Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import type { ChatContextResponse } from "@family-tree/shared-types";
+import { randomUUID } from "node:crypto";
+import type {
+  ChatAbout,
+  ChatContextResponse,
+  ChatConversationDetail,
+  ChatConversationListResponse,
+  ChatConversationSummary,
+  ChatFeedbackValue,
+  ChatFile,
+  ChatStreamEvent,
+} from "@family-tree/shared-types";
+import { TreeAccessService } from "../access/tree-access.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { KinshipService } from "../kinship/kinship.service.js";
 import {
+  MAX_TOOL_ROUNDS,
   runFamilyAgent,
   type AgentEvent,
   type ChatModel,
   type ContentSearcher,
-  type HistoryTurn,
 } from "./agent.js";
+import { QUESTION_MAX_LENGTH, type ChatRequestDto } from "./chat.dto.js";
 import {
-  HISTORY_MAX_TURNS,
-  HISTORY_TEXT_MAX_LENGTH,
-  QUESTION_MAX_LENGTH,
-  type ChatRequestDto,
-} from "./chat.dto.js";
+  HISTORY_SCAN_MESSAGES,
+  buildHistory,
+  cleanTitle,
+  titleFrom,
+  toStoredMessage,
+  toSummary,
+  trimHistory,
+} from "./chat-history.js";
 import { CHAT_IMAGE_MAX_BYTES, decodeChatImage } from "./chat-image.js";
+import { CHAT_FILE_MAX_BYTES, CHAT_FILE_MAX_CHARS, decodeChatFile } from "./chat-file.js";
+import {
+  ChatStore,
+  type ChatAnswerInput,
+  type ChatStorePort,
+  type UsageAttachment,
+} from "./chat-store.js";
 import { FamilyGraph } from "./family-graph.js";
 import { createGemini } from "./gemini.js";
 import {
   EMBEDDING_DIMENSIONS,
   PgVectorContentStore,
 } from "./pgvector-store.js";
-import { loadTreeSnapshot, type AskContext } from "./tree-snapshot.js";
+import {
+  ADMIN_HINTS,
+  classifyGeminiError,
+  isAbortError,
+  logError,
+} from "./retry.js";
+import { loadAskData } from "./tree-extras.js";
+import { viewerFromAccess, type AskContext } from "./tree-snapshot.js";
+import { loadUserGuide, type UserGuide } from "./user-guide.js";
+import {
+  aboutFromGraph,
+  aboutSuggestions,
+  aboutTitle,
+  resolveAbout,
+  toAboutView,
+} from "./chat-about.js";
 
 export type ChatAi = {
   model: ChatModel;
@@ -40,24 +77,31 @@ export type ChatAi = {
   fallbackChatModel?: string;
   /** null: tắt search_content (phương án dự phòng của ADR-0004). */
   contentStore: Pick<PgVectorContentStore, "forTree"> | null;
+  /** Hướng dẫn sử dụng cho get_help, đọc một lần từ docs/user-guide. Không có: tắt get_help. */
+  guide?: Promise<UserGuide | null>;
+  /** Model đọc ảnh, PDF gia phả (GEMINI_EXTRACT_MODEL, Task 21). Không đặt thì dùng model chat. */
+  extractModel?: string;
 };
 
-const DEFAULT_DAILY_LIMIT = 50;
+/** Free tier chỉ có vài trăm request mỗi ngày cho cả máy chủ, mỗi câu hỏi tốn 2–4 request. */
+const DEFAULT_DAILY_LIMIT = 15;
 const DEFAULT_DAILY_IMAGE_LIMIT = 10;
+const DEFAULT_DAILY_FILE_LIMIT = 5;
+const DEFAULT_RETENTION_DAYS = 90;
+/** Số cuộc trò chuyện trả về trong danh sách (mới nhất trước). */
+export const CONVERSATION_LIST_LIMIT = 100;
+/** Dọn cuộc trò chuyện quá hạn tối đa một lần mỗi giờ. */
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
-/** Chỉ giữ vài lượt gần nhất, cắt bớt chữ, và lịch sử phải bắt đầu bằng lượt của người dùng. */
-export function trimHistory(history: HistoryTurn[] = []): HistoryTurn[] {
-  const recent = history
-    .slice(-HISTORY_MAX_TURNS)
-    .map((turn) => ({
-      role: turn.role,
-      text: turn.text.trim().slice(0, HISTORY_TEXT_MAX_LENGTH),
-    }))
-    .filter((turn) => turn.text);
-  while (recent[0]?.role === "assistant") recent.shift();
-  return recent;
-}
+export { trimHistory };
+
+const conversationNotFound = () =>
+  new NotFoundException({
+    code: "CHAT_CONVERSATION_NOT_FOUND",
+    message: "Không tìm thấy cuộc trò chuyện",
+  });
 
 export function suggestionsFor(hasMe: boolean) {
   return [
@@ -76,36 +120,60 @@ export function suggestionsFor(hasMe: boolean) {
 
 /** Lỗi trong lúc stream: đổi thành thông báo cho người dùng, không lộ chi tiết nội bộ. */
 export function describeChatError(error: unknown) {
-  const status = (error as { status?: number }).status;
-  if (status === 429)
-    return {
-      code: "AI_RATE_LIMITED",
-      message: "Trợ lý AI đang quá tải. Bạn thử lại sau ít phút nhé.",
-    };
-  if (status === 503 || status === 500)
-    return {
-      code: "AI_UNAVAILABLE",
-      message: "Dịch vụ AI tạm thời gián đoạn. Bạn thử lại sau nhé.",
-    };
-  return {
-    code: "AI_ERROR",
-    message:
-      "Trợ lý AI gặp lỗi khi trả lời. Bạn thử lại hoặc hỏi cách khác nhé.",
-  };
+  switch (classifyGeminiError(error)) {
+    case "daily_quota":
+      return {
+        code: "AI_DAILY_QUOTA",
+        message:
+          "Trợ lý AI đã dùng hết lượt của máy chủ hôm nay. Bạn quay lại vào ngày mai nhé.",
+      };
+    case "rate_limited":
+      return {
+        code: "AI_RATE_LIMITED",
+        message:
+          "Trợ lý AI đang có nhiều người hỏi cùng lúc. Bạn đợi khoảng một phút rồi thử lại nhé.",
+      };
+    case "overloaded":
+      return {
+        code: "AI_UNAVAILABLE",
+        message:
+          "Dịch vụ AI của Google đang quá tải. Bạn thử lại sau ít phút nhé.",
+      };
+    case "network":
+      return {
+        code: "AI_NETWORK",
+        message:
+          "Máy chủ không kết nối được tới dịch vụ AI. Bạn thử lại sau nhé.",
+      };
+    case "auth":
+    case "model_unavailable":
+    case "region":
+      return {
+        code: "AI_MISCONFIGURED",
+        message:
+          "Trợ lý AI đang bị lỗi cấu hình trên máy chủ. Bạn báo người quản trị giúp mình nhé.",
+      };
+    default:
+      return {
+        code: "AI_ERROR",
+        message:
+          "Trợ lý AI gặp lỗi khi trả lời. Bạn thử lại hoặc hỏi cách khác nhé.",
+      };
+  }
 }
 
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
   private ai: ChatAi | null = null;
-  /** Đếm số câu hỏi mỗi ngày theo user. Lưu trong bộ nhớ: đủ cho một instance (ADR-0001). */
-  private readonly usage = new Map<
-    string,
-    { day: string; count: number; images: number }
-  >();
+  private lastCleanup = 0;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    /** Quyền của người hỏi trên gia phả (thành viên, trường Riêng tư được xem). */
+    @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    /** Lịch sử hội thoại và hạn mức hỏi, lưu trong cơ sở dữ liệu. */
+    @Inject(ChatStore) private readonly store: ChatStorePort,
     /** Bộ xưng hô của người hỏi. Không có (test) thì dùng chuẩn Bố / mẹ. */
     @Optional()
     @Inject(KinshipService)
@@ -119,7 +187,15 @@ export class ChatService {
   /** Dựng client Gemini và chỉ mục pgvector một lần, lúc có câu hỏi đầu tiên. */
   protected createAi(): ChatAi {
     const gemini = createGemini();
-    const { embeddingModel, embeddingDimensions } = gemini.config;
+    const { embeddingModel, embeddingDimensions, chatModel, fallbackChatModel } =
+      gemini.config;
+    this.logger.log(
+      `Gemini chat=${chatModel} dự phòng=${fallbackChatModel ?? "-"} embedding=${embeddingModel}@${embeddingDimensions}`,
+    );
+    if (!fallbackChatModel || fallbackChatModel === chatModel)
+      this.logger.warn(
+        "Chưa đặt GEMINI_CHAT_FALLBACK_MODEL (hoặc trùng model chính): model chính quá tải hay hết hạn mức thì chatbot sẽ báo lỗi.",
+      );
     let contentStore: PgVectorContentStore | null = null;
     if (process.env.AI_CONTENT_SEARCH === "off")
       this.logger.log("search_content đang tắt (AI_CONTENT_SEARCH=off)");
@@ -133,11 +209,21 @@ export class ChatService {
         gemini.embedder,
         `${embeddingModel}@${embeddingDimensions}`,
       );
+    const guide = loadUserGuide(undefined, (message) => this.logger.warn(message)).catch(
+      (error: unknown) => {
+        this.logger.warn(
+          `Không đọc được hướng dẫn sử dụng, tắt get_help: ${error instanceof Error ? error.message : error}`,
+        );
+        return null;
+      },
+    );
     return {
       model: gemini.model,
       chatModel: gemini.config.chatModel,
       fallbackChatModel: gemini.config.fallbackChatModel,
       contentStore,
+      guide,
+      ...(gemini.config.extractModel ? { extractModel: gemini.config.extractModel } : {}),
     };
   }
 
@@ -168,15 +254,82 @@ export class ChatService {
       : DEFAULT_DAILY_IMAGE_LIMIT;
   }
 
-  private usedToday(userId: string, now = new Date()) {
-    const entry = this.usage.get(userId);
-    return entry?.day === dayKey(now) ? entry : { count: 0, images: 0 };
+  /** Số tệp PDF, Word, TXT gửi kèm mỗi ngày (AI_DAILY_FILE_LIMIT, mặc định 5, 0 để tắt). */
+  private dailyFileLimit() {
+    const raw = process.env.AI_DAILY_FILE_LIMIT;
+    const value = Number(raw);
+    return raw !== undefined && raw !== "" && Number.isFinite(value) && value >= 0
+      ? Math.floor(value)
+      : DEFAULT_DAILY_FILE_LIMIT;
   }
 
-  private consumeQuota(userId: string, withImage: boolean, now = new Date()) {
-    const used = this.usedToday(userId, now);
+  /** Số vòng gọi tool tối đa mỗi câu hỏi (AI_MAX_TOOL_ROUNDS, 1–10, mặc định 6). */
+  private maxToolRounds() {
+    const value = Number(process.env.AI_MAX_TOOL_ROUNDS);
+    return Number.isInteger(value) && value >= 1 && value <= 10
+      ? value
+      : MAX_TOOL_ROUNDS;
+  }
+
+  /** Số ngày giữ cuộc trò chuyện kể từ lần dùng cuối (AI_CHAT_RETENTION_DAYS, mặc định 90). */
+  retentionDays() {
+    const value = Number(process.env.AI_CHAT_RETENTION_DAYS);
+    return Number.isFinite(value) && value >= 1
+      ? Math.floor(value)
+      : DEFAULT_RETENTION_DAYS;
+  }
+
+  /** Cuộc trò chuyện dùng lần cuối trước thời điểm này là quá hạn: không hiện, sẽ bị xóa. */
+  private retentionCutoff(now = new Date()) {
+    return new Date(now.getTime() - this.retentionDays() * DAY_MS);
+  }
+
+  /** Xóa cuộc trò chuyện quá hạn, tối đa mỗi giờ một lần, chạy nền và không làm hỏng yêu cầu. */
+  private cleanupExpired(now = new Date()) {
+    if (now.getTime() - this.lastCleanup < CLEANUP_INTERVAL_MS) return;
+    this.lastCleanup = now.getTime();
+    void this.store.deleteExpired(this.retentionCutoff(now)).then(
+      (count) => {
+        if (count) this.logger.log(`Đã xóa ${count} cuộc trò chuyện quá hạn`);
+      },
+      (error: unknown) =>
+        this.logger.warn(
+          `Không xóa được cuộc trò chuyện quá hạn: ${error instanceof Error ? error.message : error}`,
+        ),
+    );
+  }
+
+  /**
+   * Trừ một lượt hỏi (và một ảnh hoặc một tệp). Lưu trong DB nên khởi động lại máy chủ không mất
+   * số đếm. Cộng trước rồi kiểm, vượt thì trả lại: hai câu gửi cùng lúc không vượt được hạn mức.
+   */
+  private async consumeQuota(
+    userId: string,
+    attachment: UsageAttachment,
+    now = new Date(),
+  ) {
+    const day = dayKey(now);
     const limit = this.dailyLimit();
-    if (used.count >= limit)
+    const imageLimit = this.dailyImageLimit();
+    const fileLimit = this.dailyFileLimit();
+    const used = await this.store.incrementUsage(userId, day, attachment);
+    const overQuestions = used.questions > limit;
+    const overImages = attachment === "image" && used.images > imageLimit;
+    const overFiles = attachment === "file" && used.files > fileLimit;
+    if (!overQuestions && !overImages && !overFiles) return used;
+    await this.store.decrementUsage(userId, day, attachment);
+    if (overFiles && !overQuestions)
+      throw new HttpException(
+        {
+          code: "AI_FILE_QUOTA_EXCEEDED",
+          message:
+            fileLimit === 0
+              ? "Máy chủ chưa bật gửi kèm tệp."
+              : `Bạn đã gửi đủ ${fileLimit} tệp hôm nay. Bạn vẫn hỏi bằng chữ được nhé.`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    if (overQuestions)
       throw new HttpException(
         {
           code: "AI_QUOTA_EXCEEDED",
@@ -184,23 +337,35 @@ export class ChatService {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
-    const imageLimit = this.dailyImageLimit();
-    if (withImage && used.images >= imageLimit)
-      throw new HttpException(
-        {
-          code: "AI_IMAGE_QUOTA_EXCEEDED",
-          message:
-            imageLimit === 0
-              ? "Máy chủ chưa bật hỏi bằng ảnh."
-              : `Bạn đã gửi đủ ${imageLimit} ảnh hôm nay. Bạn vẫn hỏi bằng chữ được nhé.`,
-        },
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    this.usage.set(userId, {
-      day: dayKey(now),
-      count: used.count + 1,
-      images: used.images + (withImage ? 1 : 0),
-    });
+    throw new HttpException(
+      {
+        code: "AI_IMAGE_QUOTA_EXCEEDED",
+        message:
+          imageLimit === 0
+            ? "Máy chủ chưa bật hỏi bằng ảnh."
+            : `Bạn đã gửi đủ ${imageLimit} ảnh hôm nay. Bạn vẫn hỏi bằng chữ được nhé.`,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
+  /** AI viết giúp (Task 15) dùng chung client Gemini và model dự phòng với chatbot. */
+  assistAi() {
+    return this.getAi();
+  }
+
+  /**
+   * Trừ một lượt trong hạn mức hỏi AI hằng ngày (dùng chung với chatbot). `refund` trả lại lượt
+   * khi model lỗi, vì người dùng chưa nhận được gì.
+   */
+  async reserveQuestion(userId: string, attachment: UsageAttachment = null) {
+    const now = new Date();
+    const used = await this.consumeQuota(userId, attachment, now);
+    const day = dayKey(now);
+    return {
+      remainingToday: Math.max(0, this.dailyLimit() - used.questions),
+      refund: () => this.store.decrementUsage(userId, day, attachment),
+    };
   }
 
   /** Chỉ thành viên gia phả mới hỏi được. Người ngoài nhận 404 như TreesService để không lộ gia phả. */
@@ -208,26 +373,37 @@ export class ChatService {
     treeId: string,
     userId: string,
   ): Promise<AskContext> {
-    const membership = await this.prisma.membership.findUnique({
-      where: { treeId_userId: { treeId, userId } },
-      select: { personId: true },
-    });
-    if (!membership)
-      throw new NotFoundException({
-        code: "TREE_NOT_FOUND",
-        message: "Không tìm thấy gia phả",
-      });
+    // TreeAccessService trả 404 cho người ngoài, và tính quyền xem trường Riêng tư theo đúng
+    // quy tắc của trang hồ sơ (chính chủ, chủ dòng họ, người quản lý nhánh).
+    const access = await this.access.load(treeId, userId);
     return {
       treeId,
       userId,
-      mePersonId: membership.personId,
+      mePersonId: access.membership.personId,
       kinship: (await this.kinship?.overridesFor(userId)) ?? {},
+      viewer: viewerFromAccess(access),
     };
   }
 
-  async context(treeId: string, userId: string): Promise<ChatContextResponse> {
+  /** Cuộc trò chuyện của chính người này trong gia phả này (chưa quá hạn), không thì 404. */
+  private async ownConversation(treeId: string, userId: string, id: string) {
+    const conversation = await this.store.findConversation(
+      treeId,
+      userId,
+      id,
+      this.retentionCutoff(),
+    );
+    if (!conversation) throw conversationNotFound();
+    return conversation;
+  }
+
+  async context(
+    treeId: string,
+    userId: string,
+    aboutRequest: ChatAbout | null = null,
+  ): Promise<ChatContextResponse> {
     const context = await this.askContext(treeId, userId);
-    const [tree, me] = await Promise.all([
+    const [tree, me, used, about] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
         select: { name: true },
@@ -238,29 +414,137 @@ export class ChatService {
             select: { id: true, fullName: true },
           })
         : null,
+      this.store.usage(userId, dayKey(new Date())),
+      aboutRequest
+        ? resolveAbout(this.prisma, treeId, aboutRequest, context.mePersonId)
+        : null,
     ]);
     const limit = this.dailyLimit();
     const imageLimit = this.dailyImageLimit();
-    const used = this.usedToday(userId);
+    const fileLimit = this.dailyFileLimit();
     return {
       treeName: tree.name,
       available: this.isConfigured(),
       me: me ? { personId: me.id, name: me.fullName } : null,
-      suggestions: suggestionsFor(Boolean(me)),
+      about: about ? toAboutView(about) : null,
+      suggestions: about
+        ? aboutSuggestions(about, Boolean(me))
+        : suggestionsFor(Boolean(me)),
       limits: {
         questionMaxLength: QUESTION_MAX_LENGTH,
         dailyQuestions: limit,
-        remainingToday: Math.max(0, limit - used.count),
+        remainingToday: Math.max(0, limit - used.questions),
         imageMaxBytes: CHAT_IMAGE_MAX_BYTES,
         dailyImages: imageLimit,
         remainingImagesToday: Math.max(0, imageLimit - used.images),
+        fileMaxBytes: CHAT_FILE_MAX_BYTES,
+        fileMaxChars: CHAT_FILE_MAX_CHARS,
+        dailyFiles: fileLimit,
+        remainingFilesToday: Math.max(0, fileLimit - (used.files ?? 0)),
       },
     };
   }
 
+  // ── Lịch sử hội thoại ─────────────────────────────────────────────────────
+
+  async listConversations(
+    treeId: string,
+    userId: string,
+  ): Promise<ChatConversationListResponse> {
+    await this.access.membership(treeId, userId);
+    this.cleanupExpired();
+    const rows = await this.store.listConversations(
+      treeId,
+      userId,
+      this.retentionCutoff(),
+      CONVERSATION_LIST_LIMIT,
+    );
+    return {
+      conversations: rows.map(toSummary),
+      retentionDays: this.retentionDays(),
+    };
+  }
+
+  async getConversation(
+    treeId: string,
+    userId: string,
+    id: string,
+  ): Promise<ChatConversationDetail> {
+    await this.access.membership(treeId, userId);
+    const conversation = await this.ownConversation(treeId, userId, id);
+    const messages = await this.store.messages(conversation.id);
+    return { ...toSummary(conversation), messages: messages.map(toStoredMessage) };
+  }
+
+  async renameConversation(
+    treeId: string,
+    userId: string,
+    id: string,
+    title: string,
+  ): Promise<ChatConversationSummary> {
+    await this.access.membership(treeId, userId);
+    const conversation = await this.ownConversation(treeId, userId, id);
+    const clean = cleanTitle(title);
+    if (!clean)
+      throw new HttpException(
+        { code: "VALIDATION_ERROR", message: "Bạn chưa nhập tên cuộc trò chuyện" },
+        HttpStatus.BAD_REQUEST,
+      );
+    return toSummary(await this.store.renameConversation(conversation.id, clean));
+  }
+
+  async deleteConversation(treeId: string, userId: string, id: string) {
+    await this.access.membership(treeId, userId);
+    const conversation = await this.ownConversation(treeId, userId, id);
+    await this.store.deleteConversation(conversation.id);
+  }
+
+  /** Xóa mọi cuộc trò chuyện của người này trong gia phả này. */
+  async deleteConversations(treeId: string, userId: string) {
+    await this.access.membership(treeId, userId);
+    return { deleted: await this.store.deleteConversations(treeId, userId) };
+  }
+
+  /** 👍 / 👎 cho một câu trả lời đã xong của chính mình. null là bỏ phản hồi. */
+  async setFeedback(
+    treeId: string,
+    userId: string,
+    messageId: string,
+    value: ChatFeedbackValue | null,
+  ) {
+    await this.access.membership(treeId, userId);
+    const answer = await this.store.findAnswer(
+      treeId,
+      userId,
+      messageId,
+      this.retentionCutoff(),
+    );
+    if (!answer)
+      throw new NotFoundException({
+        code: "CHAT_MESSAGE_NOT_FOUND",
+        message: "Không tìm thấy câu trả lời",
+      });
+    if (answer.status !== "DONE")
+      throw new HttpException(
+        {
+          code: "CHAT_FEEDBACK_NOT_ALLOWED",
+          message: "Chỉ đánh giá được câu trả lời đã hoàn tất",
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    await this.store.setFeedback(
+      answer.id,
+      value === "up" ? "UP" : value === "down" ? "DOWN" : null,
+    );
+    return { id: answer.id, feedback: value };
+  }
+
+  // ── Hỏi ───────────────────────────────────────────────────────────────────
+
   /**
-   * Kiểm tra cấu hình, quyền, hạn mức và tải dữ liệu dòng họ. Lỗi ở bước này vẫn trả JSON thường
-   * (chưa mở stream). Trả về hàm `run` để controller chạy trong luồng SSE.
+   * Kiểm tra cấu hình, quyền, cuộc trò chuyện, hạn mức, tải dữ liệu dòng họ và lưu câu hỏi.
+   * Lỗi ở bước này vẫn trả JSON thường (chưa mở stream). Trả về hàm `run` để controller chạy
+   * trong luồng SSE; `run` lưu câu trả lời (xong, lỗi hoặc bị dừng) trước khi kết thúc.
    */
   async prepare(treeId: string, userId: string, request: ChatRequestDto) {
     const ai = this.getAi();
@@ -271,18 +555,80 @@ export class ChatService {
         { code: "VALIDATION_ERROR", message: "Bạn chưa nhập câu hỏi" },
         HttpStatus.BAD_REQUEST,
       );
-    // Kiểm tra ảnh trước khi trừ hạn mức: ảnh hỏng không làm mất lượt hỏi.
+    if (request.image && request.file)
+      throw new HttpException(
+        { code: "VALIDATION_ERROR", message: "Mỗi câu hỏi chỉ gửi kèm một ảnh hoặc một tệp" },
+        HttpStatus.BAD_REQUEST,
+      );
+    // Kiểm tra ảnh, tệp trước khi trừ hạn mức: tệp hỏng không làm mất lượt hỏi.
     const image = request.image ? decodeChatImage(request.image) : null;
-    this.consumeQuota(userId, Boolean(image));
-    const graph = new FamilyGraph(
-      await loadTreeSnapshot(this.prisma, treeId),
-      context,
-    );
-    const history = trimHistory(request.history);
+    const file = request.file ? decodeChatFile(request.file as ChatFile) : null;
+    const existing = request.conversationId
+      ? await this.ownConversation(treeId, userId, request.conversationId)
+      : null;
+    await this.consumeQuota(userId, image ? "image" : file ? "file" : null);
+    this.cleanupExpired();
+    // Hỏi lại câu bị lỗi / bị dừng: bỏ cặp cũ để lịch sử không có hai câu giống nhau.
+    if (existing && request.retryOf)
+      await this.store.deleteQuestion(existing.id, request.retryOf);
+    // Ngữ cảnh lấy từ DB, không nhận từ client.
+    const history = existing
+      ? buildHistory(await this.store.messages(existing.id, HISTORY_SCAN_MESSAGES))
+      : [];
+    const data = await loadAskData(this.prisma, context);
+    const graph = new FamilyGraph(data.snapshot, data.context);
+    const about = aboutFromGraph(graph, request.about);
+    const conversation =
+      existing ??
+      (await this.store.createConversation(treeId, userId, titleFrom(aboutTitle(question, about))));
+    const questionId = randomUUID();
+    const answerId = randomUUID();
+    await this.store.addQuestion({
+      id: questionId,
+      conversationId: conversation.id,
+      text: question,
+      hasImage: Boolean(image),
+      fileName: file?.name ?? null,
+    });
+    const saveAnswer = async (answer: Omit<ChatAnswerInput, "id" | "conversationId" | "replyToId">) => {
+      try {
+        await this.store.addAnswer({
+          ...answer,
+          id: answerId,
+          conversationId: conversation.id,
+          replyToId: questionId,
+        });
+      } catch (error) {
+        // Câu hỏi đã bị xóa (hỏi lại, xóa cuộc trò chuyện) trong lúc đang trả lời: bỏ qua.
+        this.logger.warn(
+          `Không lưu được câu trả lời ${answerId}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    };
 
     return {
-      run: async (emit: (event: AgentEvent) => void, signal: AbortSignal) => {
+      conversationId: conversation.id,
+      run: async (
+        emit: (event: ChatStreamEvent) => void,
+        signal: AbortSignal,
+      ) => {
         const started = Date.now();
+        emit({
+          type: "start",
+          conversationId: conversation.id,
+          title: conversation.title,
+          questionId,
+          answerId,
+        });
+        // Phần chữ đã hiện cho người dùng, để lưu lại nếu họ dừng giữa chừng.
+        let partial = "";
+        const onEvent = (event: AgentEvent) => {
+          if (event.type === "delta") partial += event.text;
+          // Sau khi người dùng dừng, agent vẫn phát "discard" lúc hủy lượt gọi model, nhưng
+          // trình duyệt đã ngừng đọc nên vẫn hiện phần chữ cũ: giữ lại để lưu đúng như đã thấy.
+          else if (event.type === "discard" && !signal.aborted) partial = "";
+          emit(event);
+        };
         let contentIndex: ContentSearcher | null = null;
         if (ai.contentStore)
           try {
@@ -293,21 +639,58 @@ export class ChatService {
               `Không đồng bộ được embedding cho gia phả ${treeId}: ${error instanceof Error ? error.message : error}`,
             );
           }
-        const result = await runFamilyAgent({
-          model: ai.model,
-          modelName: ai.chatModel,
-          fallbackModelName: ai.fallbackChatModel,
-          onRetry: (message) => this.logger.warn(message),
-          graph,
-          contentIndex,
-          question,
-          history,
-          image,
-          onEvent: emit,
-          signal,
+        let result: Awaited<ReturnType<typeof runFamilyAgent>>;
+        try {
+          result = await runFamilyAgent({
+            model: ai.model,
+            modelName: ai.chatModel,
+            fallbackModelName: ai.fallbackChatModel,
+            maxToolRounds: this.maxToolRounds(),
+            onRetry: (message) => this.logger.warn(message),
+            graph,
+            contentIndex,
+            guide: (await ai.guide) ?? null,
+            about,
+            question,
+            history,
+            image,
+            file,
+            onEvent,
+            signal,
+          });
+        } catch (error) {
+          if (signal.aborted || isAbortError(error)) {
+            this.logger.log(`chat tree=${treeId} người dùng dừng giữa chừng`);
+            await saveAnswer({ status: "STOPPED", text: partial.trim() });
+          } else {
+            // Không ghi câu hỏi vào log, chỉ ghi lỗi và việc cần làm.
+            const kind = classifyGeminiError(error);
+            this.logger.error(
+              `chat tree=${treeId} lỗi ${kind} (model ${ai.chatModel}${ai.fallbackChatModel ? `, dự phòng ${ai.fallbackChatModel}` : ""}) sau ${Date.now() - started}ms: ${logError(error)}`,
+            );
+            this.logger.error(`→ Cách xử lý: ${ADMIN_HINTS[kind]}`);
+            await saveAnswer({
+              status: "ERROR",
+              text: describeChatError(error).message,
+            });
+          }
+          throw error;
+        }
+        await saveAnswer({
+          status: "DONE",
+          text: result.answer,
+          persons: result.persons,
+          ...(result.choices?.length ? { choices: result.choices } : {}),
+          model: result.model,
+          inputTokens: result.tokens.input,
+          outputTokens: result.tokens.output,
         });
+        if (result.stopReason !== "answered" && result.stopReason !== "clarify")
+          this.logger.warn(
+            `chat tree=${treeId} dừng vì ${result.stopReason} sau ${result.rounds} vòng (tools=${result.trace.map((t) => t.name).join(",") || "-"})`,
+          );
         this.logger.log(
-          `chat tree=${treeId} image=${image ? `${Math.round(image.bytes / 1024)}KB` : "-"} rounds=${result.rounds} tools=${result.trace.map((t) => t.name).join(",") || "-"} tokens=${result.tokens.input}+${result.tokens.output}${result.retries ? ` retries=${result.retries}` : ""}${result.model !== ai.chatModel ? ` model=${result.model}` : ""} ${Date.now() - started}ms`,
+          `chat tree=${treeId} image=${image ? `${Math.round(image.bytes / 1024)}KB` : "-"}${file ? ` file=${file.kind}:${Math.round(file.bytes / 1024)}KB` : ""} rounds=${result.rounds} tools=${result.trace.map((t) => t.name).join(",") || "-"} tokens=${result.tokens.input}+${result.tokens.output}${result.retries ? ` retries=${result.retries}` : ""}${result.model !== ai.chatModel ? ` model=${result.model}` : ""} ${Date.now() - started}ms`,
         );
         return result;
       },

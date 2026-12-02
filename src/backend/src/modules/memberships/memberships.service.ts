@@ -14,6 +14,7 @@ import { Prisma, type Invitation, type TreeRole } from "@prisma/client";
 import type {
   AcceptInvitationResponse,
   AuditLogResponse,
+  CreateInvitationResult,
   DelegationResponse,
   InvitationStatus,
   LinkedPerson,
@@ -29,13 +30,20 @@ import { MailService } from "../mail/mail.service.js";
 import {
   forbidden,
   OWNER_ONLY,
+  TreeAccess,
   TreeAccessService,
-  type TreeAccess,
 } from "../access/tree-access.service.js";
 import { audit } from "../access/audit.js";
+import { assertTreeActive } from "../access/tree-status.guard.js";
 import { privateColumns } from "../access/person-privacy.js";
 import { linkedPersons, personLabel } from "../access/person-code.js";
 import { UserProfileService } from "../profile/user-profile.service.js";
+import { recordTreeChanges } from "../history/record.js";
+import {
+  createAccessRequest,
+  type AccessChangePayload,
+  type InvitationPayload,
+} from "./access-requests.js";
 import type {
   CreateInvitationDto,
   GrantDto,
@@ -66,6 +74,34 @@ const grantInclude = {
 } as const;
 
 type GrantRow = Prisma.TreeGrantGetPayload<{ include: typeof grantInclude }>;
+
+/**
+ * Ai bật/tắt được chế độ duyệt của một tài khoản: OWNER, hoặc người đã giao nhánh cho tài
+ * khoản đó mà chính mình không bị bật chế độ duyệt.
+ */
+export function canChangeApprovalOf(
+  access: Pick<TreeAccess, "isOwner" | "requiresApproval" | "userId">,
+  targetGrants: ReadonlyArray<{ grantedById: string | null }>,
+) {
+  if (access.isOwner) return true;
+  if (access.requiresApproval) return false;
+  return targetGrants.some((grant) => grant.grantedById === access.userId);
+}
+
+/**
+ * Quyền của một tài khoản cần duyệt, xét như khi không cần duyệt: dùng để kiểm tra yêu cầu
+ * trước khi lưu, và để thực hiện yêu cầu khi trưởng họ duyệt.
+ */
+function withoutApproval(access: TreeAccess): TreeAccess {
+  if (!access.requiresApproval) return access;
+  return new TreeAccess(
+    { ...access.membership, requiresApproval: false },
+    access.graph,
+    access.grants,
+    access.mapped,
+    access.mappedHere,
+  );
+}
 
 export function invitationStatus(
   invitation: Pick<Invitation, "status" | "expiresAt">,
@@ -153,10 +189,12 @@ export class MembershipsService {
       personId: string | null;
       canCreateEvent: boolean;
       canContributeArchive: boolean;
+      requiresApproval: boolean;
       grants: GrantRow[];
     }>,
     names: Map<string, LinkedPerson>,
     grantFilter: (grant: GrantRow) => { visible: boolean; canRevoke: boolean },
+    canChangeApproval: (row: { role: TreeRole; grants: GrantRow[] }) => boolean,
   ): TreeMember[] {
     return rows.map((row) => ({
       userId: row.user.id,
@@ -168,13 +206,14 @@ export class MembershipsService {
       person: row.personId ? (names.get(row.personId) ?? null) : null,
       canCreateEvent: row.role === "OWNER" || row.canCreateEvent,
       canContributeArchive: row.role === "OWNER" || row.canContributeArchive,
+      requiresApproval: row.role !== "OWNER" && row.requiresApproval,
+      canChangeApproval: row.role !== "OWNER" && canChangeApproval(row),
       grants: row.grants.flatMap((grant) => {
         const { visible, canRevoke } = grantFilter(grant);
         if (!visible) return [];
         return [
           {
             id: grant.id,
-            source: grant.source,
             grantedBy: grant.grantedBy,
             createdAt: grant.createdAt.toISOString(),
             canRevoke,
@@ -212,10 +251,12 @@ export class MembershipsService {
       memberships.map((row) => row.personId),
     );
     return {
-      members: this.memberViews(memberships, names, () => ({
-        visible: isOwner,
-        canRevoke: isOwner,
-      })),
+      members: this.memberViews(
+        memberships,
+        names,
+        () => ({ visible: isOwner, canRevoke: isOwner }),
+        () => isOwner,
+      ),
     };
   }
 
@@ -282,10 +323,16 @@ export class MembershipsService {
       myBranches: access.grants
         .map((grant) => names.get(grant.personId))
         .filter((person): person is LinkedPerson => Boolean(person)),
-      members: this.memberViews(memberships, names, (grant) => ({
-        visible: covered.has(grant.personId),
-        canRevoke: grant.source === "ASSIGNED" && grant.grantedById === userId,
-      })),
+      members: this.memberViews(
+        memberships,
+        names,
+        (grant) => ({
+          visible: covered.has(grant.personId),
+          canRevoke: grant.grantedById === userId,
+        }),
+        // Người đang cần duyệt vẫn đổi được, nhưng thành yêu cầu chờ trưởng họ duyệt.
+        (row) => canChangeApprovalOf(withoutApproval(access), row.grants),
+      ),
     };
   }
 
@@ -311,8 +358,18 @@ export class MembershipsService {
         message: "Không thể xóa trưởng họ khỏi gia phả",
       });
     await this.prisma.$transaction(async (tx) => {
-      if (target.personId)
+      if (target.personId) {
+        await this.recordAccountLink(
+          tx,
+          treeId,
+          userId,
+          null,
+          target.personId,
+          "ACCOUNT_UNLINKED",
+          targetUserId,
+        );
         await this.wipeHiddenIfLastLink(tx, target.personId, treeId);
+      }
       await tx.membership.delete({
         where: { treeId_userId: { treeId, userId: targetUserId } },
       });
@@ -356,9 +413,15 @@ export class MembershipsService {
       removeGrantIds?: string[];
       canCreateEvent?: boolean;
       canContributeArchive?: boolean;
+      requiresApproval?: boolean;
     },
-  ) {
-    const access = await this.access.load(treeId, userId);
+    /** Trưởng họ đang duyệt một yêu cầu của `userId`: thực hiện ngay, ghi người duyệt vào nhật ký. */
+    approval?: { approvedById: string; requestId: string },
+  ): Promise<{ success: true; cascadedCount: number; requestId?: string }> {
+    const loaded = await this.access.load(treeId, userId);
+    // Xét quyền như tài khoản không cần duyệt; người cần duyệt thì cuối cùng lưu thành yêu cầu.
+    const needsApproval = loaded.requiresApproval && !approval;
+    const access = withoutApproval(loaded);
     const target = await this.targetMembership(treeId, targetUserId);
     if (target.role === "OWNER")
       throw new BadRequestException({
@@ -373,12 +436,20 @@ export class MembershipsService {
     const changeArchive =
       body.canContributeArchive !== undefined &&
       body.canContributeArchive !== target.canContributeArchive;
+    const changeApproval =
+      body.requiresApproval !== undefined &&
+      body.requiresApproval !== target.requiresApproval;
     if ((changeEvent || changeArchive) && !access.isOwner)
       throw forbidden("TREE_OWNER_REQUIRED", OWNER_ONLY);
 
     const current = await this.prisma.treeGrant.findMany({
       where: { treeId, userId: targetUserId },
     });
+    if (changeApproval && !canChangeApprovalOf(access, current))
+      throw forbidden(
+        "APPROVAL_CHANGE_FORBIDDEN",
+        "Chỉ trưởng họ hoặc người đã giao nhánh cho tài khoản này mới đổi được chế độ duyệt",
+      );
     const removing = current.filter((grant) => removeIds.includes(grant.id));
     if (removing.length !== removeIds.length)
       throw new NotFoundException({
@@ -387,9 +458,7 @@ export class MembershipsService {
       });
     if (
       !access.isOwner &&
-      removing.some(
-        (grant) => grant.grantedById !== userId || grant.source !== "ASSIGNED",
-      )
+      removing.some((grant) => grant.grantedById !== userId)
     )
       throw forbidden(
         "GRANT_REVOKE_FORBIDDEN",
@@ -436,8 +505,34 @@ export class MembershipsService {
         }
       }
     }
-    if (!addIds.length && !removeIds.length && !changeEvent && !changeArchive)
+    if (
+      !addIds.length &&
+      !removeIds.length &&
+      !changeEvent &&
+      !changeArchive &&
+      !changeApproval
+    )
       return { success: true, cascadedCount: 0 };
+
+    // Tài khoản cần duyệt: chưa đổi gì, lưu yêu cầu cho trưởng họ.
+    if (needsApproval) {
+      const payload: AccessChangePayload = {
+        addBranchIds: addIds,
+        removeGrants: removing.map((grant) => ({ id: grant.id, personId: grant.personId })),
+        ...(changeApproval ? { requiresApproval: body.requiresApproval } : {}),
+      };
+      const request = await createAccessRequest(this.prisma, {
+        treeId,
+        requesterId: userId,
+        kind: "ACCESS_CHANGE",
+        targetUserId,
+        payload,
+      });
+      return { success: true, cascadedCount: 0, requestId: request.id };
+    }
+    const approvedBy = approval
+      ? { approvedById: approval.approvedById, requestId: approval.requestId }
+      : {};
 
     const cascaded = await this.prisma.$transaction(async (tx) => {
       if (removing.length) {
@@ -452,7 +547,7 @@ export class MembershipsService {
             action: "GRANT_REMOVED",
             entityType: "GRANT",
             entityId: grant.id,
-            details: { personId: grant.personId, source: grant.source },
+            details: { personId: grant.personId, ...approvedBy },
           });
       }
       for (const personId of addIds) {
@@ -466,7 +561,7 @@ export class MembershipsService {
           action: "GRANT_ADDED",
           entityType: "GRANT",
           entityId: created.id,
-          details: { personId },
+          details: { personId, ...approvedBy },
         });
       }
       if (changeEvent) {
@@ -501,6 +596,21 @@ export class MembershipsService {
           entityId: targetUserId,
         });
       }
+      if (changeApproval) {
+        await tx.membership.update({
+          where: { treeId_userId: { treeId, userId: targetUserId } },
+          data: { requiresApproval: body.requiresApproval },
+        });
+        await audit(tx, {
+          treeId,
+          actorId: userId,
+          targetUserId,
+          action: body.requiresApproval ? "APPROVAL_REQUIRED_ON" : "APPROVAL_REQUIRED_OFF",
+          entityType: "MEMBERSHIP",
+          entityId: targetUserId,
+          ...(approval ? { details: approvedBy } : {}),
+        });
+      }
       return removing.length ? this.access.pruneGrants(treeId, tx) : [];
     });
 
@@ -524,6 +634,10 @@ export class MembershipsService {
         (body.canContributeArchive
           ? "Bạn được tải tư liệu lên kho lưu trữ."
           : "Bạn không còn tải tư liệu thẳng lên kho lưu trữ được. Ảnh hồ sơ và ảnh sự kiện vẫn tải được như cũ."),
+      changeApproval &&
+        (body.requiresApproval
+          ? "Từ nay thay đổi của bạn trong gia phả phải được trưởng họ duyệt trước khi ghi nhận. Sửa hồ sơ của chính bạn không cần duyệt."
+          : "Thay đổi của bạn trong gia phả không còn cần trưởng họ duyệt."),
     ].filter(Boolean);
     await this.notifyAccessChanged(treeId, userId, targetUserId, lines.join(" "));
     return { success: true, cascadedCount: cascaded.length };
@@ -579,9 +693,10 @@ export class MembershipsService {
     userId: string,
     body: GrantDto,
   ) {
-    await this.updateAccess(treeId, targetUserId, userId, {
+    const result = await this.updateAccess(treeId, targetUserId, userId, {
       addBranchIds: [body.personId],
     });
+    if (result.requestId) return { requested: true as const, requestId: result.requestId };
     const grant = await this.prisma.treeGrant.findUniqueOrThrow({
       where: {
         treeId_userId_personId: {
@@ -619,6 +734,8 @@ export class MembershipsService {
       });
     const personId = target.personId;
     const wiped = await this.prisma.$transaction(async (tx) => {
+      // Ghi trước khi gỡ để còn email của tài khoản trong lịch sử. Người làm là người bấm gỡ.
+      await this.recordAccountLink(tx, treeId, userId, null, personId, "ACCOUNT_UNLINKED", targetUserId);
       const wipedFields = await this.wipeHiddenIfLastLink(tx, personId, treeId);
       await tx.membership.update({
         where: { treeId_userId: { treeId, userId: targetUserId } },
@@ -626,9 +743,6 @@ export class MembershipsService {
           personId: null,
           ...(target.role === "OWNER" ? {} : { role: "GUEST" }),
         },
-      });
-      await tx.treeGrant.deleteMany({
-        where: { treeId, userId: targetUserId, source: "MAPPED_DEFAULT" },
       });
       await audit(tx, {
         treeId,
@@ -660,6 +774,53 @@ export class MembershipsService {
       });
     }
     return { success: true, wipedFieldCount: wiped };
+  }
+
+  /**
+   * Ghi vào lịch sử thay đổi gia phả (mọi thành viên xem được) khi một tài khoản liên kết hoặc gỡ
+   * liên kết với hồ sơ. Email luôn công khai nên ghi kèm.
+   */
+  private async recordAccountLink(
+    tx: Prisma.TransactionClient,
+    treeId: string,
+    actorId: string,
+    actorRole: TreeRole | null,
+    personId: string,
+    kind: "ACCOUNT_LINKED" | "ACCOUNT_UNLINKED",
+    accountUserId = actorId,
+  ) {
+    const [persons, account, actor] = await Promise.all([
+      linkedPersons(tx, treeId, [personId]),
+      tx.user.findUnique({ where: { id: accountUserId }, select: { email: true, name: true } }),
+      actorRole
+        ? Promise.resolve({ role: actorRole })
+        : tx.membership.findUnique({
+            where: { treeId_userId: { treeId, userId: actorId } },
+            select: { role: true },
+          }),
+    ]);
+    const person = persons.get(personId);
+    const label = person ? personLabel(person) : "Hồ sơ";
+    await recordTreeChanges(
+      tx,
+      { treeId, userId: actorId, role: actor?.role ?? "GUEST" },
+      [
+        {
+          kind,
+          entityType: "PERSON",
+          entityId: personId,
+          entityLabel: label,
+          personIds: [personId],
+          before: null,
+          after: null,
+          details: {
+            names: { [personId]: label },
+            account: { email: account?.email ?? null, name: account?.name ?? null },
+          },
+        },
+      ],
+      { source: "ACCOUNT" },
+    );
   }
 
   /** Xóa giá trị các trường Riêng tư nếu người này không còn map với tài khoản nào khác. */
@@ -756,11 +917,17 @@ export class MembershipsService {
     treeId: string,
     userId: string,
     body: CreateInvitationDto,
-  ): Promise<TreeInvitation> {
-    const access = await this.access.load(treeId, userId);
+    /** Trưởng họ đang duyệt yêu cầu mời của `userId`: gửi ngay, ghi người duyệt vào nhật ký. */
+    approval?: { approvedById: string; requestId: string },
+  ): Promise<CreateInvitationResult> {
+    const loaded = await this.access.load(treeId, userId);
+    // Xét như tài khoản không cần duyệt; người cần duyệt thì cuối cùng lưu thành yêu cầu.
+    const needsApproval = loaded.requiresApproval && !approval;
+    const access = withoutApproval(loaded);
     const email = body.email.trim().toLowerCase();
     const personId = body.personId || null;
     const branchGrantIds = [...new Set(body.branchGrantIds ?? [])];
+    const expiresInDays = body.expiresInDays ?? DEFAULT_EXPIRES_IN_DAYS;
     if (
       (body.canCreateEvent || body.canContributeArchive === false) &&
       !access.isOwner
@@ -804,6 +971,19 @@ export class MembershipsService {
         message: "Tài khoản này đã liên kết với một hồ sơ khác trong gia phả",
       });
 
+    // Tài khoản cần duyệt: chưa gửi email, lưu yêu cầu cho trưởng họ. Hạn tính từ lúc duyệt.
+    if (needsApproval) {
+      const payload: InvitationPayload = { email, personId, branchGrantIds, expiresInDays };
+      const request = await createAccessRequest(this.prisma, {
+        treeId,
+        requesterId: userId,
+        kind: "INVITATION",
+        targetUserId: null,
+        payload,
+      });
+      return { requested: true, requestId: request.id };
+    }
+
     const invitation = await this.prisma.$transaction(async (tx) => {
       // Mời lại cùng một email thì chỉ lời mời mới nhất còn dùng được.
       await tx.invitation.updateMany({
@@ -823,10 +1003,7 @@ export class MembershipsService {
           branchGrantIds,
           canCreateEvent: Boolean(body.canCreateEvent),
           canContributeArchive: body.canContributeArchive ?? true,
-          expiresAt: new Date(
-            Date.now() +
-              (body.expiresInDays ?? DEFAULT_EXPIRES_IN_DAYS) * DAY_MS,
-          ),
+          expiresAt: new Date(Date.now() + expiresInDays * DAY_MS),
           createdById: userId,
         },
         include: { ...invitationInclude, tree: { select: { name: true } } },
@@ -844,10 +1021,18 @@ export class MembershipsService {
       action: "INVITATION_SENT",
       entityType: "INVITATION",
       entityId: invitation.id,
-      details: { email, personId },
+      details: {
+        email,
+        personId,
+        ...(approval
+          ? { approvedById: approval.approvedById, requestId: approval.requestId }
+          : {}),
+      },
     });
     const [view] = await this.invitationViews([invitation]);
-    if (!access.isOwner) await this.notifyOwnerOfInvitation(treeId, userId, view!);
+    // Trưởng họ vừa duyệt lời mời này thì không cần báo lại.
+    if (!access.isOwner && !approval)
+      await this.notifyOwnerOfInvitation(treeId, userId, view!);
     return view!;
   }
 
@@ -1149,6 +1334,8 @@ export class MembershipsService {
   ): Promise<AcceptInvitationResponse> {
     const invitation = await this.pendingForMe(invitationId, userId);
     const { treeId, personId } = invitation;
+    // Route này không có :treeId nên TreeStatusGuard không chặn: kiểm tra riêng.
+    await assertTreeActive(this.prisma, treeId);
     const result = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.invitation.updateMany({
         where: { id: invitationId, status: "PENDING" },
@@ -1227,15 +1414,8 @@ export class MembershipsService {
           details: { fieldCount: overwritten.length },
         });
       if (personId) {
-        // Đã liên kết: tài khoản quản lý nhánh của chính mình (con cháu, vợ/chồng).
-        if (role !== "OWNER")
-          await tx.treeGrant.upsert({
-            where: {
-              treeId_userId_personId: { treeId, userId, personId },
-            },
-            update: {},
-            create: { treeId, userId, personId, source: "MAPPED_DEFAULT" },
-          });
+        await this.recordAccountLink(tx, treeId, userId, role, personId, "ACCOUNT_LINKED");
+        // Liên kết không kèm quyền quản lý nhánh: quyền nào cũng phải được giao.
         await tx.invitation.updateMany({
           where: { treeId, personId, status: "PENDING" },
           data: { status: "CANCELLED", respondedAt: new Date() },

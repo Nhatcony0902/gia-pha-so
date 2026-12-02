@@ -1,6 +1,8 @@
 import type {
   AcceptInvitationResponse,
+  AccessRequestListResponse,
   AuditLogResponse,
+  CreateInvitationResult,
   DelegationResponse,
   AuthUser,
   DeletionImpact,
@@ -92,20 +94,33 @@ export const updateMemberAccess = (
     removeGrantIds?: string[];
     canCreateEvent?: boolean;
     canContributeArchive?: boolean;
+    requiresApproval?: boolean;
   },
 ) =>
-  apiRequest<{ success: true; cascadedCount: number }>(
+  /** `requestId`: người sửa đang bị bật chế độ duyệt, chưa đổi gì mà đã gửi yêu cầu cho trưởng họ. */
+  apiRequest<{ success: true; cascadedCount: number; requestId?: string }>(
     `/trees/${treeId}/members/${userId}/access`,
     { method: "PUT", body: JSON.stringify(body) },
   );
 
+// ── Yêu cầu phân quyền và lời mời chờ trưởng họ duyệt ─────────────────────
+export const getAccessRequests = (treeId: string) =>
+  apiGet<AccessRequestListResponse>(`/trees/${treeId}/access-requests`);
+export const approveAccessRequest = (treeId: string, requestId: string) =>
+  apiPost<{ success: true }>(`/trees/${treeId}/access-requests/${requestId}/approve`);
+export const rejectAccessRequest = (treeId: string, requestId: string, reason: string | null) =>
+  apiPost<{ success: true }>(`/trees/${treeId}/access-requests/${requestId}/reject`, { reason });
+export const cancelAccessRequest = (treeId: string, requestId: string) =>
+  apiDelete<{ success: true }>(`/trees/${treeId}/access-requests/${requestId}`);
+
 // ── Lời mời (phía người gửi) ─────────────────────────────────────────────
 export const getTreeInvitations = (treeId: string) =>
   apiGet<TreeInvitationListResponse>(`/trees/${treeId}/invitations`);
+/** Người gửi đang bị bật chế độ duyệt: lời mời thành yêu cầu, chưa gửi email. */
 export const createTreeInvitation = (
   treeId: string,
   body: TreeInvitationInput,
-) => apiPost<TreeInvitation>(`/trees/${treeId}/invitations`, body);
+) => apiPost<CreateInvitationResult>(`/trees/${treeId}/invitations`, body);
 export const resendTreeInvitation = (treeId: string, invitationId: string) =>
   apiPost<TreeInvitation>(
     `/trees/${treeId}/invitations/${invitationId}/resend`,

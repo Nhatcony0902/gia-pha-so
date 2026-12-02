@@ -12,6 +12,8 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
   RelationshipUpdateInput,
+  TreeImportRequest,
+  TreeImportResponse,
 } from "@family-tree/shared-types";
 import { apiDelete, apiGet, apiPatch, apiPost } from "../../lib/api/client";
 
@@ -28,6 +30,9 @@ export const getTreePersons = (treeId: string) =>
   apiGet<PersonListResponse>(`/trees/${treeId}/persons`);
 export const createPerson = (treeId: string, body: PersonCreateInput) =>
   apiPost<PersonSidebarDetail>(`/trees/${treeId}/persons`, body);
+/** Lưu người đọc được từ ảnh, PDF: tất cả hoặc không gì. */
+export const importToTree = (treeId: string, body: TreeImportRequest) =>
+  apiPost<TreeImportResponse>(`/trees/${treeId}/import`, body);
 export const getPersonLinkCandidates = (treeId: string) =>
   apiGet<PersonLinkCandidatesResponse>(
     `/trees/${treeId}/person-link-candidates`,

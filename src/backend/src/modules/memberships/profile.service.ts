@@ -36,6 +36,7 @@ export class ProfileService {
     name: string;
     avatarUrl: string | null;
     passwordHash: string | null;
+    systemRole: "USER" | "ADMIN";
   }): AuthUser {
     return {
       id: user.id,
@@ -43,6 +44,7 @@ export class ProfileService {
       name: user.name,
       avatarUrl: user.avatarUrl,
       hasPassword: Boolean(user.passwordHash),
+      isAdmin: user.systemRole === "ADMIN",
     };
   }
 

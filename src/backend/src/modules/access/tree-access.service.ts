@@ -23,6 +23,8 @@ export type TreeMembership = {
   personId: string | null;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  /** Thay đổi phải được trưởng họ duyệt. Không có thì coi như tắt. */
+  requiresApproval?: boolean;
 };
 
 export const forbidden = (code: string, message: string) =>
@@ -64,6 +66,10 @@ export class TreeAccess {
   /** Tải tư liệu thẳng vào kho lưu trữ, tạo album. */
   get canContributeArchive() {
     return this.isOwner || this.membership.canContributeArchive;
+  }
+  /** Thay đổi của tài khoản này phải được trưởng họ duyệt. OWNER không bao giờ cần duyệt. */
+  get requiresApproval() {
+    return !this.isOwner && Boolean(this.membership.requiresApproval);
   }
 
   get coverage() {
@@ -138,6 +144,7 @@ export class TreeAccess {
       isOwner: this.isOwner,
       canCreateEvent: this.canCreateEvent,
       canContributeArchive: this.canContributeArchive,
+      requiresApproval: this.requiresApproval,
       canManageTree: this.isOwner,
       structurePersonIds: ids.filter((id) => this.canEditAround(id)),
       addRelativePersonIds: ids.filter((id) => this.canAddRelativesTo(id)),
@@ -167,6 +174,7 @@ export class TreeAccessService {
         personId: true,
         canCreateEvent: true,
         canContributeArchive: true,
+        requiresApproval: true,
       },
     });
     if (!membership)
@@ -230,7 +238,6 @@ export class TreeAccessService {
           id: true,
           userId: true,
           personId: true,
-          source: true,
           grantedById: true,
         },
       }),

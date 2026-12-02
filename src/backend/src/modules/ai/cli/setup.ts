@@ -1,13 +1,17 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { fileURLToPath } from "node:url";
-import type { ContentSearcher } from "../agent.js";
+import type { ChatModel, ContentSearcher } from "../agent.js";
 import { ContentIndex, withFileCache } from "../content-search.js";
 import { FamilyGraph } from "../family-graph.js";
 import { createGemini } from "../gemini.js";
 import { PgVectorContentStore } from "../pgvector-store.js";
-import { CLI_RETRY } from "../retry.js";
-import { loadTreeSnapshot, resolveAskContext } from "../tree-snapshot.js";
+import { CLI_RETRY, pacedModel } from "../retry.js";
+
+const pacedModels = new WeakMap<object, ChatModel>();
+import { loadAskData } from "../tree-extras.js";
+import { resolveAskContext } from "../tree-snapshot.js";
+import { loadUserGuide } from "../user-guide.js";
 
 /**
  * Dựng mọi thứ một lượt hỏi cần, theo tài khoản đang hỏi. Dùng chung cho ai:chat và ai:eval.
@@ -31,16 +35,18 @@ export async function createSession(
     : null;
   const store = new PgVectorContentStore(prisma, gemini.embedder, modelKey);
   const indexes = new Map<string, ContentIndex>();
+  const guide = await loadUserGuide(undefined, (message) => console.warn(`⚠ ${message}`));
 
   return {
     prisma,
     gemini,
     async graphFor(email: string, treeId?: string) {
-      const context = await resolveAskContext(prisma, email, treeId);
-      const graph = new FamilyGraph(
-        await loadTreeSnapshot(prisma, context.treeId),
-        context,
+      const data = await loadAskData(
+        prisma,
+        await resolveAskContext(prisma, email, treeId),
       );
+      const context = data.context;
+      const graph = new FamilyGraph(data.snapshot, context);
       let contentIndex: ContentSearcher | null = null;
       if (options.noSearch) contentIndex = null;
       else if (fileCached) {
@@ -51,7 +57,7 @@ export async function createSession(
         }
         contentIndex = index;
       } else contentIndex = await store.forTree(graph);
-      return { graph, contentIndex };
+      return { graph, contentIndex, guide };
     },
     close: () => prisma.$disconnect(),
   };
@@ -70,10 +76,27 @@ export function parseArgs(argv: string[]) {
   return { flags, rest };
 }
 
-/** Tham số gọi model dùng chung cho ai:chat và ai:eval: chờ lâu, có model dự phòng. */
-export function agentModelOptions(gemini: ReturnType<typeof createGemini>) {
+/**
+ * Số lần gọi model chat tối đa mỗi phút ở CLI. Free tier của bản Lite là 15 request/phút,
+ * để dư một chút cho người khác cùng dùng key. Đổi bằng `--rpm`.
+ */
+export const DEFAULT_CLI_RPM = 12;
+
+/**
+ * Tham số gọi model dùng chung cho ai:chat và ai:eval: chờ lâu, có model dự phòng, và giãn nhịp
+ * để không vượt hạn mức request/phút (một model giãn nhịp dùng chung cho cả lượt chạy).
+ */
+export function agentModelOptions(
+  gemini: ReturnType<typeof createGemini>,
+  rpm = DEFAULT_CLI_RPM,
+) {
+  let model = pacedModels.get(gemini.model);
+  if (!model) {
+    model = pacedModel(gemini.model, rpm);
+    pacedModels.set(gemini.model, model);
+  }
   return {
-    model: gemini.model,
+    model,
     modelName: gemini.config.chatModel,
     fallbackModelName: gemini.config.fallbackChatModel,
     retry: CLI_RETRY,

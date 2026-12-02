@@ -147,7 +147,8 @@ export function cardContent(
   ].filter(Boolean);
   return {
     name: person.fullName,
-    code: fields.has("code") ? `#${person.code}` : null,
+    // Người mới trong bản nháp chưa có mã số (0).
+    code: fields.has("code") && person.code ? `#${person.code}` : null,
     meta: meta.join(" · "),
     status: fields.has("status") ? (person.isDeceased ? "Đã mất" : "Còn sống") : null,
     avatar: fields.has("avatar"),

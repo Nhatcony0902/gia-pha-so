@@ -335,3 +335,12 @@ export function toProfileDetail(
     saved,
   };
 }
+
+/**
+ * Hồ sơ của một dòng Person theo dạng API (như PersonUpdateInput, đủ mọi trường), để so sánh
+ * và lưu giá trị trước/sau của bản nháp và lịch sử thay đổi.
+ */
+export function profileShapeOf(row: Partial<ProfileValues> & { fullName: unknown }) {
+  const { saved: _saved, ...shape } = toProfileDetail(row, true);
+  return shape;
+}

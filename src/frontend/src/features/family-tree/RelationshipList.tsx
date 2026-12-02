@@ -1,8 +1,10 @@
 import type {
+  DraftChanges,
   PersonNode,
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
 import { Columns3, FilterX, ListFilter, Pencil, Trash2 } from "lucide-react";
+import { DraftBadge } from "../drafts/DraftBadge";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
@@ -145,7 +147,10 @@ export function RelationshipList({
   onDelete,
   readOnly = false,
   canEdit,
+  draftChanges = null,
 }: {
+  /** Đang xem bản nháp: đánh dấu quan hệ Mới / Đã sửa / Sẽ xóa. */
+  draftChanges?: DraftChanges | null;
   persons: PersonNode[];
   relationships: PrimitiveRelationship[];
   deletingId?: string;
@@ -453,12 +458,17 @@ export function RelationshipList({
                   className="border-t border-[#e0e7e3] hover:bg-[#edf4f0]"
                 >
                   <td className="px-4 py-3 text-center tabular-nums text-ink-subtle">
-                    {index + 1}
+                    <span className="grid justify-items-center gap-1">
+                      {index + 1}
+                      {draftChanges?.relationships[row.relationship.id] && (
+                        <DraftBadge mark={draftChanges.relationships[row.relationship.id]!.mark} />
+                      )}
+                    </span>
                   </td>
                   {activeColumns.map((column) => (
                     <td
                       key={column.key}
-                      className="min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3"
+                      className={`min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3 ${draftChanges?.relationships[row.relationship.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b] opacity-70" : draftChanges?.relationships[row.relationship.id]?.fields.includes(column.key === "status" ? "marriageStatus" : column.key) ? "bg-[#fff6e6]" : ""}`}
                     >
                       {column.key === "firstPerson" ? (
                         <PersonCell

@@ -8,7 +8,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
-import { askFamilyAgent } from "../agent.js";
+import { askFamilyAgent, type ClarificationChoice } from "../agent.js";
 import { decodeChatImage } from "../chat-image.js";
 import { agentModelOptions, createSession, parseArgs } from "./setup.js";
 
@@ -31,7 +31,7 @@ const session = await createSession({
 });
 
 try {
-  const { graph, contentIndex } = await session.graphFor(
+  const { graph, contentIndex, guide } = await session.graphFor(
     email,
     typeof flags.tree === "string" ? flags.tree : undefined,
   );
@@ -42,12 +42,15 @@ try {
     `Gia phả: ${graph.snapshot.treeName} · hỏi với tư cách ${email} (${me}) · model ${session.gemini.config.chatModel}\n`,
   );
 
+  /** Lựa chọn của lần chatbot hỏi lại gần nhất. */
+  let choices: ClarificationChoice[] = [];
   const ask = async (question: string) => {
     const started = Date.now();
     const result = await askFamilyAgent({
       ...agentModelOptions(session.gemini),
       graph,
       contentIndex,
+      guide,
       question,
       image,
     });
@@ -57,6 +60,11 @@ try {
         `  ↳ ${call.name}(${JSON.stringify(call.args)})${call.error ? ` ✗ ${call.error}` : ""}`,
       );
     console.log(`\n${result.answer}\n`);
+    choices = result.choices ?? [];
+    choices.forEach((choice, i) =>
+      console.log(`  [${i + 1}] ${choice.label}  →  ${choice.value}`),
+    );
+    if (choices.length) console.log("  (gõ số để chọn, hoặc gõ câu khác)\n");
     console.log(
       `  (${result.rounds} vòng tool · ${result.tokens.input}+${result.tokens.output} token · ${((Date.now() - started) / 1000).toFixed(1)}s${result.retries ? ` · thử lại ${result.retries} lần` : ""}${result.model !== session.gemini.config.chatModel ? ` · trả lời bằng ${result.model}` : ""})\n`,
     );
@@ -69,9 +77,12 @@ try {
       output: process.stdout,
     });
     for (;;) {
-      const question = (await rl.question("Bạn: ")).trim();
-      if (!question || question === "exit") break;
-      await ask(question);
+      const typed = (await rl.question("Bạn: ")).trim();
+      if (!typed || typed === "exit") break;
+      // Gõ số khi chatbot vừa hỏi lại: gửi câu của lựa chọn đó, như bấm nút trên web.
+      const picked = /^\d+$/.test(typed) ? choices[Number(typed) - 1] : undefined;
+      if (picked) console.log(`  → ${picked.value}`);
+      await ask(picked?.value ?? typed);
     }
     rl.close();
   }

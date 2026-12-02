@@ -15,6 +15,12 @@ model User {
   googleSubject       String?              @unique
   emailVerifiedAt     DateTime?
   avatarUrl           String?
+  /// Vai trò toàn hệ thống, tách khỏi vai trò trong gia phả (TreeRole). ADMIN chỉ tạo qua seed.
+  systemRole          SystemRole           @default(USER)
+  /// SUSPENDED: quản trị viên tạm khóa, không đăng nhập và không gọi API được. Mở khóa được.
+  status              AccountStatus        @default(ACTIVE)
+  suspendedAt         DateTime?
+  suspendedReason     String?
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
   refreshSessions     RefreshSession[]
@@ -41,6 +47,112 @@ model User {
   /// Cài đặt sơ đồ gia phả (trường trên thẻ, cỡ thẻ, kiểu sơ đồ, bảng màu). Null là dùng mặc định.
   /// Cấu trúc: DiagramPreferences trong @family-tree/shared-types/diagram.
   diagramPreferences  Json?
+  chatConversations   ChatConversation[]
+  chatUsage           ChatUsage[]
+  changeSets          ChangeSet[]          @relation("ChangeSetAuthor")
+  decidedChangeSets   ChangeSet[]          @relation("ChangeSetDecider")
+  treeChanges         TreeChange[]         @relation("TreeChangeActor")
+  approvedTreeChanges TreeChange[]         @relation("TreeChangeApprover")
+  accessRequests      AccessRequest[]      @relation("AccessRequestRequester")
+}
+
+/// Vai trò hệ thống. Không kế thừa quyền nào trong gia phả: ADMIN chỉ xem siêu dữ liệu.
+enum SystemRole {
+  USER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// SUSPENDED: quản trị viên tạm khóa, không ai mở được (kể cả trưởng họ và trang công khai).
+enum TreeStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+}
+
+/// Trạng thái câu trả lời của chatbot. Câu hỏi của người dùng luôn là DONE.
+enum ChatMessageStatus {
+  DONE
+  ERROR
+  STOPPED
+}
+
+enum ChatFeedback {
+  UP
+  DOWN
+}
+
+/// Một cuộc trò chuyện với chatbot trong một gia phả (Task 6). Chỉ chính tài khoản đó đọc được,
+/// kể cả chủ dòng họ cũng không. Không còn là thành viên thì không mở được (API kiểm membership).
+/// Xóa sau AI_CHAT_RETENTION_DAYS ngày không dùng (mặc định 90).
+model ChatConversation {
+  id        String        @id @default(cuid())
+  treeId    String
+  userId    String
+  /// Lấy từ câu hỏi đầu tiên, người dùng đổi được.
+  title     String
+  createdAt DateTime      @default(now())
+  /// Thời điểm có tin nhắn mới nhất (hoặc đổi tên): xếp danh sách và tính hạn lưu.
+  updatedAt DateTime      @updatedAt
+  tree      FamilyTree    @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@index([treeId, userId, updatedAt])
+  @@index([updatedAt])
+}
+
+/// Tin nhắn trong cuộc trò chuyện. Không lưu ảnh hay tệp gửi kèm, chỉ đánh dấu `hasImage`.
+model ChatMessage {
+  id             String            @id
+  conversationId String
+  role           ChatRole
+  text           String
+  status         ChatMessageStatus @default(DONE)
+  /// Câu hỏi có kèm ảnh (ảnh không được lưu).
+  hasImage       Boolean           @default(false)
+  /// Câu hỏi có kèm tệp (PDF, Word, TXT): tên tệp. Tệp không được lưu.
+  fileName       String?
+  /// Câu trả lời: câu hỏi mà nó trả lời. Xóa câu hỏi (hỏi lại) thì xóa luôn câu trả lời.
+  replyToId      String?           @unique
+  /// Người được nhắc trong câu trả lời: [{ personId, name, link }].
+  persons        Json?
+  /// Lựa chọn khi chatbot hỏi lại: [{ label, value }].
+  choices        Json?
+  feedback       ChatFeedback?
+  /// Model đã trả lời, số token: để theo dõi chi phí và chất lượng.
+  model          String?
+  inputTokens    Int?
+  outputTokens   Int?
+  createdAt      DateTime          @default(now())
+  conversation   ChatConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  replyTo        ChatMessage?      @relation("ChatReply", fields: [replyToId], references: [id], onDelete: Cascade)
+  reply          ChatMessage?      @relation("ChatReply")
+
+  @@index([conversationId, createdAt])
+}
+
+/// Số câu hỏi và ảnh đã gửi trong ngày (UTC) của mỗi tài khoản. Tách khỏi ChatMessage để xóa
+/// cuộc trò chuyện không lấy lại được lượt hỏi, và khởi động lại máy chủ không mất số đếm.
+model ChatUsage {
+  userId    String
+  /// "YYYY-MM-DD" theo UTC.
+  day       String
+  questions Int    @default(0)
+  images    Int    @default(0)
+  /// Tệp PDF, Word, TXT gửi kèm câu hỏi.
+  files     Int    @default(0)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }
 
 /// Bộ xưng hô người dùng tự tạo. Chỉ lưu các từ khác chuẩn (miền Bắc), khóa theo KinshipKey.
@@ -86,42 +198,49 @@ enum MarriageStatus {
 }
 
 model FamilyTree {
-  id             String             @id @default(cuid())
-  name           String
-  description    String?
-  coverUrl       String?
-  coverPublicId  String?
+  id                    String             @id @default(cuid())
+  name                  String
+  description           String?
+  coverUrl              String?
+  coverPublicId         String?
   /// Địa chỉ dạng chữ của dòng họ (quê gốc, nhà thờ họ).
-  originPlace    String?
+  originPlace           String?
   /// Vị trí dòng họ trên bản đồ. Có cả hai hoặc không có cái nào.
-  latitude       Float?
-  longitude      Float?
+  latitude              Float?
+  longitude             Float?
   /// Nguồn gốc dòng họ, in ở đầu cuốn gia phả.
-  originStory    String?
+  originStory           String?
   /// Quy ước của dòng họ.
-  clanRules      String?
+  clanRules             String?
   /// PRIVATE: chỉ tài khoản có Membership xem được. PUBLIC: ai cũng xem được bản rút gọn.
-  visibility     TreeVisibility     @default(PRIVATE)
+  visibility            TreeVisibility     @default(PRIVATE)
+  status                TreeStatus         @default(ACTIVE)
+  suspendedAt           DateTime?
+  suspendedReason       String?
   /// Mã số sẽ cấp cho người tiếp theo thêm vào gia phả. Không bao giờ giảm, mã đã xóa không dùng lại.
-  nextPersonCode Int                @default(1)
+  nextPersonCode        Int                @default(1)
   /// Cài đặt quy tắc gia phả (RuleSettings): chỉ lưu mức và tham số khác mặc định.
-  ruleSettings   Json?
+  ruleSettings          Json?
   ruleSettingsUpdatedAt DateTime?
   /// Người tạo luôn là OWNER duy nhất của gia phả.
-  createdById    String
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  createdBy      User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  persons        FamilyTreePerson[]
-  relationships  Relationship[]
-  memberships    Membership[]
-  invitations    Invitation[]
-  events         FamilyEvent[]
-  bookFiles      FamilyBookFile[]
-  grants         TreeGrant[]
-  assets         Asset[]
-  albums         Album[]
-  auditLogs      AuditLog[]
+  createdById           String
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  createdBy             User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  persons               FamilyTreePerson[]
+  relationships         Relationship[]
+  memberships           Membership[]
+  invitations           Invitation[]
+  events                FamilyEvent[]
+  bookFiles             FamilyBookFile[]
+  grants                TreeGrant[]
+  assets                Asset[]
+  albums                Album[]
+  auditLogs             AuditLog[]
+  chatConversations     ChatConversation[]
+  changeSets            ChangeSet[]
+  treeChanges           TreeChange[]
+  accessRequests        AccessRequest[]
 
   @@index([createdById, updatedAt])
 }
@@ -362,6 +481,9 @@ model Membership {
   canCreateEvent       Boolean     @default(false)
   /// Quyền tải tư liệu thẳng vào kho lưu trữ. Không có vẫn tải được ảnh hồ sơ, ảnh sự kiện.
   canContributeArchive Boolean     @default(true)
+  /// Mọi thay đổi của tài khoản này phải được trưởng họ duyệt: sửa gia phả, giao hoặc thu hồi
+  /// nhánh, mời liên kết. Tự sửa hồ sơ của chính mình không cần duyệt. OWNER không bao giờ bị bật.
+  requiresApproval     Boolean     @default(false)
   joinedAt             DateTime    @default(now())
   tree                 FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
   user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -374,21 +496,15 @@ model Membership {
   @@index([personId])
 }
 
-enum GrantSource {
-  ASSIGNED
-  /// Tự tạo khi tài khoản được map vào người gốc, mất khi gỡ liên kết
-  MAPPED_DEFAULT
-}
-
 /// Quyền quản lý nhánh của `personId`: người đó, con cháu và vợ/chồng của họ (cấu trúc và hồ sơ
 /// chưa map). OWNER cấp được mọi nhánh; người quản lý nhánh cấp tiếp được nhánh con trong phạm vi
 /// của mình (grantedById), và quyền đã cấp mất theo khi người cấp mất phạm vi.
+/// Liên kết tài khoản với hồ sơ không tự tạo quyền nào: mọi quyền đều do người khác giao.
 model TreeGrant {
   id          String           @id @default(cuid())
   treeId      String
   userId      String
   personId    String
-  source      GrantSource      @default(ASSIGNED)
   grantedById String?
   createdAt   DateTime         @default(now())
   tree        FamilyTree       @relation(fields: [treeId], references: [id], onDelete: Cascade)
@@ -438,20 +554,138 @@ model Invitation {
 }
 
 /// Nhật ký thay đổi quyền, map, gỡ liên kết, xóa. Không lưu giá trị của trường đang ẩn.
+/// treeId null: nhật ký cấp hệ thống (hành động của quản trị viên, action có tiền tố ADMIN_).
+/// Hành động của quản trị viên trên một gia phả lưu treeId null và entityId là id gia phả,
+/// để nhật ký còn lại khi gia phả bị xóa.
 model AuditLog {
-  id           String     @id @default(cuid())
-  treeId       String
+  id           String      @id @default(cuid())
+  treeId       String?
   actorId      String?
   targetUserId String?
   entityType   String
   entityId     String?
   action       String
   details      Json?
-  createdAt    DateTime   @default(now())
-  tree         FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  actor        User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now())
+  tree         FamilyTree? @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  actor        User?       @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([treeId, createdAt])
+  @@index([createdAt])
+}
+
+/// Lịch sử thay đổi nội dung gia phả (người, quan hệ, hồ sơ chưa liên kết, liên kết tài khoản),
+/// mọi thành viên xem được. Lịch sử phân quyền nằm ở AuditLog. Tên người làm và nhãn đối tượng
+/// lưu sẵn vì tài khoản hay người có thể bị xóa sau này. Không lưu giá trị trường Riêng tư.
+model TreeChange {
+  id             String      @id @default(cuid())
+  treeId         String
+  /// Các thay đổi ghi cùng một lần (một lần xuất bản, một lần duyệt) có cùng batchId.
+  batchId        String
+  seq            Int
+  actorId        String?
+  actorName      String
+  /// Vai trò lúc làm: OWNER, MEMBER, GUEST.
+  actorRole      String
+  approvedById   String?
+  approvedByName String?
+  /// DIRECT, PUBLISHED (tự xuất bản bản nháp), APPROVED (trưởng họ duyệt), AI_IMPORT, ACCOUNT.
+  source         String
+  kind           String
+  entityType     String
+  entityId       String
+  entityLabel    String
+  /// Người liên quan (để lọc lịch sử theo người).
+  personIds      String[]
+  before         Json?
+  after          Json?
+  details        Json?
+  note           String?
+  createdAt      DateTime    @default(now())
+  tree           FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  actor          User?       @relation("TreeChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
+  approvedBy     User?       @relation("TreeChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([treeId, createdAt])
+  @@index([treeId, batchId])
+  @@index([personIds], type: Gin)
+}
+
+/// Việc phân quyền hoặc mời của tài khoản đang bị bật chế độ duyệt: chờ trưởng họ duyệt rồi mới
+/// thực hiện (chưa gửi email, chưa đổi quyền). Duyệt thì chạy đúng như người gửi tự làm.
+model AccessRequest {
+  id           String     @id @default(cuid())
+  treeId       String
+  requesterId  String
+  /// ACCESS_CHANGE (giao/thu hồi nhánh, bật/tắt chế độ duyệt của người khác) hoặc INVITATION.
+  kind         String
+  targetUserId String?
+  /// ACCESS_CHANGE: { addBranchIds, removeGrantIds, requiresApproval? }.
+  /// INVITATION: { email, personId, branchGrantIds, expiresInDays }.
+  payload      Json
+  /// PENDING, APPROVED, REJECTED, CANCELLED.
+  status       String     @default("PENDING")
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime   @default(now())
+  tree         FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  requester    User       @relation("AccessRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@index([treeId, status, createdAt])
+  @@index([requesterId])
+}
+
+enum ChangeSetStatus {
+  /// Đang soạn: tác giả thêm, sửa, bỏ thao tác được.
+  DRAFT
+  /// Đã gửi trưởng họ duyệt, khóa soạn. Rút lại hoặc bị từ chối thì về DRAFT.
+  PENDING
+  /// Đã ghi vào cây (tự xuất bản hoặc trưởng họ duyệt).
+  APPLIED
+}
+
+/// Bản nháp chỉnh sửa gia phả của một tài khoản: danh sách thao tác chưa ghi vào cây.
+/// Mỗi tài khoản có tối đa một bản nháp mở (DRAFT hoặc PENDING) trên mỗi gia phả (chỉ mục riêng
+/// trong migration). Bản nháp đã ghi giữ lại để lịch sử nối được tới lô thay đổi.
+model ChangeSet {
+  id           String          @id @default(cuid())
+  treeId       String
+  authorId     String
+  status       ChangeSetStatus @default(DRAFT)
+  /// Ghi chú của tác giả khi gửi duyệt hoặc xuất bản.
+  note         String?
+  submittedAt  DateTime?
+  /// Lần từ chối gần nhất (bản nháp về DRAFT kèm lý do), hoặc người duyệt khi đã ghi.
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  appliedAt    DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  tree         FamilyTree      @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  author       User            @relation("ChangeSetAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  decidedBy    User?           @relation("ChangeSetDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  ops          ChangeOp[]
+
+  @@index([treeId, status, submittedAt])
+  @@index([authorId])
+}
+
+/// Một thao tác trong bản nháp. `payload` theo `kind` (xem change-sets/ops.ts). `base` là giá trị
+/// gốc của các trường bị sửa lúc soạn, để phát hiện người khác đã đổi cùng chỗ.
+model ChangeOp {
+  id          String    @id @default(cuid())
+  changeSetId String
+  seq         Int
+  kind        String
+  payload     Json
+  base        Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  changeSet   ChangeSet @relation(fields: [changeSetId], references: [id], onDelete: Cascade)
+
+  @@unique([changeSetId, seq])
 }
 
 model Person {
@@ -525,38 +759,38 @@ model PersonEmbedding {
 /// sửa ở đây thì ghi luôn vào các Person đó; gỡ liên kết thì bản này vẫn còn. Liên kết hồ sơ mới
 /// thì giá trị có ở đây ghi đè lên Person. Chỉ tạo khi người dùng lưu lần đầu hoặc khi liên kết.
 model UserProfile {
-  userId         String         @id
-  fullName       String
-  preferredName  String?
-  gender         Gender
-  birthYear      Int?
-  birthMonth     Int?
-  birthDay       Int?
-  birthPlace     String?
-  isDeceased     Boolean        @default(false)
-  deathCalendar  DeathCalendar?
-  deathYear      Int?
-  deathMonth     Int?
-  deathDay       Int?
-  deathLeap      Boolean        @default(false)
-  deathPlace     String?
-  hometown       String?
-  occupation     String?
-  title          String?
-  phone          String?
-  email          String?
-  address        String?
+  userId           String         @id
+  fullName         String
+  preferredName    String?
+  gender           Gender
+  birthYear        Int?
+  birthMonth       Int?
+  birthDay         Int?
+  birthPlace       String?
+  isDeceased       Boolean        @default(false)
+  deathCalendar    DeathCalendar?
+  deathYear        Int?
+  deathMonth       Int?
+  deathDay         Int?
+  deathLeap        Boolean        @default(false)
+  deathPlace       String?
+  hometown         String?
+  occupation       String?
+  title            String?
+  phone            String?
+  email            String?
+  address          String?
   addressLatitude  Float?
   addressLongitude Float?
-  biography      String?
-  notes          String?
-  burialPlace    String?
-  avatarUrl      String?
-  avatarPublicId String?
-  privateFields  String[]       @default([])
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  biography        String?
+  notes            String?
+  burialPlace      String?
+  avatarUrl        String?
+  avatarPublicId   String?
+  privateFields    String[]       @default([])
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model FamilyTreePerson {

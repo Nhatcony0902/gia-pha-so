@@ -10,14 +10,16 @@ import {
   formatPartialDate,
   isCertainlyBefore,
   parentSetKey,
+  privacyFieldLabel,
   todayPartialDate,
   yearsBetween,
 } from "@family-tree/shared-types/person";
-import type {
-  AskContext,
-  SnapshotPerson,
-  SnapshotRelationship,
-  TreeSnapshot,
+import {
+  hiddenFields,
+  type AskContext,
+  type SnapshotPerson,
+  type SnapshotRelationship,
+  type TreeSnapshot,
 } from "./tree-snapshot.js";
 
 /** Lỗi trả về cho LLM dưới dạng kết quả tool, không làm hỏng cả lượt hỏi. */
@@ -60,7 +62,8 @@ export class FamilyGraph {
   constructor(
     readonly snapshot: TreeSnapshot,
     readonly context: AskContext,
-    private readonly now = new Date(),
+    /** "Bây giờ" của lượt hỏi: tuổi, ngày sắp tới tính theo mốc này (test đặt cố định). */
+    readonly now = new Date(),
   ) {
     for (const person of snapshot.persons) this.byId.set(person.id, person);
     const push = <T>(map: Map<string, T[]>, key: string, value: T) =>
@@ -237,8 +240,17 @@ export class FamilyGraph {
       age: this.age(person),
       generation: this.generation(person.id),
       ...this.askerCalls(person.id),
+      ...this.hidden(person),
       link: this.link(person.id),
     };
+  }
+
+  /** Trường Riêng tư người hỏi không được xem: model biết để nói "đã ẩn" thay vì "không có". */
+  private hidden(person: SnapshotPerson) {
+    const keys = hiddenFields(person);
+    return keys.length
+      ? { hiddenPrivateFields: keys.map((key) => privacyFieldLabel[key]) }
+      : {};
   }
 
   /** Người hỏi gọi người này là gì (đã tính sẵn theo bộ xưng hô của họ). */

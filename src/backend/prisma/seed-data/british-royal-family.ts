@@ -1,7 +1,7 @@
 /**
  * Gia phả mẫu Hoàng gia Anh: bốn thế hệ từ Elizabeth II và Hoàng thân Philip.
  * Mỗi người có một tài khoản `<key>@example.com` (mật khẩu chung của seed) đã liên kết với
- * hồ sơ của mình và quản lý nhánh của mình.
+ * hồ sơ của mình và được trưởng họ giao nhánh của mình.
  */
 import {
   Gender,
@@ -394,5 +394,6 @@ export async function seedBritishRoyalFamily(
       email: `${person.key}@example.com`,
       name: person.name,
       passwordHash,
+      ownerId: adminId,
     });
 }

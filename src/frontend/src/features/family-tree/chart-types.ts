@@ -1,4 +1,4 @@
-import type { PersonListItem } from "@family-tree/shared-types";
+import type { DraftChanges, PersonListItem } from "@family-tree/shared-types";
 import type { DiagramPreferences } from "@family-tree/shared-types/diagram";
 import type { MutableRefObject } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
@@ -75,4 +75,6 @@ export type ChartProps = {
   viewRef?: MutableRefObject<ChartViewSnapshot | null>;
   /** Có giá trị là bản vẽ để xuất ảnh, không phải sơ đồ tương tác. */
   exportMode?: ChartExportMode;
+  /** Đang xem bản nháp: đánh dấu Mới / Đã sửa / Sẽ xóa (sơ đồ cây). */
+  draft?: DraftChanges | null;
 };

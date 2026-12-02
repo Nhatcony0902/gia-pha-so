@@ -1,5 +1,5 @@
 import type { FamilyTreeSummary, GeoPoint } from "@family-tree/shared-types";
-import type { TreeRole, TreeVisibility } from "@prisma/client";
+import type { TreeRole, TreeStatus, TreeVisibility } from "@prisma/client";
 
 /** Kèm số người và Membership của chính user, dùng cho `treeSummary`. */
 export const summaryInclude = (userId: string) => ({
@@ -34,6 +34,7 @@ export function treeSummary(tree: {
   latitude: number | null;
   longitude: number | null;
   visibility: TreeVisibility;
+  status: TreeStatus;
   updatedAt: Date;
   _count: { persons: number };
   memberships: {
@@ -61,5 +62,6 @@ export function treeSummary(tree: {
     canCreateEvent: isOwner || Boolean(membership?.canCreateEvent),
     canContributeArchive: isOwner || Boolean(membership?.canContributeArchive),
     canDelegate: isOwner || (membership?._count.grants ?? 0) > 0,
+    isSuspended: tree.status === "SUSPENDED",
   };
 }

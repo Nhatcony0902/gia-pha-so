@@ -28,6 +28,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import { useNotifications } from "../app/providers/NotificationProvider";
+import { AskAiButton } from "../features/chatbot/AskAiButton";
 import {
   addEventGuests,
   addEventMedia,
@@ -43,7 +44,13 @@ import {
   updateEvent,
   uploadEventFile,
 } from "../features/events/api";
-import { categoryIcon, eventCategories } from "../features/events/constants";
+import {
+  categoryIcon,
+  categoryLabel,
+  eventCategories,
+} from "../features/events/constants";
+import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
+import { localDateTimeText } from "../features/ai-assist/assist-context";
 import { Avatar } from "../components/ui/Avatar";
 import { Select } from "../components/ui/Select";
 import { getTreeMembers } from "../features/sharing/api";
@@ -548,9 +555,16 @@ export function EventDetailPage() {
           ]}
           headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
-          {canManage && (
+          {(canManage || (detail && !isCreating)) && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              {editing ? (
+              {!isCreating && !editing && detail && (
+                <AskAiButton
+                  treeId={treeId}
+                  about={{ kind: "event", id: detail.id }}
+                  subject={detail.title}
+                />
+              )}
+              {!canManage ? null : editing ? (
                 <>
                   <button
                     type="button"
@@ -869,7 +883,30 @@ export function EventDetailPage() {
                       />
                     </label>
                     <label className={formLabelClass}>
-                      Mô tả
+                      <span className="flex items-center justify-between gap-2">
+                        Mô tả
+                        <AiAssistButton
+                          field="eventDescription"
+                          disabled={!editing}
+                          value={form.description}
+                          onApply={(description) =>
+                            setForm((current) => ({ ...current, description: description.slice(0, 5000) }))
+                          }
+                          context={{
+                            title: form.title,
+                            category: categoryLabel[form.category],
+                            start: localDateTimeText(form.startAt),
+                            end: localDateTimeText(form.endAt),
+                            location: form.location,
+                          }}
+                          event={{
+                            treeId,
+                            ...(!isCreating && detail ? { eventId: detail.id } : {}),
+                            category: form.category,
+                            ...(form.startAt ? { startAt: form.startAt } : {}),
+                          }}
+                        />
+                      </span>
                       <textarea
                         className={`${formTextareaClass} min-h-28`}
                         disabled={!editing}

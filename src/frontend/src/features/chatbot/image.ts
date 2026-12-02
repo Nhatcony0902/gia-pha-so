@@ -51,6 +51,37 @@ const ATTEMPTS = [
 ];
 
 /**
+ * Nén một ảnh thành JPEG theo các mức thử lần lượt (cạnh dài, chất lượng), lấy mức đầu tiên nhỏ hơn
+ * `maxBytes`. Dùng cho ảnh trang gia phả cần nét hơn ảnh hỏi đáp (Task 21).
+ */
+export async function compressImage(
+  file: Blob,
+  maxBytes: number,
+  attempts: Array<{ side: number; quality: number }>,
+): Promise<{ mimeType: "image/jpeg"; data: string; bytes: number }> {
+  if (file.size > SOURCE_MAX_BYTES)
+    throw new ImagePrepareError("Ảnh quá lớn, bạn chọn ảnh dưới 25 MB nhé.");
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new ImagePrepareError(
+      "Trình duyệt không đọc được ảnh này (ảnh HEIC của iPhone thì bạn chụp màn hình rồi gửi lại nhé).",
+    );
+  }
+  try {
+    for (const attempt of attempts) {
+      const data = await encodeJpeg(bitmap, attempt.side, attempt.quality);
+      const bytes = base64Bytes(data);
+      if (bytes <= maxBytes) return { mimeType: "image/jpeg", data, bytes };
+    }
+    throw new ImagePrepareError("Ảnh quá chi tiết, không nén nhỏ được.");
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
  * Giải mã ảnh, thu nhỏ và nén JPEG. Ảnh PNG có nền trong suốt được phủ nền trắng.
  * Ném `ImagePrepareError` với thông báo cho người dùng nếu không xử lý được.
  */

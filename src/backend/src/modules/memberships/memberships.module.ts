@@ -7,10 +7,17 @@ import {
 } from "./memberships.controller.js";
 import { MembershipsService } from "./memberships.service.js";
 import { ProfileService } from "./profile.service.js";
+import { AccessRequestsController } from "./access-requests.controller.js";
+import { AccessRequestsService } from "./access-requests.service.js";
 
 @Module({
   imports: [TreesModule],
-  controllers: [TreeMembershipsController, InvitationsController, MeController],
-  providers: [MembershipsService, ProfileService],
+  controllers: [
+    TreeMembershipsController,
+    InvitationsController,
+    MeController,
+    AccessRequestsController,
+  ],
+  providers: [MembershipsService, ProfileService, AccessRequestsService],
 })
 export class MembershipsModule {}

@@ -1,6 +1,8 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { PassportStrategy } from "@nestjs/passport";
+import type { SystemRole } from "@prisma/client";
 import { ExtractJwt, Strategy } from "passport-jwt";
+import { AccountStatusService, accountSuspended } from "./account-status.js";
 
 export interface AccessPayload {
   sub: string;
@@ -8,9 +10,19 @@ export interface AccessPayload {
   type: "access";
 }
 
+/** `request.user` sau JwtAuthGuard. */
+export interface AuthenticatedUser {
+  userId: string;
+  email: string;
+  systemRole: SystemRole;
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(
+    @Inject(AccountStatusService)
+    private readonly accounts: AccountStatusService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       secretOrKey:
@@ -18,8 +30,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: AccessPayload) {
+  /** Access token còn hạn vẫn bị từ chối nếu tài khoản đã bị khóa hoặc không còn. */
+  async validate(payload: AccessPayload): Promise<AuthenticatedUser> {
     if (payload.type !== "access") throw new UnauthorizedException();
-    return { userId: payload.sub, email: payload.email };
+    const account = await this.accounts.get(payload.sub);
+    if (!account) throw new UnauthorizedException();
+    if (account.status === "SUSPENDED") throw accountSuspended();
+    return {
+      userId: payload.sub,
+      email: payload.email,
+      systemRole: account.systemRole,
+    };
   }
 }

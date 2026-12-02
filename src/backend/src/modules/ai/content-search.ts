@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { FamilyGraph, ToolError } from "./family-graph.js";
+import type { PersonPrivacyField } from "@family-tree/shared-types/person";
 import type { SnapshotPerson } from "./tree-snapshot.js";
 
 /**
@@ -16,13 +17,23 @@ export type Embedder = {
 export const SEARCH_NOTE =
   "Kết quả xếp theo độ gần nghĩa, không phải kết quả nào cũng liên quan. Chỉ dùng kết quả có nội dung thật sự trả lời câu hỏi.";
 
-/** Văn bản đại diện một người. Null nếu không có gì ngoài tên để tìm. */
+/**
+ * Văn bản đại diện một người, chỉ gồm các trường Công khai. Null nếu không có gì ngoài tên để tìm.
+ * Luôn bỏ trường Riêng tư, kể cả khi người hỏi được thấy: vector lưu chung cho mọi người hỏi
+ * (PersonEmbedding theo personId), và kết quả tìm kiếm trả lại chính văn bản này.
+ */
 export function personDocument(person: SnapshotPerson) {
+  const shown = (key: PersonPrivacyField, value: string | null) =>
+    value && !person.privateFields.includes(key) ? value : null;
+  const occupation = shown("occupation", person.occupation);
+  const hometown = shown("hometown", person.hometown);
+  const burialPlace = shown("burialPlace", person.burialPlace);
+  const biography = shown("biography", person.biography);
   const parts = [
-    person.occupation && `Nghề nghiệp: ${person.occupation}.`,
-    person.hometown && `Quê quán: ${person.hometown}.`,
-    person.burialPlace && `Nơi an táng: ${person.burialPlace}.`,
-    person.biography && `Tiểu sử: ${person.biography}`,
+    occupation && `Nghề nghiệp: ${occupation}.`,
+    hometown && `Quê quán: ${hometown}.`,
+    burialPlace && `Nơi an táng: ${burialPlace}.`,
+    biography && `Tiểu sử: ${biography}`,
   ].filter(Boolean);
   return parts.length ? `${person.fullName}. ${parts.join(" ")}` : null;
 }

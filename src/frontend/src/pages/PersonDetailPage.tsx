@@ -27,10 +27,11 @@ import {
   X,
 } from "lucide-react";
 import { CardHeader, cardHeadingClass } from "../features/overview/CardHeader";
+import { PersonHistory } from "../features/history/PersonHistory";
 import { Avatar } from "../components/ui/Avatar";
 import { Select } from "../components/ui/Select";
 import { PersonPicker } from "../components/ui/PersonPicker";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -39,15 +40,24 @@ import {
 } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { AskAiButton } from "../features/chatbot/AskAiButton";
+import { BranchSummaryButton } from "../features/ai-assist/BranchSummaryButton";
 import {
-  createPerson,
   getPersonDetail,
   getPersonLinkCandidates,
-  getTreeGraph,
   linkPerson,
   updatePerson,
   uploadPersonImage,
 } from "../features/family-tree/api";
+import { draftCreatePerson, draftUpdatePerson } from "../features/drafts/api";
+import { DraftChangeNote } from "../features/drafts/DraftBadge";
+import { isDraftId } from "../features/drafts/marks";
+import {
+  refreshDraft,
+  usePersonDetail,
+  useTreeGraph,
+  viewHref,
+} from "../features/drafts/view";
 import { capitalize } from "@family-tree/shared-types/kinship";
 import { KinshipBadge, PersonSidebar } from "../features/family-tree/PersonSidebar";
 import { useDeletion } from "../features/family-tree/useDeletion";
@@ -74,16 +84,12 @@ import {
   ProfileHeaderCard,
   profileColumnsClass,
 } from "../features/person-profile/ProfileHeaderCard";
-import { uploadAssetFile } from "../features/archive/api";
 import {
   RuleWarningsDeclined,
   ruleErrorText,
   withRuleWarnings,
 } from "../features/rules/rule-warnings";
-import {
-  DEFAULT_ARCHIVE_LIMITS,
-  ProfileAssets,
-} from "../features/archive/ProfileAssets";
+import { ProfileAssets } from "../features/archive/ProfileAssets";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
@@ -146,19 +152,18 @@ export function PersonDetailPage() {
     personId: string;
   } | null>(null);
   const [candidateSearch, setCandidateSearch] = useState("");
-  const query = useQuery({
-    queryKey: ["person", treeId, personId],
-    queryFn: () => getPersonDetail(treeId, personId),
-    enabled: Boolean(treeId && personId && !isCreating),
-  });
-  const creationTree = useQuery({
-    queryKey: ["tree-graph", treeId],
-    queryFn: () => getTreeGraph(treeId),
-    // Khi xem hồ sơ cũng cần cây để tính "bạn gọi người này là…".
-    enabled: Boolean(treeId),
-  });
+  const query = usePersonDetail(treeId, personId, !isCreating);
+  // Khi xem hồ sơ cũng cần cây để tính "bạn gọi người này là…". Theo chế độ xem (bản nháp:
+  // người thân mới trong bản nháp cũng chọn được).
+  const creationTree = useTreeGraph(treeId);
+  const treeView = creationTree.view;
+  const draftPerson = isDraftId(personId);
   const terms = useKinshipTerms();
   const myKinship = useMyKinship(creationTree.data);
+  const treePersonIds = useMemo(
+    () => new Set(creationTree.data?.nodes.map((node) => node.id) ?? []),
+    [creationTree.data],
+  );
   const linkCandidates = useQuery({
     queryKey: ["person-link-candidates", treeId],
     queryFn: () => getPersonLinkCandidates(treeId),
@@ -194,7 +199,7 @@ export function PersonDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creationTree.data]);
   const deletion = useDeletion(treeId, () =>
-    navigate(`/trees/${treeId}/members`),
+    navigate(viewHref(`/trees/${treeId}/members`, { isDraft: true, changeSetId: null })),
   );
   const [form, setForm] = useState<ProfileFormState>(emptyForm);
   const [uploading, setUploading] = useState(false);
@@ -242,91 +247,63 @@ export function PersonDetailPage() {
             : null;
         if (!createRelation && !creationPermissions?.isOwner)
           throw new Error("Hãy chọn người thân để gắn thành viên mới vào cây");
-        return withRuleWarnings(notice.confirm, (acceptWarnings) => createPerson(treeId, {
-          ...payload,
-          acceptWarnings,
-          fullName,
-          gender,
-          relation: createRelation,
-        } satisfies PersonCreateInput));
+        const created = await withRuleWarnings(notice.confirm, (acceptWarnings) =>
+          draftCreatePerson(treeId, {
+            ...payload,
+            acceptWarnings,
+            fullName,
+            gender,
+            relation: createRelation,
+          } satisfies PersonCreateInput),
+        );
+        return { kind: "draft" as const, createdId: created.createdId };
       }
-      return withRuleWarnings(notice.confirm, (acceptWarnings) =>
-        updatePerson(treeId, personId, { ...payload, acceptWarnings }),
+      // Hồ sơ của chính mình: lưu thẳng vào trang cá nhân, không qua bản nháp hay duyệt.
+      if (query.data?.mappedToMe) {
+        await withRuleWarnings(notice.confirm, (acceptWarnings) =>
+          updatePerson(treeId, personId, { ...payload, acceptWarnings }),
+        );
+        return { kind: "self" as const, createdId: null };
+      }
+      await withRuleWarnings(notice.confirm, (acceptWarnings) =>
+        draftUpdatePerson(treeId, personId, { ...payload, acceptWarnings }),
       );
+      return { kind: "draft" as const, createdId: null };
     },
-    onSuccess: async (person) => {
+    onSuccess: async (result) => {
       setEditing(false);
-      let savedPerson = person;
-      let avatarUploadFailed = false;
-      let failedImageCount = 0;
-      if (isCreating && pendingAvatar) {
-        try {
-          const avatar = await uploadPersonImage(
-            treeId,
-            person.id,
-            pendingAvatar.file,
-          );
-          savedPerson = await updatePerson(treeId, person.id, {
-            avatarUrl: avatar.secure_url,
-            avatarPublicId: avatar.public_id,
-          });
-        } catch {
-          avatarUploadFailed = true;
-        }
+      if (result.kind === "self") {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ["person", treeId] }),
+          client.invalidateQueries({ queryKey: ["trees"] }),
+          client.invalidateQueries({ queryKey: ["tree-persons", treeId] }),
+          client.invalidateQueries({ queryKey: ["tree-graph", treeId] }),
+          refreshDraft(client, treeId),
+        ]);
+        notice.toast("Đã lưu hồ sơ của bạn", "success");
+        return;
       }
-      client.setQueryData(["person", treeId, person.id], savedPerson);
-      if (isCreating && pendingImages.length) {
-        for (const pendingImage of pendingImages) {
-          try {
-            await uploadAssetFile(
-              { type: "person", treeId, personId: person.id },
-              pendingImage.file,
-              DEFAULT_ARCHIVE_LIMITS,
-            );
-          } catch {
-            failedImageCount += 1;
-          }
-        }
-        await client.invalidateQueries({
-          queryKey: ["person", treeId, person.id],
-        });
-        pendingImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
-        const galleryPreviewUrls = new Set(
-          pendingImages.map((image) => image.previewUrl),
-        );
-        pendingImageUrls.current = pendingImageUrls.current.filter(
-          (url) => !galleryPreviewUrls.has(url),
-        );
-        setPendingImages([]);
-      }
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["trees"] }),
-        client.invalidateQueries({ queryKey: ["tree-persons", treeId] }),
-        client.invalidateQueries({ queryKey: ["tree-graph", treeId] }),
-      ]);
+      await refreshDraft(client, treeId);
       if (isCreating) {
-        if (pendingAvatar) {
-          URL.revokeObjectURL(pendingAvatar.previewUrl);
-          pendingImageUrls.current = pendingImageUrls.current.filter(
-            (url) => url !== pendingAvatar.previewUrl,
-          );
-          setPendingAvatar(null);
-        }
-        navigate(`/trees/${treeId}/persons/${person.id}`, { replace: true });
-        if (avatarUploadFailed || failedImageCount)
+        // Người mới mới ở bản nháp, chưa có hồ sơ thật để gắn ảnh: bỏ ảnh đã chọn và báo.
+        const hadPhotos = Boolean(pendingAvatar) || pendingImages.length > 0;
+        if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.previewUrl);
+        pendingImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+        pendingImageUrls.current = [];
+        setPendingAvatar(null);
+        setPendingImages([]);
+        navigate(
+          viewHref(`/trees/${treeId}/persons/${result.createdId}`, { isDraft: true, changeSetId: null }),
+          { replace: true },
+        );
+        if (hadPhotos)
           notice.alert(
-            "Một số ảnh chưa được tải lên",
-            [
-              avatarUploadFailed ? "Ảnh đại diện" : "",
-              failedImageCount ? `${failedImageCount} ảnh thư viện` : "",
-            ]
-              .filter(Boolean)
-              .join(" và ") +
-              " tải lên không thành công. Bạn có thể thử lại trong trang chi tiết.",
+            "Ảnh chưa được tải lên",
+            "Thành viên mới đang ở bản nháp nên chưa tải ảnh được. Hãy thêm ảnh sau khi thay đổi được ghi vào gia phả.",
           );
-      }
+      } else treeView.setDraft(true);
       notice.toast(
-        isCreating ? "Đã thêm thành viên" : "Đã lưu thông tin thành viên",
+        isCreating ? "Đã thêm thành viên vào bản nháp" : "Đã lưu thay đổi vào bản nháp",
         "success",
       );
     },
@@ -846,6 +823,7 @@ export function PersonDetailPage() {
     onTogglePrivacy: (key: PersonPrivacyField) => void togglePrivacy(key),
     confirm: notice.confirm,
     lockedEmail: person.mappedToMe,
+    assistPerson: { treeId, personId: person.id },
   };
   return (
     <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
@@ -861,8 +839,22 @@ export function PersonDetailPage() {
           ]}
           headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
-          {hasActions && (
+          {(hasActions || !editing) && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
+              {!editing && (
+                <AskAiButton
+                  treeId={treeId}
+                  about={{ kind: "person", id: person.id }}
+                  subject={person.fullName}
+                />
+              )}
+              {!editing && relatives.some((relative) => relative.role === "CHILD") && (
+                <BranchSummaryButton
+                  treeId={treeId}
+                  personId={person.id}
+                  personName={person.fullName}
+                />
+              )}
               {!canEdit ? null : editing ? (
                 <>
                   <button
@@ -915,6 +907,15 @@ export function PersonDetailPage() {
           )}
         </PageBreadcrumbBar>
         <PageHeading title="Hồ sơ thành viên" className="mb-5" />
+        {(treeView.isDraft || draftPerson) && (
+          <div className="mb-5 grid justify-items-start gap-2 rounded-xl border border-[#cfe0d6] bg-[#f3f8f5] p-3 text-sm text-ink-soft">
+            <span>
+              Đang xem bản nháp. Thay đổi hồ sơ này vào bản nháp, xuất bản (hoặc được trưởng họ duyệt) mới ghi vào gia phả.
+              {person.mappedToMe && " Hồ sơ của chính bạn thì lưu thẳng, không qua bản nháp."}
+            </span>
+            <DraftChangeNote person={person} />
+          </div>
+        )}
         {person.isMapped && !person.mappedToMe && (
           <p className="mt-0 mb-5 flex items-center gap-2 rounded-xl border border-[#e7c98f] bg-[#fff8e9] px-3 py-2.5 text-sm text-[#7a571e]">
             <TriangleAlert size={16} className="shrink-0 text-[#c28b32]" />
@@ -944,11 +945,16 @@ export function PersonDetailPage() {
                 gender={form.gender || person.gender}
                 deceased={form.isDeceased}
                 subtitle={
-                  <>
-                    Mã số trong gia phả: <strong>#{person.code}</strong>
-                  </>
+                  draftPerson ? (
+                    "Thành viên mới trong bản nháp, có mã số khi được ghi vào gia phả"
+                  ) : (
+                    <>
+                      Mã số trong gia phả: <strong>#{person.code}</strong>
+                    </>
+                  )
                 }
-                onPickAvatar={canEdit ? (file) => void upload(file) : undefined}
+                // Người mới trong bản nháp chưa có hồ sơ thật để tải ảnh lên.
+                onPickAvatar={canEdit && !draftPerson ? (file) => void upload(file) : undefined}
                 uploading={uploading}
                 email={String(form.email ?? "").trim() || null}
                 accountLinked={person.isMapped}
@@ -968,7 +974,7 @@ export function PersonDetailPage() {
                 <CardHeader
                   Icon={Users}
                   title="Người thân"
-                  to={`/trees/${treeId}/tree?person=${person.id}`}
+                  to={viewHref(`/trees/${treeId}/tree?person=${person.id}`, treeView)}
                   linkLabel="Xem trên cây"
                 />
                 {relatives.length ? (
@@ -976,7 +982,7 @@ export function PersonDetailPage() {
                     {relatives.map((relative) => (
                       <Link
                         key={`${relative.relationshipId}-${relative.role}`}
-                        to={`/trees/${treeId}/persons/${relative.person.id}`}
+                        to={viewHref(`/trees/${treeId}/persons/${relative.person.id}`, treeView)}
                         className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f0f5f2] p-2 text-ink-strong no-underline transition-colors hover:bg-[#e3ece7]"
                       >
                         <Avatar
@@ -1013,20 +1019,25 @@ export function PersonDetailPage() {
               <ProfileSections {...sectionProps} only={["basic", "death", "story"]} stretch />
             </div>
           </div>
-          <ProfileAssets
-            target={{ type: "person", treeId, personId }}
-            assets={person.assets}
-            canUpload={canEdit}
-            treeId={treeId}
-            archivePersonId={person.id}
-            onChanged={() =>
-              void Promise.all([
-                client.invalidateQueries({ queryKey: ["person", treeId, personId] }),
-                client.invalidateQueries({ queryKey: ["archive", treeId] }),
-                client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
-              ])
-            }
-          />
+          {!draftPerson && (
+            <ProfileAssets
+              target={{ type: "person", treeId, personId }}
+              assets={person.assets}
+              canUpload={canEdit}
+              treeId={treeId}
+              archivePersonId={person.id}
+              onChanged={() =>
+                void Promise.all([
+                  client.invalidateQueries({ queryKey: ["person", treeId, personId] }),
+                  client.invalidateQueries({ queryKey: ["archive", treeId] }),
+                  client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
+                ])
+              }
+            />
+          )}
+          {!draftPerson && (
+            <PersonHistory treeId={treeId} personId={person.id} personIds={treePersonIds} />
+          )}
         </div>
       </div>
     </main>

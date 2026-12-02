@@ -14,6 +14,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
+import { edgeMark, markTone, problemsById } from "../drafts/marks";
 import { measureCards, useCardFontsVersion, type CardSizes } from "./card-layout";
 import type {
   ChartProps,
@@ -331,8 +332,10 @@ function TreeCanvas({
   terms,
   viewRef,
   exportMode,
+  draft = null,
 }: ChartProps) {
   const flow = useReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>();
+  const draftProblems = useMemo(() => problemsById(draft?.ops ?? []), [draft]);
   const fontsVersion = useCardFontsVersion();
   // Cỡ thẻ tính trên cả cây; đo lại khi phông chữ tải xong (fontsVersion đổi).
   const cards = useMemo(() => {
@@ -376,6 +379,8 @@ function TreeCanvas({
             isMe: id === meId,
             dimmed: highlight.dimmed.has(id),
             lineage: highlight.lineage.has(id),
+            draftMark: draft?.persons[id]?.mark ?? null,
+            draftProblem: draftProblems.get(id) ?? null,
           },
         },
       ];
@@ -412,7 +417,7 @@ function TreeCanvas({
       });
     }
     return [...people, ...toggles];
-  }, [layout, selectedId, callOf, meId, highlight, branches, cards.width, model]);
+  }, [layout, selectedId, callOf, meId, highlight, branches, cards.width, model, draft, draftProblems]);
 
   // Giữ nguyên chỗ trên màn hình của người vừa bấm thu gọn/mở: bố cục mới có thể dời cả cây,
   // nên dời khung nhìn theo đúng độ dời của người đó.
@@ -545,18 +550,22 @@ function TreeCanvas({
           ? ids.some(isDimmed)
           : children.every(isDimmed) || parents.every(isDimmed);
         const base = pair ? 2.5 : 2;
+        // Bản nháp: quan hệ mới nét đứt xanh, sẽ xóa nét đứt đỏ mờ, đã sửa màu cam.
+        const mark = draft ? edgeMark(edge.data?.kind, ids, graph.edges, draft) : null;
         return {
           ...edge,
           animated: connected,
           style: {
             ...edge.style,
             ...(onLineage && !pair ? { stroke: LINEAGE_COLOR } : {}),
-            strokeWidth: connected || onLineage ? base + 1.5 : base,
-            opacity: faded ? 0.18 : 1,
+            ...(mark ? { stroke: markTone[mark].stroke } : {}),
+            ...(mark === "ADDED" || mark === "REMOVED" ? { strokeDasharray: "6 4" } : {}),
+            strokeWidth: connected || onLineage ? base + 1.5 : mark ? base + 0.5 : base,
+            opacity: faded ? 0.18 : mark === "REMOVED" ? 0.55 : 1,
           },
         };
       }),
-    [layout, selectedId, relationshipKey, showKinship, highlight],
+    [layout, selectedId, relationshipKey, showKinship, highlight, draft, graph.edges],
   );
 
   // Bay tới người vừa chọn từ ô tìm kiếm (mỗi yêu cầu một lần, sau khi bố cục có người đó).

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isTreeSuspended } from "../lib/api/client";
 import type {
   GeoPoint,
   TreeOverview,
@@ -52,6 +53,7 @@ import { LocationMap } from "../features/location/LocationMap";
 import { LocationPicker } from "../features/location/LocationPicker";
 import { MapLink } from "../features/location/MapLink";
 import { CardHeader } from "../features/overview/CardHeader";
+import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
 import { LatestAssets } from "../features/overview/LatestAssets";
 import { StatsCharts, StatsTiles } from "../features/overview/StatsCharts";
 import {
@@ -339,9 +341,13 @@ export function TreeOverviewPage() {
         <section
           className={`${surfaceCardClass} grid max-w-md gap-3 p-6 text-center`}
         >
-          <h1 className="m-0 font-display text-xl">Không thể mở gia phả</h1>
+          <h1 className="m-0 font-display text-xl">
+            {isTreeSuspended(overview.error) ? "Gia phả đang bị tạm khóa" : "Không thể mở gia phả"}
+          </h1>
           <p className={hintClass}>
-            Gia phả không tồn tại hoặc bạn không có quyền xem.
+            {isTreeSuspended(overview.error)
+              ? "Quản trị viên đang tạm khóa gia phả này. Trưởng họ đã nhận email kèm lý do."
+              : "Gia phả không tồn tại hoặc bạn không có quyền xem."}
           </p>
           <div className="flex justify-center gap-2">
             <button
@@ -606,7 +612,22 @@ export function TreeOverviewPage() {
                   <div key={section.key} className="grid gap-1.5">
                     {editing ? (
                       <label className={formLabelClass}>
-                        {section.title}
+                        <span className="flex items-center justify-between gap-2">
+                          {section.title}
+                          {section.key !== "clanRules" && (
+                            <AiAssistButton
+                              field={section.key === "description" ? "treeDescription" : "originStory"}
+                              value={form[section.key]}
+                              onApply={(text) =>
+                                setForm((current) =>
+                                  current ? { ...current, [section.key]: text.slice(0, 6000) } : current,
+                                )
+                              }
+                              context={{ treeName: form.name, originPlace: form.originPlace }}
+                              tree={{ treeId }}
+                            />
+                          )}
+                        </span>
                         <textarea
                           rows={4}
                           maxLength={6000}

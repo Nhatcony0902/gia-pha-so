@@ -209,14 +209,13 @@ export type StoredGrant = {
   id: string;
   userId: string;
   personId: string;
-  source: "ASSIGNED" | "MAPPED_DEFAULT";
   grantedById: string | null;
 };
 
 /**
- * Các quyền còn hiệu lực. Một quyền hợp lệ khi là quyền mặc định lúc map, do OWNER cấp,
- * hoặc do người có quyền hợp lệ phủ được người gốc đó cấp. Tính theo điểm cố định nên
- * hai người cấp chéo cho nhau không tự giữ quyền cho nhau được khi gốc đã mất.
+ * Các quyền còn hiệu lực. Một quyền hợp lệ khi do OWNER cấp, hoặc do người có quyền hợp lệ
+ * phủ được người gốc đó cấp. Tính theo điểm cố định nên hai người cấp chéo cho nhau không tự
+ * giữ quyền cho nhau được khi gốc đã mất.
  */
 export function validGrantIds(
   graph: TreeGraph,
@@ -231,10 +230,7 @@ export function validGrantIds(
     byUser.set(grant.userId, [...(byUser.get(grant.userId) ?? []), grant]);
   };
   for (const grant of grants)
-    if (
-      graph.personIds.has(grant.personId) &&
-      (grant.source === "MAPPED_DEFAULT" || grant.grantedById === ownerId)
-    )
+    if (graph.personIds.has(grant.personId) && grant.grantedById === ownerId)
       accept(grant);
     else if (graph.personIds.has(grant.personId) && grant.grantedById)
       pending.push(grant);

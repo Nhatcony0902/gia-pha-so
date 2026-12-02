@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isTreeSuspended } from "../lib/api/client";
 import type {
   DeathDate,
   PartialDate,
@@ -72,8 +73,17 @@ export function PublicTreePage() {
     return (
       <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-8 text-center">
         <div>
-          <h1 className="font-display text-2xl">Gia phả không công khai</h1>
-          <p>Gia phả không tồn tại hoặc chỉ dành cho thành viên.</p>
+          {isTreeSuspended(tree.error) ? (
+            <>
+              <h1 className="font-display text-2xl">Gia phả đang bị tạm khóa</h1>
+              <p>Quản trị viên đang tạm khóa gia phả này nên tạm thời không xem được.</p>
+            </>
+          ) : (
+            <>
+              <h1 className="font-display text-2xl">Gia phả không công khai</h1>
+              <p>Gia phả không tồn tại hoặc chỉ dành cho thành viên.</p>
+            </>
+          )}
           <Link to="/auth?mode=login">Đăng nhập</Link>
         </div>
       </main>

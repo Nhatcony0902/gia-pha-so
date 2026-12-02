@@ -6,6 +6,7 @@ import type {
 } from "@family-tree/shared-types";
 import {
   ArrowRight,
+  Ban,
   ChevronRight,
   Clock3,
   Globe,
@@ -25,6 +26,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
+import { Badge } from "../components/ui/Badge";
 import { useActiveTree } from "../components/navigation/useActiveTree";
 import { createTree, getTrees } from "../features/family-tree/api";
 import { TreeFormDialog } from "../features/family-tree/ManagementDialogs";
@@ -136,6 +138,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
               <span className="rounded-full bg-[#e8f0ec] px-2 py-0.5 font-bold text-[#2f5a4c]">
                 {roleLabel[tree.myRole]}
               </span>
+              {tree.isSuspended && <SuspendedBadge />}
               <span className="text-ink-subtle">Cập nhật {relativeTime(tree.updatedAt)}</span>
             </div>
             <Link
@@ -205,6 +208,20 @@ function InvitationStrip({ invitations }: { invitations: MyInvitation[] }) {
   );
 }
 
+/** Quản trị viên đang tạm khóa gia phả: mở vào sẽ thấy thông báo, không xem được nội dung. */
+function SuspendedBadge() {
+  return (
+    <Badge
+      tone="danger"
+      icon={Ban}
+      className="relative z-1"
+      title="Quản trị viên đang tạm khóa gia phả này. Trưởng họ đã nhận email kèm lý do."
+    >
+      Đang bị tạm khóa
+    </Badge>
+  );
+}
+
 function TreeRow({ tree }: { tree: Entry }) {
   const base = `/trees/${tree.id}`;
   return (
@@ -221,6 +238,7 @@ function TreeRow({ tree }: { tree: Entry }) {
           {tree.visibility === "PUBLIC" && (
             <Globe size={14} className="shrink-0 text-ink-subtle" aria-label="Công khai" />
           )}
+          {tree.isSuspended && <SuspendedBadge />}
         </div>
         <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-subtle">
           <span className="font-semibold text-[#2f5a4c]">{roleLabel[tree.myRole]}</span>

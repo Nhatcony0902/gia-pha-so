@@ -1,8 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 
 /**
- * Tài khoản đã liên kết với một người trong cây: vai trò MEMBER và quyền quản lý nhánh
- * mặc định trên chính hồ sơ đó (người đó, con cháu và vợ/chồng của họ).
+ * Tài khoản đã liên kết với một người trong cây: vai trò MEMBER. Liên kết không kèm quyền gì,
+ * nên seed cho trưởng họ (`ownerId`) giao luôn nhánh của chính hồ sơ đó (người đó, con cháu và
+ * vợ/chồng của họ) để dữ liệu mẫu dùng được ngay.
  * Chạy lại seed thì cập nhật, không tạo trùng.
  */
 export async function seedLinkedAccount(
@@ -14,6 +15,7 @@ export async function seedLinkedAccount(
     email: string;
     name: string;
     passwordHash: string;
+    ownerId: string;
   },
 ) {
   const user = await prisma.user.upsert({
@@ -51,12 +53,12 @@ export async function seedLinkedAccount(
         personId: input.personId,
       },
     },
-    update: { source: "MAPPED_DEFAULT", grantedById: null },
+    update: { grantedById: input.ownerId },
     create: {
       treeId: input.treeId,
       userId: user.id,
       personId: input.personId,
-      source: "MAPPED_DEFAULT",
+      grantedById: input.ownerId,
     },
   });
   return user;

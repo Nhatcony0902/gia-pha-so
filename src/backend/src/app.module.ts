@@ -3,6 +3,7 @@ import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { DatabaseModule } from "./modules/database/database.module.js";
 import { AccessModule } from "./modules/access/access.module.js";
+import { TreeStatusGuard } from "./modules/access/tree-status.guard.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { MailModule } from "./modules/mail/mail.module.js";
@@ -17,6 +18,9 @@ import { KinshipModule } from "./modules/kinship/kinship.module.js";
 import { PreferencesModule } from "./modules/preferences/preferences.module.js";
 import { ArchiveModule } from "./modules/archive/archive.module.js";
 import { ProfileSyncModule } from "./modules/profile/profile-sync.module.js";
+import { AdminModule } from "./modules/admin/admin.module.js";
+import { HistoryModule } from "./modules/history/history.module.js";
+import { ChangeSetsModule } from "./modules/change-sets/change-sets.module.js";
 
 @Module({
   imports: [
@@ -36,8 +40,15 @@ import { ProfileSyncModule } from "./modules/profile/profile-sync.module.js";
     PreferencesModule,
     ProfileSyncModule,
     ArchiveModule,
+    AdminModule,
+    HistoryModule,
+    ChangeSetsModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Gia phả bị quản trị viên khóa: chặn mọi route có :treeId.
+    { provide: APP_GUARD, useClass: TreeStatusGuard },
+  ],
 })
 export class AppModule {}

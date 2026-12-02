@@ -6,6 +6,7 @@ import { AppModule } from "./app.module.js";
 import cookieParser from "cookie-parser";
 import { json, type NextFunction, type Request, type Response } from "express";
 import { CHAT_BODY_LIMIT } from "./modules/ai/chat-image.js";
+import { EXTRACT_BODY_LIMIT } from "./modules/ai/extract.js";
 import { ApiExceptionFilter } from "./common/http-exception.filter.js";
 
 async function bootstrap() {
@@ -25,6 +26,14 @@ async function bootstrap() {
     "/api/trees/:treeId/chat",
     function chatBodyParser(req: Request, res: Response, next: NextFunction) {
       chatJsonParser(req, res, next);
+    },
+  );
+  // Đọc ảnh, PDF gia phả (Task 21): file base64 tới 8 MB.
+  const extractJsonParser = json({ limit: EXTRACT_BODY_LIMIT });
+  app.use(
+    "/api/trees/:treeId/ai/extract",
+    function extractBodyParser(req: Request, res: Response, next: NextFunction) {
+      extractJsonParser(req, res, next);
     },
   );
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

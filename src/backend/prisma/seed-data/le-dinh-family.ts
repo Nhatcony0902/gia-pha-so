@@ -580,7 +580,7 @@ const evalAccountEmails: Record<string, string> = {
 };
 
 /**
- * Mỗi người còn sống có một tài khoản đã liên kết hồ sơ và quản lý nhánh của mình.
+ * Mỗi người còn sống có một tài khoản đã liên kết hồ sơ và được trưởng họ giao nhánh của mình.
  * Người đã mất không có tài khoản, nên trưởng họ và người quản lý nhánh vẫn sửa được hồ sơ họ.
  * Email: `<key>.ledinh@example.com` (trừ minh, nam). Mật khẩu chung với seed.
  */
@@ -727,6 +727,7 @@ export async function seedLeDinhFamily(
       email: account.email,
       name: person.name,
       passwordHash,
+      ownerId: adminId,
     });
   }
 }

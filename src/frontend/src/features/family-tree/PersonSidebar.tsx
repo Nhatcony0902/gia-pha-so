@@ -34,6 +34,9 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
+import { AskAiButton } from "../chatbot/AskAiButton";
+import { DraftChangeNote } from "../drafts/DraftBadge";
+import { useTreeView, viewHref } from "../drafts/view";
 import { useKinshipTerms } from "../kinship/useKinship";
 
 /** "12/2 âm lịch", tính từ ngày mất. Giỗ làm vào tháng thường kể cả khi mất vào tháng nhuận. */
@@ -336,6 +339,7 @@ export function PersonSidebar({
   placement?: "absolute" | "fixed";
   kinship?: SidebarKinship;
 }) {
+  const treeView = useTreeView();
   const rows = person
     ? [
         ["Giới tính", genderLabel(person.gender)],
@@ -375,6 +379,7 @@ export function PersonSidebar({
                 size="2xl"
                 className="mb-1.5 font-display text-[2.6rem]!"
               />
+              <DraftChangeNote person={person} />
               <h2 className="m-0 font-display text-xl leading-snug font-semibold">
                 {person.fullName}
               </h2>
@@ -420,13 +425,19 @@ export function PersonSidebar({
         )}
       </div>
       {!loading && person && (
-        <footer className={`${footerClass} ${onDelete ? "grid-cols-2" : ""}`}>
+        <footer className={`${footerClass} ${onDelete ? "grid-cols-3" : "grid-cols-2"}`}>
           <Link
             className={`${compactPrimaryButtonClass} px-2 text-center no-underline`}
-            to={`/trees/${treeId}/persons/${person.id}`}
+            to={viewHref(`/trees/${treeId}/persons/${person.id}`, treeView)}
           >
             Xem chi tiết
           </Link>
+          <AskAiButton
+            treeId={treeId}
+            about={{ kind: "person", id: person.id }}
+            subject={person.fullName}
+            className={`${compactSecondaryButtonClass} px-2`}
+          />
           {onDelete && (
             <button
               type="button"

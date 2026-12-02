@@ -53,6 +53,8 @@ export class MemberAccessDto {
   removeGrantIds?: string[];
   @IsOptional() @IsBoolean() canCreateEvent?: boolean;
   @IsOptional() @IsBoolean() canContributeArchive?: boolean;
+  /** Bật/tắt chế độ thay đổi phải được trưởng họ duyệt. */
+  @IsOptional() @IsBoolean() requiresApproval?: boolean;
 }
 
 export class AuditRangeQuery {

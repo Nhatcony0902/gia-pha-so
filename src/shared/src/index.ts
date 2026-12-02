@@ -23,6 +23,8 @@ export interface AuthUser {
   name: string;
   avatarUrl: string | null;
   hasPassword: boolean;
+  /** Quản trị viên hệ thống (SystemRole ADMIN). Không liên quan tới vai trò trong gia phả. */
+  isAdmin: boolean;
 }
 
 export interface AuthResponse {
@@ -79,7 +81,6 @@ export type PrimitiveRelationshipType = "PARENT_CHILD" | "SPOUSE";
  */
 export type TreeRole = "OWNER" | "MEMBER" | "GUEST";
 export type TreeVisibility = "PRIVATE" | "PUBLIC";
-export type GrantSource = "ASSIGNED" | "MAPPED_DEFAULT";
 
 /** Một điểm trên bản đồ, tọa độ WGS 84 (như GPS, Google Maps, OpenStreetMap). */
 export interface GeoPoint {
@@ -107,6 +108,8 @@ export interface FamilyTreeSummary {
   canContributeArchive: boolean;
   /** OWNER, hoặc đang quản lý ít nhất một nhánh (giao tiếp được nhánh con). */
   canDelegate: boolean;
+  /** Quản trị viên đang tạm khóa gia phả: mọi API của gia phả trả TREE_SUSPENDED. */
+  isSuspended: boolean;
 }
 
 /** Quyền của người đang xem trên từng người trong cây, server tính sẵn. */
@@ -114,6 +117,8 @@ export interface TreePermissions {
   isOwner: boolean;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  /** Thay đổi của người xem phải được trưởng họ duyệt. Trưởng họ luôn false. */
+  requiresApproval: boolean;
   /** Thêm người không kèm quan hệ, sửa thông tin gia phả, mời người xem, phân quyền mọi nhánh. */
   canManageTree: boolean;
   /** Người nằm trong nhánh được giao (gồm vợ/chồng): sửa quan hệ vợ chồng của họ. */
@@ -528,7 +533,7 @@ export interface LinkedPerson {
 export interface TreeGrant {
   id: string;
   person: LinkedPerson;
-  source: GrantSource;
+  /** Người đã giao quyền, null nếu tài khoản đó đã bị xóa. */
   grantedBy: { id: string; name: string } | null;
   createdAt: string;
   /** Người xem thu hồi được quyền này (OWNER, hoặc chính người đã cấp). */
@@ -545,6 +550,13 @@ export interface TreeMember {
   person: LinkedPerson | null;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  /** Thay đổi của tài khoản này phải được trưởng họ duyệt. Trưởng họ luôn false. */
+  requiresApproval: boolean;
+  /**
+   * Người xem bật/tắt được chế độ duyệt của tài khoản này: trưởng họ, hoặc người đã giao nhánh
+   * cho tài khoản này mà chính mình không bị bật chế độ duyệt.
+   */
+  canChangeApproval: boolean;
   /**
    * OWNER: mọi quyền. Người quản lý nhánh: chỉ các quyền nằm trong nhánh của mình.
    * Người khác (chỉ cần danh sách để mời khách sự kiện): rỗng.
@@ -924,11 +936,6 @@ export interface BookFileInput {
 }
 // ── Chatbot gia phả (LMS-016) ──────────────────────────────────────────────
 
-export interface ChatHistoryTurn {
-  role: "user" | "assistant";
-  text: string;
-}
-
 export type ChatImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 
 /** Ảnh gửi kèm câu hỏi (LMS-019). Không lưu trên server, chỉ gửi cho model rồi bỏ. */
@@ -938,13 +945,525 @@ export interface ChatImage {
   data: string;
 }
 
-/** Body của `POST /trees/{treeId}/chat`. Phản hồi là luồng SSE gồm các `ChatStreamEvent`. */
+export type ChatFileKind = "pdf" | "docx" | "txt";
+
+/**
+ * Tệp gửi kèm câu hỏi (Task 23). PDF gửi nguyên (base64) cho model đọc; Word (.docx) và TXT được
+ * trình duyệt đọc ra chữ rồi gửi chữ. Không lưu trên server, chỉ lưu tên tệp.
+ */
+export type ChatFile =
+  | { kind: "pdf"; name: string; data: string }
+  | { kind: "docx" | "txt"; name: string; text: string };
+
+/**
+ * Body của `POST /trees/{treeId}/chat`. Phản hồi là luồng SSE gồm các `ChatStreamEvent`.
+ * Máy chủ tự lấy các lượt gần nhất của cuộc trò chuyện từ cơ sở dữ liệu làm ngữ cảnh,
+ * client không gửi lịch sử.
+ */
 export interface ChatRequest {
   question: string;
-  /** Vài lượt hỏi đáp gần nhất để hiểu câu hỏi nối tiếp ("còn bà nội?"). */
-  history?: ChatHistoryTurn[];
-  /** Tối đa 1 ảnh mỗi câu hỏi. Lịch sử chỉ gửi chữ, không gửi lại ảnh. */
+  /** Cuộc trò chuyện đang mở. Không có thì máy chủ tạo cuộc mới (id trả về trong sự kiện `start`). */
+  conversationId?: string;
+  /**
+   * Hỏi lại một câu bị lỗi hoặc đã dừng: id câu hỏi cũ. Câu hỏi đó và câu trả lời của nó bị xóa
+   * trước khi lưu câu mới.
+   */
+  retryOf?: string;
+  /** Tối đa 1 ảnh mỗi câu hỏi. Ảnh không được lưu. */
   image?: ChatImage;
+  /** Tối đa 1 tệp mỗi câu hỏi, không gửi cùng ảnh. Tệp không được lưu. */
+  file?: ChatFile;
+  /**
+   * Người hay sự kiện người dùng đang hỏi về (mở chat từ nút "Hỏi AI" trên trang đó). Câu hỏi
+   * không nói rõ là ai ("người này", "sự kiện này") thì hiểu là hỏi về đối tượng này. Id không
+   * thuộc gia phả thì máy chủ bỏ qua.
+   */
+  about?: ChatAbout;
+}
+
+/** Ô nhập có nút ✨ AI viết giúp (Task 15). */
+export type AiAssistField =
+  | "biography"
+  | "notes"
+  | "eventDescription"
+  | "assetDescription"
+  | "treeDescription"
+  | "originStory";
+
+/**
+ * - `draft`: viết nháp từ thông tin trên trang (ô đang trống hoặc viết lại từ đầu).
+ * - `improve`: viết lại cho mạch lạc, trang trọng hơn, giữ nguyên ý.
+ * - `shorten`: rút gọn.
+ * - `proofread`: chỉ sửa chính tả, dấu câu.
+ * - `custom`: làm theo yêu cầu riêng của người dùng (`instruction` bắt buộc).
+ */
+export type AiAssistAction = "draft" | "improve" | "shorten" | "proofread" | "custom";
+
+/**
+ * Body của `POST /ai/assist`. Kết quả chỉ để người dùng xem lại, không tự lưu.
+ * `context` là thông tin người dùng đang thấy trên trang (tên người, tên và ngày sự kiện…), khóa
+ * hợp lệ tùy theo `field`.
+ */
+export interface AiAssistRequest {
+  field: AiAssistField;
+  action: AiAssistAction;
+  /** Nội dung đang có trong ô (có thể rỗng khi viết nháp). */
+  text: string;
+  /** Yêu cầu thêm, tối đa 300 ký tự, ví dụ "viết trang trọng, nhắc việc cụ đi bộ đội". */
+  instruction?: string;
+  context?: Record<string, string>;
+  /**
+   * Chỉ cho ô tiểu sử trên hồ sơ thành viên (Task 16): máy chủ đọc thêm dữ liệu gia phả của người
+   * này (cha mẹ, anh chị em, vợ chồng, con cháu, sự kiện) theo đúng quyền xem của người hỏi.
+   * Người hỏi phải sửa được hồ sơ đó.
+   */
+  person?: { treeId: string; personId: string };
+  /**
+   * Chỉ cho ô giới thiệu và nguồn gốc dòng họ ở trang Tổng quan (Task 17): máy chủ đọc thêm số liệu
+   * cả dòng họ (tổ tiên đời đầu, số đời, các nhánh chính…). Chỉ trưởng họ dùng được.
+   */
+  tree?: { treeId: string };
+  /**
+   * Chỉ cho ô mô tả sự kiện (Task 18): máy chủ đọc thêm dữ liệu gia phả liên quan, ví dụ người
+   * được giỗ nêu đủ họ tên trong tên sự kiện (ngày giỗ âm lịch, giỗ lần thứ mấy, con cháu), thứ và
+   * ngày âm của ngày bắt đầu, khách đã mời. `startAt` là giá trị ô ngày giờ của form
+   * ("2026-12-06T09:00"), có thể chưa lưu.
+   */
+  event?: { treeId: string; eventId?: string; category?: EventCategory; startAt?: string };
+}
+
+/** Body của `POST /trees/{treeId}/ai/branch-summary`: tóm tắt nhánh do một người đứng đầu. */
+export interface AiBranchSummaryRequest {
+  personId: string;
+  /** Yêu cầu thêm, tối đa 300 ký tự, ví dụ "viết ngắn để đọc trong buổi họp họ". */
+  instruction?: string;
+}
+
+export interface AiAssistResponse {
+  text: string;
+  /** Số lượt hỏi AI còn lại hôm nay (dùng chung với Hỏi đáp AI). */
+  remainingToday: number;
+}
+
+// ── Trích người và quan hệ từ ảnh, PDF gia phả (Task 21) ─────────────────
+
+export type AiExtractFileType = "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+
+/** Body của `POST /trees/{treeId}/ai/extract`. File không được lưu, chỉ gửi cho model đọc. */
+export interface AiExtractRequest {
+  file: { mimeType: AiExtractFileType; data: string; name?: string };
+  /** Gợi ý thêm, tối đa 300 ký tự, ví dụ "trang 3, dòng họ Lê Đình, chữ viết tay". */
+  hint?: string;
+}
+
+export type AiExtractConfidence = "high" | "medium" | "low";
+
+export interface ExtractedDate {
+  year: number;
+  month: number | null;
+  day: number | null;
+  calendar: "SOLAR" | "LUNAR";
+}
+
+/** Một người đọc được trong tài liệu. `ref` dùng để nối quan hệ, không phải id trong gia phả. */
+export interface ExtractedPerson {
+  ref: string;
+  fullName: string;
+  gender: "MALE" | "FEMALE" | "OTHER" | null;
+  isDeceased: boolean | null;
+  birthDate: ExtractedDate | null;
+  deathDate: ExtractedDate | null;
+  birthPlace: string | null;
+  hometown: string | null;
+  burialPlace: string | null;
+  occupation: string | null;
+  title: string | null;
+  notes: string | null;
+  /** "Đời thứ N" nếu tài liệu ghi. */
+  generation: number | null;
+  confidence: AiExtractConfidence;
+  /** Đoạn chữ gốc ngắn trong tài liệu có thông tin người này, để đối chiếu. */
+  sourceText: string | null;
+  /** Hồ sơ có sẵn trong gia phả có thể là người này (cùng họ tên, năm sinh gần). */
+  matches: Array<{ personId: string; name: string; born: string | null; link: string }>;
+}
+
+/** PARENT_CHILD: `fromRef` là bố/mẹ, `toRef` là con. SPOUSE: vợ chồng. */
+export interface ExtractedRelationship {
+  type: "PARENT_CHILD" | "SPOUSE";
+  fromRef: string;
+  toRef: string;
+  parentKind: "BIOLOGICAL" | "ADOPTIVE" | null;
+  birthOrder: number | null;
+  confidence: AiExtractConfidence;
+}
+
+export interface AiExtractResponse {
+  /** Tài liệu là gì, đọc được bao nhiêu người. */
+  summary: string;
+  persons: ExtractedPerson[];
+  relationships: ExtractedRelationship[];
+  /** Chỗ đọc không rõ, dữ liệu bị bỏ, cần kiểm tra lại. */
+  warnings: string[];
+  model: string;
+  remainingToday: number;
+}
+
+// ── Lưu người đọc được vào gia phả (Task 22) ──────────────────────────────
+
+// ── Lịch sử thay đổi gia phả ──────────────────────────────────────────────
+
+export type TreeChangeKind =
+  | "PERSON_CREATED"
+  | "PERSON_UPDATED"
+  | "PERSON_DELETED"
+  | "RELATIONSHIP_CREATED"
+  | "RELATIONSHIP_UPDATED"
+  | "RELATIONSHIP_DELETED"
+  | "ACCOUNT_LINKED"
+  | "ACCOUNT_UNLINKED";
+
+/**
+ * Cách thay đổi được ghi: DIRECT (ghi thẳng), PUBLISHED (tự xuất bản bản nháp),
+ * APPROVED (trưởng họ duyệt bản nháp), AI_IMPORT (nhập từ tài liệu), ACCOUNT (liên kết tài khoản).
+ */
+export type TreeChangeSource = "DIRECT" | "PUBLISHED" | "APPROVED" | "AI_IMPORT" | "ACCOUNT";
+
+export interface TreeChangeEntry {
+  id: string;
+  /** Các thay đổi ghi cùng một lần có cùng batchId. */
+  batchId: string;
+  kind: TreeChangeKind;
+  source: TreeChangeSource;
+  entityType: "PERSON" | "RELATIONSHIP";
+  entityId: string;
+  /** Nhãn lúc ghi ("#12 Nguyễn Văn A", "#1 A – #2 B"). */
+  entityLabel: string;
+  personIds: string[];
+  /** Người làm. Có `approvedBy` thì đây là người đề xuất, trưởng họ đã duyệt. */
+  actor: { id: string | null; name: string; role: TreeRole };
+  approvedBy: { id: string | null; name: string } | null;
+  /** Giá trị trước/sau của các trường đã đổi (tạo: chỉ có after, xóa: chỉ có before). */
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  /** Trường Riêng tư đã đổi: chỉ có tên, không có giá trị. */
+  privateFields: string[];
+  /** Tên kèm mã của người được nhắc tới trong before/after/details (theo id). */
+  names: Record<string, string>;
+  details: Record<string, unknown> | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface TreeChangeListResponse {
+  entries: TreeChangeEntry[];
+  /** Có thêm bản ghi cũ hơn: gửi lại làm `cursor`. */
+  nextCursor: string | null;
+}
+
+// ── Bản nháp chỉnh sửa gia phả ─────────────────────────────────────────────
+
+/** Loại thao tác trong bản nháp. */
+export type DraftOpKind =
+  | "PERSON_CREATE"
+  | "PERSON_UPDATE"
+  | "PERSON_DELETE"
+  | "REL_CREATE"
+  | "REL_UPDATE"
+  | "REL_DELETE";
+
+/**
+ * Người và quan hệ mới trong bản nháp (chưa có trong cây) có id bắt đầu bằng "draft:".
+ * Quan hệ tạo cùng người mới có id "draft:<ref>~<số thứ tự>".
+ */
+export type DraftId = `draft:${string}`;
+
+/** Đánh dấu một người hoặc quan hệ khi xem bản nháp. */
+export type DraftMark = "ADDED" | "MODIFIED" | "REMOVED";
+
+/**
+ * Trạng thái một thao tác so với cây hiện tại:
+ * - OK: áp dụng được.
+ * - SOFT_CONFLICT: áp dụng được, nhưng người khác đã đổi cùng trường sau khi soạn (ghi đè cần xác nhận).
+ * - STALE: không áp dụng được nữa (người hay quan hệ đã bị xóa, mất quyền, vi phạm quy tắc…).
+ */
+export type DraftOpState = "OK" | "SOFT_CONFLICT" | "STALE";
+
+/** Một trường bị người khác đổi sau khi soạn: giá trị lúc soạn, hiện tại và đề xuất. */
+export interface DraftFieldConflict {
+  field: string;
+  base: unknown;
+  current: unknown;
+  proposed: unknown;
+}
+
+export interface DraftOpStatus {
+  opId: string;
+  seq: number;
+  kind: DraftOpKind;
+  /** "Thêm Lê Thị Hoa làm con của #3 Lê Đình Thọ", "Sửa hồ sơ #12 …". */
+  label: string;
+  /** Người hoặc quan hệ của thao tác (id trong bản nháp), để mở xem. */
+  targetId: string | null;
+  state: DraftOpState;
+  /** Mã lý do khi STALE (PERSON_MISSING, ANCHOR_MISSING, RELATIONSHIP_EXISTS, DELETE_IMPACT_CHANGED…). */
+  reason: string | null;
+  message: string | null;
+  /** Mọi trường thao tác này đổi (thêm mới: giá trị đề xuất; sửa: lúc soạn, hiện tại, đề xuất). */
+  fields: DraftFieldConflict[];
+  /** Trong số đó, trường người khác đã đổi sau khi soạn. */
+  conflicts: DraftFieldConflict[];
+}
+
+/** Thay đổi của một người hoặc quan hệ trong bản nháp. `fields`: các trường đã sửa (MODIFIED). */
+export interface DraftItemChange {
+  mark: DraftMark;
+  fields: string[];
+}
+
+/** Đánh dấu bản nháp kèm theo dữ liệu xem ở chế độ bản nháp. Khóa là id người / id quan hệ. */
+export interface DraftChanges {
+  persons: Record<string, DraftItemChange>;
+  relationships: Record<string, DraftItemChange>;
+  ops: DraftOpStatus[];
+}
+
+export type ChangeSetStatus = "DRAFT" | "PENDING" | "APPLIED";
+
+/** Bản nháp đang mở của một tài khoản (đang soạn hoặc chờ duyệt). */
+export interface DraftSummary {
+  id: string;
+  treeId: string;
+  status: ChangeSetStatus;
+  author: { id: string; name: string };
+  note: string | null;
+  submittedAt: string | null;
+  /** Lần trưởng họ từ chối gần nhất (bản nháp đã về trạng thái đang soạn). */
+  rejection: { by: { id: string; name: string } | null; at: string; reason: string | null } | null;
+  createdAt: string;
+  updatedAt: string;
+  ops: DraftOpStatus[];
+  /** Vi phạm quy tắc gia phả khi ghi thử cả bản nháp. Mức Cảnh báo cần xác nhận khi ghi. */
+  ruleViolations: RuleViolationView[];
+  /** Ghi được (xuất bản hoặc gửi duyệt): có thao tác, không thao tác nào STALE, không vi phạm mức Áp dụng. */
+  canSubmit: boolean;
+}
+
+export interface DraftResponse {
+  draft: DraftSummary | null;
+}
+
+/** Bản nháp khác đang chờ duyệt cùng đụng tới người hoặc quan hệ của bản nháp này. */
+export interface ChangeRequestOverlap {
+  changeSetId: string;
+  author: { id: string; name: string };
+  /** Nhãn của những người cùng bị sửa ("#12 Nguyễn Văn A"). */
+  persons: string[];
+}
+
+/** Một yêu cầu chỉnh sửa (bản nháp đã gửi duyệt, hoặc đã được duyệt) ở trang của trưởng họ. */
+export interface ChangeRequestSummary {
+  id: string;
+  status: ChangeSetStatus;
+  author: { id: string; name: string };
+  note: string | null;
+  submittedAt: string | null;
+  decidedAt: string | null;
+  opCount: number;
+  /** Nhãn vài thay đổi đầu tiên. */
+  preview: string[];
+  /** Số thay đổi không còn ghi được, số thay đổi đè lên thay đổi của người khác (tính trên dữ liệu cây). */
+  staleCount: number;
+  conflictCount: number;
+  overlaps: ChangeRequestOverlap[];
+}
+
+export interface ChangeRequestListResponse {
+  pending: ChangeRequestSummary[];
+  /** Gần đây đã duyệt (mới nhất trước). */
+  approved: ChangeRequestSummary[];
+}
+
+export interface ChangeRequestDetail {
+  draft: DraftSummary;
+  overlaps: ChangeRequestOverlap[];
+}
+
+export type AccessRequestKind = "ACCESS_CHANGE" | "INVITATION";
+export type AccessRequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+/**
+ * Việc phân quyền hoặc mời của tài khoản đang bị bật chế độ duyệt, chờ trưởng họ duyệt. Duyệt
+ * thì thực hiện như người gửi tự làm (lời mời lúc đó mới gửi email).
+ */
+export interface AccessRequestView {
+  id: string;
+  kind: AccessRequestKind;
+  status: AccessRequestStatus;
+  requester: { id: string; name: string };
+  /** ACCESS_CHANGE: tài khoản được sửa quyền. */
+  targetUser: { id: string; name: string; email: string } | null;
+  addBranches: LinkedPerson[];
+  removeBranches: LinkedPerson[];
+  /** Bật (true) hoặc tắt (false) chế độ duyệt của tài khoản được sửa quyền; null nếu không đổi. */
+  requiresApproval: boolean | null;
+  /** INVITATION: lời mời sẽ gửi khi được duyệt. */
+  invitation: {
+    email: string;
+    person: LinkedPerson | null;
+    branchGrants: LinkedPerson[];
+    /** Hạn tính từ lúc duyệt. */
+    expiresInDays: number;
+  } | null;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedBy: { id: string; name: string } | null;
+  decisionNote: string | null;
+}
+
+export interface AccessRequestListResponse {
+  /** Trưởng họ: mọi yêu cầu đang chờ. Người khác: yêu cầu đang chờ của mình. */
+  pending: AccessRequestView[];
+  /** Gần đây đã xử lý (mới nhất trước). */
+  decided: AccessRequestView[];
+}
+
+/** Kết quả khi người gửi đang bị bật chế độ duyệt: chưa làm gì, đã gửi yêu cầu cho trưởng họ. */
+export interface AccessRequestCreated {
+  requested: true;
+  requestId: string;
+}
+
+export type CreateInvitationResult = TreeInvitation | AccessRequestCreated;
+
+/**
+ * Cây ở chế độ bản nháp: cây hiện tại đã chồng bản nháp. Người và quan hệ sẽ xóa vẫn có trong
+ * `nodes`/`edges` (đánh dấu REMOVED trong `changes`). Người mới có id "draft:…" và mã số 0.
+ * `readOnly`: đang xem bản nháp của người khác hoặc bản nháp đang chờ duyệt.
+ */
+export interface DraftGraphResponse extends FamilyTreeGraph {
+  draft: DraftSummary | null;
+  changes: DraftChanges;
+  readOnly: boolean;
+}
+
+export interface DraftPersonListResponse extends PersonListResponse {
+  draft: DraftSummary | null;
+  changes: DraftChanges;
+  readOnly: boolean;
+}
+
+/** Hồ sơ ở chế độ bản nháp, kèm giá trị gốc của các trường đã sửa. */
+export interface DraftPersonDetail extends PersonSidebarDetail {
+  draftChange: (DraftItemChange & { original: Record<string, unknown> }) | null;
+}
+
+export interface DraftMutationResponse extends DraftResponse {
+  /** Id (trong bản nháp) của người hoặc quan hệ vừa thêm. */
+  createdId: string | null;
+}
+
+/** Hồ sơ của người tạo mới khi nhập. Các trường khác sửa sau ở trang hồ sơ. */
+export type ImportPersonProfile = Pick<
+  PersonCreateInput,
+  "fullName" | "gender" | "birthDate" | "isDeceased" | "deathDate"
+> &
+  Partial<
+    Pick<PersonCreateInput, "birthPlace" | "hometown" | "burialPlace" | "occupation" | "title">
+  >;
+
+/**
+ * Một người trong lần nhập, `ref` để nối quan hệ trong cùng yêu cầu.
+ * Có `existingPersonId`: dùng hồ sơ có sẵn trong gia phả (không sửa hồ sơ đó). Có `profile`: tạo mới.
+ */
+export type TreeImportPerson =
+  | { ref: string; existingPersonId: string; profile?: never }
+  | { ref: string; profile: ImportPersonProfile; existingPersonId?: never };
+
+/** PARENT_CHILD: `fromRef` là bố/mẹ, `toRef` là con. SPOUSE: vợ chồng. */
+export interface TreeImportRelationship {
+  type: PrimitiveRelationshipType;
+  fromRef: string;
+  toRef: string;
+  parentKind?: ParentKind | null;
+  birthOrder?: number | null;
+  marriageStatus?: MarriageStatus | null;
+  marriageOrder?: number | null;
+}
+
+/**
+ * Body của `POST /trees/{treeId}/import`. Lưu tất cả trong một lần: có lỗi thì không lưu gì.
+ * Quy tắc gia phả kiểm tra một lần trên cây sau khi đã thêm đủ (`RULE_WARNINGS` thì gửi lại với
+ * `acceptWarnings: true`). Người không phải trưởng họ: mỗi người mới phải nối được vào nhánh mình quản lý.
+ */
+export interface TreeImportRequest {
+  persons: TreeImportPerson[];
+  relationships: TreeImportRelationship[];
+  acceptWarnings?: boolean;
+}
+
+export interface TreeImportResponse {
+  /** Người vừa tạo, theo thứ tự trong yêu cầu. */
+  created: Array<{ ref: string; id: string; fullName: string }>;
+  /** Số hồ sơ có sẵn được dùng. */
+  linked: number;
+  relationshipsCreated: number;
+  /** Quan hệ đã có trong cây (hoặc gửi trùng) nên bỏ qua. */
+  relationshipsSkipped: number;
+}
+
+export type ChatAboutKind = "person" | "event";
+
+export interface ChatAbout {
+  kind: ChatAboutKind;
+  id: string;
+}
+
+/** Đối tượng đang hỏi về, đã kiểm tra thuộc gia phả. */
+export interface ChatAboutView extends ChatAbout {
+  /** Họ tên người hoặc tên sự kiện. */
+  label: string;
+  /** Trang hồ sơ hoặc trang sự kiện. */
+  link: string;
+}
+
+export type ChatMessageStatus = "done" | "error" | "stopped";
+export type ChatFeedbackValue = "up" | "down";
+
+/** Tin nhắn đã lưu của một cuộc trò chuyện. */
+export interface ChatStoredMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  /** Câu hỏi luôn là "done". */
+  status: ChatMessageStatus;
+  /** Câu hỏi có kèm ảnh (ảnh không được lưu). */
+  hasImage: boolean;
+  /** Tên tệp gửi kèm câu hỏi, null nếu không có (tệp không được lưu). */
+  fileName: string | null;
+  persons: ChatPersonRef[];
+  choices?: ChatChoice[];
+  feedback: ChatFeedbackValue | null;
+  createdAt: string;
+}
+
+export interface ChatConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `GET /trees/{treeId}/chat/conversations`: mới nhất trước. */
+export interface ChatConversationListResponse {
+  conversations: ChatConversationSummary[];
+  /** Số ngày giữ cuộc trò chuyện kể từ lần dùng cuối. */
+  retentionDays: number;
+}
+
+/** `GET /trees/{treeId}/chat/conversations/{id}`. */
+export interface ChatConversationDetail extends ChatConversationSummary {
+  messages: ChatStoredMessage[];
 }
 
 export interface ChatPersonRef {
@@ -954,18 +1473,41 @@ export interface ChatPersonRef {
   link: string;
 }
 
+/** Một lựa chọn khi chatbot hỏi lại (hiện thành nút bấm). */
+export interface ChatChoice {
+  /** Chữ trên nút, ví dụ "Lê Đình Khang (đời 1, sinh 1905)". */
+  label: string;
+  /** Câu hỏi gửi đi khi bấm nút, tự hiểu được không cần ngữ cảnh. */
+  value: string;
+}
+
 export type ChatStreamEvent =
+  /**
+   * Sự kiện đầu tiên: câu hỏi đã được lưu. Cho biết cuộc trò chuyện (mới tạo hoặc đang mở),
+   * id của câu hỏi và id sẽ dùng cho câu trả lời (để gửi phản hồi, hỏi lại).
+   */
+  | {
+      type: "start";
+      conversationId: string;
+      title: string;
+      questionId: string;
+      answerId: string;
+    }
   /** Chatbot đang gọi một tool, `label` để hiện trạng thái ("Đang xác định quan hệ…"). */
   | { type: "tool"; name: string; label: string }
   /** Một đoạn chữ của câu trả lời (markdown, link hồ sơ dạng `[Tên](/trees/…)`). */
   | { type: "delta"; text: string }
   /** Bỏ phần chữ đã stream của vòng này: chatbot quyết định tra cứu thêm. */
   | { type: "discard" }
-  /** Kết thúc. `answer` là bản cuối đã kiểm tra link, thay cho phần đã stream. */
+  /**
+   * Kết thúc. `answer` là bản cuối đã kiểm tra link, thay cho phần đã stream.
+   * Có `choices` khi chatbot hỏi lại: `answer` là câu hỏi lại, mỗi lựa chọn hiện thành một nút.
+   */
   | {
       type: "done";
       answer: string;
       persons: ChatPersonRef[];
+      choices?: ChatChoice[];
       usage: { rounds: number; inputTokens: number; outputTokens: number };
     }
   | { type: "error"; code: string; message: string };
@@ -976,6 +1518,11 @@ export interface ChatContextResponse {
   available: boolean;
   /** Hồ sơ gắn với tài khoản trong gia phả này ("tôi"), null nếu chưa gắn. */
   me: { personId: string; name: string } | null;
+  /**
+   * Có khi gọi kèm `?about=person:{id}` hoặc `?about=event:{id}` và đối tượng thuộc gia phả.
+   * Khi đó `suggestions` là các câu hỏi về đối tượng này.
+   */
+  about?: ChatAboutView | null;
   suggestions: string[];
   limits: {
     questionMaxLength: number;
@@ -985,6 +1532,13 @@ export interface ChatContextResponse {
     imageMaxBytes: number;
     dailyImages: number;
     remainingImagesToday: number;
+    /** Dung lượng tối đa của tệp PDF gửi kèm (byte). */
+    fileMaxBytes: number;
+    /** Số ký tự tối đa của chữ đọc từ tệp Word, TXT. */
+    fileMaxChars: number;
+    /** 0 là máy chủ tắt gửi tệp. */
+    dailyFiles: number;
+    remainingFilesToday: number;
   };
 }
 
@@ -1201,4 +1755,95 @@ export interface MyAssetsResponse {
   /** Gia phả mà tư liệu đang hiện được (đã liên kết hồ sơ, không tính khách). */
   visibleInTrees: Array<{ id: string; name: string }>;
   limits: ArchiveLimits;
+}
+
+// ── Quản trị hệ thống (/admin) ─────────────────────────────────────────────
+// Quản trị viên chỉ thấy siêu dữ liệu: tên, chủ sở hữu, số lượng, dung lượng.
+// Không có nội dung cây, hồ sơ, ảnh hay hội thoại AI trong các kiểu dưới đây.
+
+export type SystemRole = "USER" | "ADMIN";
+export type AccountStatus = "ACTIVE" | "SUSPENDED";
+export type TreeStatus = "ACTIVE" | "SUSPENDED";
+
+export interface AdminDayCount {
+  /** "YYYY-MM-DD" theo UTC. */
+  day: string;
+  count: number;
+}
+
+/** `GET /admin/stats` */
+export interface AdminStats {
+  users: { total: number; suspended: number; admins: number; newLast30Days: number };
+  trees: { total: number; public: number; suspended: number };
+  persons: number;
+  /** Tư liệu của kho lưu trữ, sự kiện và hồ sơ. `bytes` không tính liên kết. */
+  assets: { count: number; bytes: number };
+  ai: { questionsToday: number; questionsLast30Days: number };
+  /** 30 ngày gần nhất, cũ đến mới, ngày không có thì count = 0. */
+  newUsersByDay: AdminDayCount[];
+  questionsByDay: AdminDayCount[];
+}
+
+export interface AdminPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  systemRole: SystemRole;
+  status: AccountStatus;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+  createdAt: string;
+  emailVerified: boolean;
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  /** Số gia phả là trưởng họ. */
+  ownedTreeCount: number;
+  /** Số gia phả tham gia (kể cả gia phả của mình). */
+  membershipCount: number;
+  /** Lần đăng nhập hoặc làm mới phiên gần nhất. */
+  lastSeenAt: string | null;
+}
+
+export interface AdminTree {
+  id: string;
+  name: string;
+  visibility: TreeVisibility;
+  status: TreeStatus;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  owner: { id: string; name: string; email: string };
+  personCount: number;
+  memberCount: number;
+  assetCount: number;
+  /** Tổng dung lượng tư liệu của kho và sự kiện (byte). */
+  assetBytes: number;
+}
+
+/** Lý do bắt buộc cho mọi thao tác của quản trị viên. */
+export interface AdminActionInput {
+  reason: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  /** Gia phả liên quan: nhật ký của gia phả, hoặc gia phả quản trị viên đã xử lý. */
+  tree: { id: string; name: string } | null;
+  actor: { id: string; name: string; email: string } | null;
+  targetUser: { id: string; name: string; email: string } | null;
+  /** Chỉ có với hành động của quản trị viên (lý do, tên gia phả). Nhật ký của gia phả không trả. */
+  details: Record<string, unknown> | null;
+  createdAt: string;
 }

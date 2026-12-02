@@ -1,0 +1,63 @@
+import type {
+  AccountStatus,
+  AdminAuditEntry,
+  AdminPage,
+  AdminStats,
+  AdminTree,
+  AdminUser,
+  TreeStatus,
+  TreeVisibility,
+} from "@family-tree/shared-types";
+import { apiGet, apiPost } from "../../lib/api/client";
+import { queryString } from "./format";
+
+export type AdminUserFilter = { q?: string; status?: AccountStatus; page: number };
+export type AdminTreeFilter = {
+  q?: string;
+  status?: TreeStatus;
+  visibility?: TreeVisibility;
+  page: number;
+};
+export type AdminAuditFilter = {
+  action?: string;
+  treeId?: string;
+  from?: string;
+  to?: string;
+  page: number;
+};
+
+export const ADMIN_PAGE_SIZE = 20;
+
+export const adminKeys = {
+  all: ["admin"] as const,
+  stats: () => ["admin", "stats"] as const,
+  users: (filter: AdminUserFilter) => ["admin", "users", filter] as const,
+  trees: (filter: AdminTreeFilter) => ["admin", "trees", filter] as const,
+  audit: (filter: AdminAuditFilter) => ["admin", "audit", filter] as const,
+};
+
+export const getAdminStats = () => apiGet<AdminStats>("/admin/stats");
+
+export const getAdminUsers = (filter: AdminUserFilter) =>
+  apiGet<AdminPage<AdminUser>>(
+    `/admin/users${queryString({ ...filter, pageSize: ADMIN_PAGE_SIZE })}`,
+  );
+
+export const getAdminTrees = (filter: AdminTreeFilter) =>
+  apiGet<AdminPage<AdminTree>>(
+    `/admin/trees${queryString({ ...filter, pageSize: ADMIN_PAGE_SIZE })}`,
+  );
+
+export const getAdminAuditLogs = (filter: AdminAuditFilter) =>
+  apiGet<AdminPage<AdminAuditEntry>>(
+    `/admin/audit-logs${queryString({ ...filter, pageSize: ADMIN_PAGE_SIZE })}`,
+  );
+
+export type AdminUserAction = "suspend" | "restore";
+export type AdminTreeAction = "suspend" | "restore" | "unpublish";
+
+export const runUserAction = (userId: string, action: AdminUserAction, reason: string) =>
+  apiPost<{ success: true }>(`/admin/users/${encodeURIComponent(userId)}/${action}`, { reason });
+
+export const runTreeAction = (treeId: string, action: AdminTreeAction, reason: string) =>
+  apiPost<{ success: true }>(`/admin/trees/${encodeURIComponent(treeId)}/${action}`, { reason });

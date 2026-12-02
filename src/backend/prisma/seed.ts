@@ -5,8 +5,10 @@ import { seedBritishRoyalFamily } from "./seed-data/british-royal-family.js";
 import { seedLeDinhFamily } from "./seed-data/le-dinh-family.js";
 
 /**
- * Dữ liệu mẫu: danh mục loại quan hệ, tài khoản trưởng họ `admin@example.com` (chủ hai gia phả)
- * và hai gia phả trong `seed-data/`. Mật khẩu mọi tài khoản seed: abcd1234.
+ * Dữ liệu mẫu: danh mục loại quan hệ, tài khoản `admin@example.com` (quản trị viên hệ thống và
+ * trưởng họ của hai gia phả) và hai gia phả trong `seed-data/`. Mật khẩu mọi tài khoản seed: abcd1234.
+ * Quản trị viên chỉ được tạo ở đây; giao diện không cấp được quyền ADMIN. Hai vai trò độc lập:
+ * ADMIN là vai trò hệ thống, còn quyền trưởng họ đến từ Membership của từng gia phả.
  */
 const prisma = new PrismaClient();
 const ADMIN_ID = "seed-user-admin";
@@ -19,6 +21,10 @@ async function main() {
       name: "Quản trị viên",
       passwordHash,
       emailVerifiedAt: new Date(),
+      systemRole: "ADMIN",
+      status: "ACTIVE",
+      suspendedAt: null,
+      suspendedReason: null,
     },
     create: {
       id: ADMIN_ID,
@@ -26,6 +32,7 @@ async function main() {
       name: "Quản trị viên",
       passwordHash,
       emailVerifiedAt: new Date(),
+      systemRole: "ADMIN",
     },
   });
   await prisma.relationshipType.upsert({

@@ -50,6 +50,8 @@ import { LocationPicker } from "../location/LocationPicker";
 import { MapLink } from "../location/MapLink";
 import { CardHeader } from "../overview/CardHeader";
 import { SENSITIVE_FIELDS } from "../sharing/person-fields";
+import { AiAssistButton } from "../ai-assist/AiAssistButton";
+import { personContext } from "../ai-assist/assist-context";
 import {
   formInputClass,
   formLabelClass,
@@ -730,6 +732,7 @@ export function ProfileSections({
   only,
   narrow = false,
   stretch = false,
+  assistPerson,
 }: {
   form: ProfileFormState;
   setForm: Dispatch<SetStateAction<ProfileFormState>>;
@@ -745,6 +748,8 @@ export function ProfileSections({
   narrow?: boolean;
   /** Thẻ tiểu sử, ghi chú giãn hết chiều cao còn lại (cột phải đặt trong flex dọc). */
   stretch?: boolean;
+  /** Hồ sơ thành viên đã lưu: AI soạn tiểu sử dùng thêm dữ liệu gia phả của người này. */
+  assistPerson?: { treeId: string; personId: string };
 }) {
   const disabled = !editing;
   const setText = (key: TextKey) => (value: string) =>
@@ -912,14 +917,25 @@ export function ProfileSections({
                         {field.label}
                         {REQUIRED.has(field.key) && " *"}
                       </span>
-                      {privacyKey && privateFields && (
-                        <PrivacyToggle
-                          privacyKey={privacyKey}
-                          privateFields={privateFields}
-                          editing={editing}
-                          onToggle={onTogglePrivacy}
-                        />
-                      )}
+                      <span className="flex items-center gap-2">
+                        {editing && (field.key === "biography" || field.key === "notes") && (
+                          <AiAssistButton
+                            field={field.key}
+                            value={form[field.key]}
+                            onApply={setText(field.key)}
+                            context={personContext(form)}
+                            {...(field.key === "biography" && assistPerson ? { person: assistPerson } : {})}
+                          />
+                        )}
+                        {privacyKey && privateFields && (
+                          <PrivacyToggle
+                            privacyKey={privacyKey}
+                            privateFields={privateFields}
+                            editing={editing}
+                            onToggle={onTogglePrivacy}
+                          />
+                        )}
+                      </span>
                     </span>
                   </Wrapper>
                 );

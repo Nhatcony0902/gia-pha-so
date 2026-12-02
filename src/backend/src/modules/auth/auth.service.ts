@@ -14,6 +14,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "../mail/mail.service.js";
 import { notifyPendingInvitations } from "../memberships/invitation-notify.js";
+import { assertAccountActive } from "./account-status.js";
 import type {
   GoogleDto,
   LoginDto,
@@ -51,6 +52,7 @@ export class AuthService {
       name: user.name,
       avatarUrl: user.avatarUrl,
       hasPassword: Boolean(user.passwordHash),
+      isAdmin: user.systemRole === "ADMIN",
     };
   }
 
@@ -265,6 +267,8 @@ export class AuthService {
         message: "Email hoặc mật khẩu không chính xác",
       });
     }
+    // Kiểm tra sau mật khẩu để người ngoài không dò được tài khoản nào đang bị khóa.
+    assertAccountActive(user);
     return this.issueSession(user, client);
   }
 
@@ -306,6 +310,7 @@ export class AuthService {
         code: "GOOGLE_ACCOUNT_CONFLICT",
         message: "Email đã liên kết với tài khoản Google khác",
       });
+    if (user) assertAccountActive(user);
     if (user) {
       user = await this.prisma.user.update({
         where: { id: user.id },
@@ -546,6 +551,7 @@ export class AuthService {
         code: "REFRESH_TOKEN_INVALID",
         message: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn",
       });
+    assertAccountActive(session.user);
     await this.prisma.refreshSession.update({
       where: { id },
       data: { revokedAt: new Date() },

@@ -13,7 +13,7 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import logo from "../../assets/images/logo.svg";
 import { NotificationBell } from "../NotificationBell";
 import { Avatar } from "../ui/Avatar";
-import { generalNavItems, treeNavItems, treeViewOf } from "./nav-items";
+import { adminNavItems, generalNavItems, treeNavItems, treeViewOf } from "./nav-items";
 import { TreeSelector } from "./TreeSelector";
 import { useActiveTree } from "./useActiveTree";
 
@@ -149,6 +149,7 @@ function SidebarContent({
             <GroupTitle collapsed={collapsed}>Gia phả</GroupTitle>
             {treeNavItems
               .filter((item) => !item.delegateOnly || Boolean(active.tree?.canDelegate))
+              .filter((item) => !item.ownerOnly || active.tree?.myRole === "OWNER")
               .map(({ view, label, Icon }) => (
                 <NavItem
                   key={view}
@@ -166,6 +167,14 @@ function SidebarContent({
         {generalNavItems.map((item) => (
           <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
         ))}
+        {user?.isAdmin && (
+          <>
+            <GroupTitle collapsed={collapsed}>Quản trị hệ thống</GroupTitle>
+            {adminNavItems.map((item) => (
+              <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+            ))}
+          </>
+        )}
       </nav>
 
       {user && (

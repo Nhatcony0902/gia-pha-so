@@ -168,6 +168,31 @@ export class MailService {
     this.logger.log(`Sent tree invitation email to ${input.email}`);
   }
 
+  /** Thông báo của quản trị viên: khóa, mở khóa tài khoản hoặc gia phả. Lý do luôn hiện rõ. */
+  async sendAdminNotice(input: {
+    email: string;
+    name: string;
+    title: string;
+    message: string;
+    reason: string;
+    url?: string;
+    buttonLabel?: string;
+  }) {
+    const html = layout({
+      preheader: input.message,
+      title: input.title,
+      body: `${paragraph(`Xin chào <strong style="color:${color.ink}">${escapeHtml(input.name)}</strong>,`)}${paragraph(escapeHtml(input.message))}${details([["Lý do", input.reason]])}${input.url ? button(input.buttonLabel ?? "Mở Gia Phả Số", input.url) : ""}`,
+      note: "Nếu bạn cho rằng đây là nhầm lẫn, hãy liên hệ quản trị viên Gia Phả Số để được xem xét lại.",
+    });
+    await this.send({
+      to: input.email,
+      subject: input.title,
+      text: `Xin chào ${input.name}, ${input.message} Lý do: ${input.reason}.${input.url ? ` ${input.url}` : ""}`,
+      html,
+    });
+    this.logger.log(`Sent admin notice "${input.title}" to ${input.email}`);
+  }
+
   async sendEventReminder(input: {
     email: string;
     eventTitle: string;

@@ -51,6 +51,8 @@ import {
   sourceLabel,
 } from "./asset-utils";
 import { EventTagPicker, PeopleTagPicker, type PickableEvent } from "./TagPickers";
+import { AiAssistButton } from "../ai-assist/AiAssistButton";
+import { namesOf } from "../ai-assist/assist-context";
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
@@ -308,7 +310,23 @@ export function AssetEditFields({
         />
       </label>
       <label className={formLabelClass}>
-        Mô tả
+        <span className="flex items-center justify-between gap-2">
+          Mô tả
+          <AiAssistButton
+            field="assetDescription"
+            value={form.description}
+            onApply={(description) =>
+              setForm((current) => ({ ...current, description: description.slice(0, 5000) }))
+            }
+            context={{
+              title: form.title,
+              kind: kindLabel[asset.kind],
+              date: form.takenAt,
+              people: namesOf(persons, form.personIds, (p) => p.fullName),
+              event: namesOf(events, form.eventIds, (e) => e.title),
+            }}
+          />
+        </span>
         <textarea
           className={formTextareaClass}
           rows={4}

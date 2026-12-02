@@ -114,6 +114,17 @@ export async function guardRules<T>(
   acceptWarnings: boolean | undefined,
   write: () => Promise<T>,
 ): Promise<T> {
+  const { result, violations } = await collectRuleViolations(tx, treeIds, write);
+  assertRuleViolations(violations, acceptWarnings);
+  return result;
+}
+
+/** Chạy `write` và trả về các vi phạm quy tắc mới do nó tạo ra (không báo lỗi). */
+export async function collectRuleViolations<T>(
+  tx: Prisma.TransactionClient,
+  treeIds: string[],
+  write: () => Promise<T>,
+): Promise<{ result: T; violations: RuleViolationView[] }> {
   const ids = [...new Set(treeIds)];
   const before = await Promise.all(ids.map((treeId) => loadRuleTree(tx, treeId)));
   const result = await write();
@@ -123,6 +134,14 @@ export async function guardRules<T>(
     const settings = await ruleSettingsFor(tx, treeId);
     violations.push(...newViolations(before[index]!, after, settings).map(view));
   }
+  return { result, violations };
+}
+
+/** Báo lỗi như guardRules: vi phạm mức Áp dụng luôn chặn; Cảnh báo chặn nếu chưa chấp nhận. */
+export function assertRuleViolations(
+  violations: RuleViolationView[],
+  acceptWarnings: boolean | undefined,
+) {
   const enforced = violations.filter((violation) => violation.level === "ENFORCE");
   if (enforced.length)
     throw new BadRequestException({
@@ -137,5 +156,4 @@ export async function guardRules<T>(
       message: warnings.map((violation) => violation.message).join(". "),
       violations: warnings,
     });
-  return result;
 }

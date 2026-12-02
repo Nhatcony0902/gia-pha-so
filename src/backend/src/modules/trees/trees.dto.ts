@@ -139,6 +139,14 @@ export class CreateRelationshipDto {
   @IsOptional() @IsBoolean() acceptWarnings?: boolean;
 }
 
+/** Lưu người đọc được từ ảnh, PDF (Task 22). Từng phần tử kiểm tra ở `planImport`. */
+export class TreeImportDto {
+  @IsArray() persons!: unknown[];
+  @IsArray() relationships!: unknown[];
+  /** Đã xem và chấp nhận các cảnh báo quy tắc. */
+  @IsOptional() @IsBoolean() acceptWarnings?: boolean;
+}
+
 export class UpdateRelationshipDto {
   @IsOptional()
   @IsIn(["PARENT_CHILD", "SPOUSE"])

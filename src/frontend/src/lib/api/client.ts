@@ -7,7 +7,8 @@ import type {
 const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
 let accessToken: string | null = null;
 let refreshPromise: Promise<AuthResponse> | null = null;
-let sessionExpiredHandler: (() => void) | null = null;
+/** Nhận mã lỗi của lần làm mới phiên thất bại, ví dụ ACCOUNT_SUSPENDED khi tài khoản bị khóa. */
+let sessionExpiredHandler: ((code?: string) => void) | null = null;
 
 export class ApiError extends Error {
   constructor(
@@ -24,7 +25,9 @@ export class ApiError extends Error {
 export function setAccessToken(token: string | null) {
   accessToken = token;
 }
-export function setSessionExpiredHandler(handler: (() => void) | null) {
+export function setSessionExpiredHandler(
+  handler: ((code?: string) => void) | null,
+) {
   sessionExpiredHandler = handler;
 }
 
@@ -95,13 +98,17 @@ export async function authorizedFetch(
     try {
       await refreshAccessToken();
       return authorizedFetch(path, init, false);
-    } catch {
+    } catch (error) {
       setAccessToken(null);
-      sessionExpiredHandler?.();
+      sessionExpiredHandler?.(error instanceof ApiError ? error.code : undefined);
     }
   }
   return response;
 }
+
+/** Quản trị viên đang tạm khóa gia phả (403 TREE_SUSPENDED). */
+export const isTreeSuspended = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "TREE_SUSPENDED";
 
 /** Đọc lỗi API (JSON `{ error }`) thành ApiError. */
 export async function errorFromResponse(response: Response) {

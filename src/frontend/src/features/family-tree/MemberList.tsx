@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import type { DeathDate, PartialDate, PersonListItem } from "@family-tree/shared-types";
 import {
   comparePartialDates,
@@ -17,7 +16,10 @@ import {
   StyledCheckbox,
   type ColumnFilter,
 } from "./ListFilterControls";
-import { getTreePersons } from "./api";
+import { personLabel } from "../../lib/person-label";
+import { DraftBadge, ProblemBadge } from "../drafts/DraftBadge";
+import { draftChangesOf, problemsById } from "../drafts/marks";
+import { useTreePersons } from "../drafts/view";
 
 /** Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ). */
 type MemberRow = PersonListItem & { kinship: string | null };
@@ -115,10 +117,9 @@ export function MemberList({
   /** Cách "tôi" gọi từng người. Không truyền (chưa gắn hồ sơ) thì ẩn cột "Bạn gọi là". */
   kinshipOf?: (personId: string) => string | null;
 }) {
-  const query = useQuery({
-    queryKey: ["tree-persons", treeId],
-    queryFn: () => getTreePersons(treeId),
-  });
+  const query = useTreePersons(treeId);
+  const draftChanges = draftChangesOf(query.data);
+  const draftProblems = useMemo(() => problemsById(draftChanges?.ops ?? []), [draftChanges]);
   const columns = useMemo(
     () => (kinshipOf ? allColumns : allColumns.filter((column) => column.key !== "kinship")),
     [kinshipOf],
@@ -473,14 +474,22 @@ export function MemberList({
                             size="sm"
                           />
                           <strong
-                            className="min-w-0 truncate"
-                            title={`#${person.code} ${person.fullName}`}
+                            className={`min-w-0 truncate ${draftChanges?.persons[person.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b]" : ""}`}
+                            title={personLabel(person)}
                           >
-                            <small className="mr-1 font-normal text-ink-subtle">
-                              #{person.code}
-                            </small>
+                            {person.code > 0 && (
+                              <small className="mr-1 font-normal text-ink-subtle">
+                                #{person.code}
+                              </small>
+                            )}
                             {person.fullName}
                           </strong>
+                          {draftChanges?.persons[person.id] && (
+                            <DraftBadge mark={draftChanges.persons[person.id]!.mark} />
+                          )}
+                          {draftProblems.get(person.id) && (
+                            <ProblemBadge problem={draftProblems.get(person.id)!} />
+                          )}
                         </span>
                       ) : (
                         <span

@@ -1,7 +1,9 @@
-import type { PersonNode } from "@family-tree/shared-types";
+import type { DraftMark, PersonNode } from "@family-tree/shared-types";
 import { capitalize } from "@family-tree/shared-types/kinship";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { memo } from "react";
+import { DraftBadge, ProblemBadge } from "../drafts/DraftBadge";
+import { markTone, type OpProblem } from "../drafts/marks";
 import { CARD, cardContent } from "./card-layout";
 import { useDiagramContext } from "./diagram-context";
 import { genderColor, genderLabel, genderSymbol, tint } from "./person-style";
@@ -17,6 +19,10 @@ export type FamilyPersonNodeData = PersonNode & {
   dimmed?: boolean;
   /** Thuộc huyết thống trực hệ của tôi (tổ tiên hoặc con cháu). */
   lineage?: boolean;
+  /** Đang xem bản nháp: người này Mới / Đã sửa / Sẽ xóa. */
+  draftMark?: DraftMark | null;
+  /** Thay đổi của người này bị xung đột hoặc không còn ghi được. */
+  draftProblem?: OpProblem | null;
 } & Record<string, unknown>;
 export type FamilyFlowNode = Node<FamilyPersonNodeData, "person">;
 
@@ -43,9 +49,13 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
       : showKinship && person.kinshipCall
         ? capitalize(person.kinshipCall)
         : null;
+  const mark = person.draftMark ?? null;
+  const removed = mark === "REMOVED";
   const borderClass = person.selectedPerson
     ? "border-[#2f6d5f]"
-    : person.isMe
+    : mark
+      ? `${markTone[mark].border} ${mark === "ADDED" || removed ? "border-dashed" : ""}`
+      : person.isMe
       ? "border-[#c8913f]"
       : showKinship && person.lineage
         ? "border-[#d9b26a]"
@@ -61,10 +71,16 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
 
   return (
     <article
-      className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-[#e9eceb] text-[#46524c]" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : ""}`}
+      className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-[#e9eceb] text-[#46524c]" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : removed ? "opacity-60" : ""}`}
       style={{ width, minHeight: height }}
-      aria-label={`#${person.code} ${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}`}
+      aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
     >
+      {(mark || person.draftProblem) && (
+        <span className="absolute -top-2.5 left-2 z-1 flex gap-1">
+          {mark && <DraftBadge mark={mark} />}
+          {person.draftProblem && <ProblemBadge problem={person.draftProblem} />}
+        </span>
+      )}
       <span
         aria-hidden="true"
         className="absolute top-0 bottom-0 left-0 w-[6px] rounded-l-[8px]"

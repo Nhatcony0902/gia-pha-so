@@ -23,12 +23,19 @@ import { ProfilePage } from "../pages/ProfilePage";
 import { KinshipSettingsPage } from "../pages/KinshipSettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { TreeRulesPage } from "../pages/TreeRulesPage";
+import { TreeHistoryPage } from "../pages/TreeHistoryPage";
+import { ChangeRequestsPage } from "../pages/ChangeRequestsPage";
 import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
 import { BookPage } from "../pages/BookPage";
 import { TreeOverviewPage } from "../pages/TreeOverviewPage";
 import { ArchivePage } from "../pages/ArchivePage";
+import { AdminRoute } from "./AdminRoute";
+import { AdminDashboardPage } from "../pages/AdminDashboardPage";
+import { AdminUsersPage } from "../pages/AdminUsersPage";
+import { AdminTreesPage } from "../pages/AdminTreesPage";
+import { AdminAuditLogsPage } from "../pages/AdminAuditLogsPage";
 
 function LegacyTreeRedirect() {
   const { treeId } = useParams();
@@ -123,6 +130,22 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
+                  <Route
+                    path="/trees/:treeId/history"
+                    element={
+                      <ProtectedRoute>
+                        <TreeHistoryPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/change-requests"
+                    element={
+                      <ProtectedRoute>
+                        <ChangeRequestsPage />
+                      </ProtectedRoute>
+                    }
+                  />
                   {/* Đường dẫn cũ của danh sách gia phả (link trong email, thông báo). */}
                   <Route path="/trees" element={<LegacyTreeListRedirect />} />
                   <Route
@@ -211,6 +234,39 @@ export function App() {
                       <ProtectedRoute>
                         <EventDetailPage />
                       </ProtectedRoute>
+                    }
+                  />
+                  {/* Quản trị hệ thống: chỉ SystemRole ADMIN, người khác thấy 404. */}
+                  <Route
+                    path="/admin"
+                    element={
+                      <AdminRoute>
+                        <AdminDashboardPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/users"
+                    element={
+                      <AdminRoute>
+                        <AdminUsersPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/trees"
+                    element={
+                      <AdminRoute>
+                        <AdminTreesPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/audit-logs"
+                    element={
+                      <AdminRoute>
+                        <AdminAuditLogsPage />
+                      </AdminRoute>
                     }
                   />
                   <Route path="*" element={<NotFoundPage />} />

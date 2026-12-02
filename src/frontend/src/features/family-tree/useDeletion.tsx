@@ -8,11 +8,12 @@ import {
 } from "../../lib/ui-classes";
 import { personLabel } from "../../lib/person-label";
 import {
-  deletePersonWithMode,
-  deleteRelationshipWithMode,
-  getPersonDeletionImpact,
-  getRelationshipDeletionImpact,
-} from "../sharing/api";
+  draftDeletePerson,
+  draftDeleteRelationship,
+  getDraftPersonDeletionImpact,
+  getDraftRelationshipDeletionImpact,
+} from "../drafts/api";
+import { refreshDraft, useTreeView } from "../drafts/view";
 import { DialogShell } from "./ManagementDialogs";
 
 type Target =
@@ -20,12 +21,14 @@ type Target =
   | { kind: "relationship"; id: string; label: string };
 
 /**
- * Xóa người hoặc quan hệ. Nếu có người không còn nối với cây, hỏi giữ họ lại
- * (thành một nhánh riêng trong gia phả) hay xóa cùng (không được khi có người đã liên kết tài khoản).
+ * Xóa người hoặc quan hệ (vào bản nháp; xuất bản hoặc được duyệt mới xóa khỏi cây). Nếu có người
+ * không còn nối với cây, hỏi giữ họ lại (thành một nhánh riêng trong gia phả) hay xóa cùng
+ * (không được khi có người đã liên kết tài khoản). Ảnh hưởng tính trên cây đã chồng bản nháp.
  */
 export function useDeletion(treeId: string, onDeleted?: (target: Target) => void) {
   const client = useQueryClient();
   const notice = useNotifications();
+  const view = useTreeView();
   const [pending, setPending] = useState<{
     target: Target;
     impact: DeletionImpact;
@@ -33,14 +36,16 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
   const remove = useMutation({
     mutationFn: ({ target, mode }: { target: Target; mode?: DeletionMode }) =>
       target.kind === "person"
-        ? deletePersonWithMode(treeId, target.id, mode)
-        : deleteRelationshipWithMode(treeId, target.id, mode),
+        ? draftDeletePerson(treeId, target.id, mode)
+        : draftDeleteRelationship(treeId, target.id, mode),
     onSuccess: (_, { target }) => {
       setPending(null);
-      for (const key of ["tree-graph", "person", "tree-persons", "trees", "tree-members", "delegation"])
-        client.invalidateQueries({ queryKey: [key] });
+      void refreshDraft(client, treeId);
+      view.setDraft(true);
       notice.toast(
-        target.kind === "person" ? "Đã xóa thành viên" : "Đã xóa quan hệ",
+        target.kind === "person"
+          ? "Đã thêm việc xóa thành viên vào bản nháp"
+          : "Đã thêm việc xóa quan hệ vào bản nháp",
         "success",
       );
       onDeleted?.(target);
@@ -57,8 +62,8 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
     try {
       impact =
         target.kind === "person"
-          ? await getPersonDeletionImpact(treeId, target.id)
-          : await getRelationshipDeletionImpact(treeId, target.id);
+          ? await getDraftPersonDeletionImpact(treeId, target.id)
+          : await getDraftRelationshipDeletionImpact(treeId, target.id);
     } catch (error) {
       notice.alert(
         "Không thể xóa",
@@ -73,8 +78,8 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
     const accepted = await notice.confirm(
       target.kind === "person" ? "Xóa thành viên" : "Xóa quan hệ",
       target.kind === "person"
-        ? `Xóa ${target.label} và các quan hệ liên quan khỏi gia phả này?`
-        : "Quan hệ sẽ bị xóa khỏi gia phả và sơ đồ sẽ được cập nhật.",
+        ? `Xóa ${target.label} và các quan hệ liên quan? Việc xóa vào bản nháp trước, xuất bản (hoặc được trưởng họ duyệt) mới xóa khỏi gia phả.`
+        : "Xóa quan hệ này? Việc xóa vào bản nháp trước, xuất bản (hoặc được trưởng họ duyệt) mới xóa khỏi gia phả.",
     );
     if (accepted) remove.mutate({ target });
   };
