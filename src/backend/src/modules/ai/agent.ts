@@ -13,7 +13,12 @@ import {
   kinshipTerm,
 } from "@family-tree/shared-types/kinship";
 import { FamilyGraph, ToolError } from "./family-graph.js";
-import { WEB_RETRY, withModelFallback, type RetryPolicy } from "./retry.js";
+import {
+  WEB_RETRY,
+  streamWithTimeout,
+  withModelFallback,
+  type RetryPolicy,
+} from "./retry.js";
 import {
   FILTER_SCHEMA,
   GROUPS,
@@ -877,29 +882,35 @@ export async function runFamilyAgent(input: {
 
   /** Một lượt gọi model, stream chữ ra ngay. Chữ "thought" không stream. */
   const streamTurn = async () => {
-    const stream = await model.generateContentStream({
-      model: activeModel,
-      contents,
-      config: {
-        systemInstruction: instruction,
-        tools: [{ functionDeclarations }],
-        ...(input.signal ? { abortSignal: input.signal } : {}),
-      },
-    });
     const parts: Part[] = [];
     let usage: GenerateContentResponseUsageMetadata | undefined;
     let text = "";
     try {
-      for await (const chunk of stream) {
-        if (chunk.usageMetadata) usage = chunk.usageMetadata;
-        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-          parts.push(part);
-          if (part.text && !part.thought) {
-            text += part.text;
-            emit({ type: "delta", text: part.text });
+      // Mỗi bước chờ tối đa retry.timeoutMs: Gemini có lúc giữ kết nối mà không trả gì (LMS-016).
+      await streamWithTimeout(
+        (abortSignal) =>
+          model.generateContentStream({
+            model: activeModel,
+            contents,
+            config: {
+              systemInstruction: instruction,
+              tools: [{ functionDeclarations }],
+              abortSignal,
+            },
+          }),
+        (chunk) => {
+          if (chunk.usageMetadata) usage = chunk.usageMetadata;
+          for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+            parts.push(part);
+            if (part.text && !part.thought) {
+              text += part.text;
+              emit({ type: "delta", text: part.text });
+            }
           }
-        }
-      }
+        },
+        retry.timeoutMs,
+        input.signal,
+      );
     } catch (error) {
       // Đứt giữa chừng: bỏ phần chữ đã stream, lượt thử lại sẽ viết lại từ đầu.
       if (text) emit({ type: "discard" });

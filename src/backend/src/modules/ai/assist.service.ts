@@ -31,24 +31,39 @@ import {
   WEB_RETRY,
   classifyGeminiError,
   logError,
+  streamWithTimeout,
   withModelFallback,
 } from "./retry.js";
 import { loadTreeSnapshot, viewerFromAccess } from "./tree-snapshot.js";
 
-/** Gọi model một lượt (không tool) và gom chữ trả về. Bỏ phần "thought". */
-export async function generateText(model: ChatModel, modelName: string, prompt: AssistPrompt) {
-  const stream = await model.generateContentStream({
-    model: modelName,
-    contents: [{ role: "user", parts: [{ text: prompt.userText }] }],
-    config: {
-      systemInstruction: prompt.systemInstruction,
-      temperature: prompt.temperature,
-    },
-  });
+/**
+ * Gọi model một lượt (không tool) và gom chữ trả về. Bỏ phần "thought". Mỗi bước chờ tối đa
+ * `timeoutMs`, quá hạn thì ném GeminiTimeoutError để withModelFallback thử lại (LMS-016).
+ */
+export async function generateText(
+  model: ChatModel,
+  modelName: string,
+  prompt: AssistPrompt,
+  timeoutMs: number | undefined = WEB_RETRY.timeoutMs,
+) {
   let text = "";
-  for await (const chunk of stream)
-    for (const part of chunk.candidates?.[0]?.content?.parts ?? [])
-      if (part.text && !part.thought) text += part.text;
+  await streamWithTimeout(
+    (abortSignal) =>
+      model.generateContentStream({
+        model: modelName,
+        contents: [{ role: "user", parts: [{ text: prompt.userText }] }],
+        config: {
+          systemInstruction: prompt.systemInstruction,
+          temperature: prompt.temperature,
+          abortSignal,
+        },
+      }),
+    (chunk) => {
+      for (const part of chunk.candidates?.[0]?.content?.parts ?? [])
+        if (part.text && !part.thought) text += part.text;
+    },
+    timeoutMs,
+  );
   return text;
 }
 
