@@ -100,6 +100,7 @@ export const PROFILE_FIELDS = [
   "address",
   "addressLocation",
   "biography",
+  "biographyAiGenerated",
   "notes",
   "burialPlace",
   "avatarUrl",
@@ -150,6 +151,10 @@ export function normalizeProfileChanges(changes: ProfileChanges): Partial<Profil
     else result[field] = value ?? null;
   }
   if (result.isDeceased === false) for (const field of DEATH_FIELDS) result[field] = null;
+  if (result.biographyAiGenerated !== undefined)
+    result.biographyAiGenerated = Boolean(result.biographyAiGenerated);
+  // Xóa trắng tiểu sử thì không còn phần nào do AI viết (LMS-015).
+  if ("biography" in result && result.biography === null) result.biographyAiGenerated = false;
   return result;
 }
 

@@ -67,6 +67,10 @@ Web (ChatPage) ──POST /api/trees/:treeId/chat {question, history}──▶ C
 
 ## AI viết tiểu sử (LMS-015)
 
+> **Từ 02/12 (gộp extended-features):** tiểu sử dùng luồng **AI viết giúp** (`POST /api/ai/assist`, `assist.service.ts`) thay cho endpoint `biography/draft` riêng bên dưới. Ô tiểu sử khi sửa hồ sơ có nút **AI viết giúp**: soạn từ dữ liệu gia phả (văn xuôi) hoặc **Soạn mục phả ký** (`style: "PHA_KY"`, `PHA_KY_SPEC` trong `assist.ts`), viết lại, rút gọn, sửa chính tả. Ai sửa được hồ sơ (chính chủ, trưởng họ, người quản lý nhánh) thì dùng được. Kết quả trả `warnings` (`biography-check.ts`, cùng cách dò năm/tên của `checkDraft` cũ, so với dữ liệu gia phả + thông tin trên trang + nội dung hiện có) và `detailsHidden`. Dùng bản AI (trừ sửa chính tả) rồi lưu thì gửi `biographyAiGenerated: true` qua bản nháp như mọi trường hồ sơ: nhãn **"AI tạo"** chỉ hiện khi bản nháp được xuất bản/duyệt. Người sửa được hồ sơ bấm **Xác nhận đã kiểm tra** (cũng qua bản nháp, trừ hồ sơ của chính mình). Lượt dùng tính chung hạn mức hỏi AI. `ai:biography-eval` chưa chuyển sang luồng mới.
+>
+> Phần dưới mô tả bản trên dev (trước khi gộp), giữ để tham khảo kết quả đánh giá.
+
 - Trang hồ sơ, mục "Tiểu sử và ghi chú": Admin bấm **AI viết tiểu sử**, chọn *Tiểu sử* (văn xuôi 1–3 đoạn) hoặc *Phả ký* (đoạn ngắn theo lối gia phả: tên gọi khác, đời, con thứ mấy của ai, sinh mất, an táng, vợ chồng, các con). Bản nháp hiện trong ô sửa được; bấm **Lưu vào hồ sơ** mới ghi (qua `PATCH` person). Đang ở chế độ chỉnh sửa hồ sơ thì ẩn nút.
 - `POST /api/trees/:treeId/persons/:personId/biography/draft` (`biography.service.ts`): cùng cổng đồng ý và `snapshotForAi` như chat. Model nhận **một bộ dữ kiện JSON** dựng từ `FamilyGraph` (`biographyFacts`), không có tool. Ngày đã định dạng sẵn theo độ chính xác ("năm 1908", "ngày 12 tháng 3 năm 1905"); prompt cấm tự đổi âm lịch, tính ngày giỗ, suy diễn hoàn cảnh.
 - Chống bịa: `checkDraft` dò mọi năm và cụm tên viết hoa (bỏ chữ xưng hô đầu cụm) không có trong dữ kiện, trả `warnings` để giao diện hiện "Kiểm tra lại". Chỉ là lưới an toàn: không bắt được câu suy diễn không chứa năm hay tên.

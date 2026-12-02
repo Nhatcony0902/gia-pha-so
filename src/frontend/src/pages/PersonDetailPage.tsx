@@ -220,6 +220,35 @@ export function PersonDetailPage() {
   useEffect(() => {
     if (query.data) setForm(toForm(query.data));
   }, [query.data]);
+  /**
+   * Xác nhận tiểu sử do AI viết đã được kiểm tra, bỏ nhãn "AI tạo" (LMS-015). Như mọi lần sửa hồ
+   * sơ: hồ sơ của chính mình lưu thẳng, hồ sơ khác vào bản nháp (xuất bản hoặc trưởng họ duyệt).
+   */
+  const confirmBiography = useMutation({
+    mutationFn: async () => {
+      const body = { biographyAiGenerated: false };
+      if (query.data?.mappedToMe) {
+        await updatePerson(treeId, personId, body);
+        return "self" as const;
+      }
+      await draftUpdatePerson(treeId, personId, body);
+      return "draft" as const;
+    },
+    onSuccess: async (kind) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["person", treeId] }),
+        refreshDraft(client, treeId),
+      ]);
+      notice.toast(
+        kind === "self"
+          ? "Đã xác nhận tiểu sử, bỏ nhãn AI tạo"
+          : "Đã thêm xác nhận vào bản nháp. Nhãn AI tạo mất khi bản nháp được xuất bản",
+        "success",
+      );
+    },
+    onError: (error) =>
+      notice.toast(error instanceof Error ? error.message : "Không lưu được xác nhận", "error"),
+  });
   const save = useMutation({
     mutationFn: async () => {
       const payload = toPayload(form);
@@ -824,6 +853,14 @@ export function PersonDetailPage() {
     confirm: notice.confirm,
     lockedEmail: person.mappedToMe,
     assistPerson: { treeId, personId: person.id },
+    ...(person.biographyAiGenerated
+      ? {
+          biographyAi: {
+            ...(canEdit ? { onConfirm: () => confirmBiography.mutate() } : {}),
+            confirming: confirmBiography.isPending,
+          },
+        }
+      : {}),
   };
   return (
     <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">

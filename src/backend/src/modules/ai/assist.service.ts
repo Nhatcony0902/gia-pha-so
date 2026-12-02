@@ -25,6 +25,7 @@ import {
   cleanAssistOutput,
   type AssistPrompt,
 } from "./assist.js";
+import { checkDraft } from "./biography-check.js";
 import { ChatService, describeChatError } from "./chat.service.js";
 import { FamilyGraph } from "./family-graph.js";
 import {
@@ -125,8 +126,14 @@ export class AssistService {
     return { access, graph, tree };
   }
 
-  /** Dữ liệu gia phả cho ô đang viết, kiểm quyền trước khi trừ lượt. */
-  private async factsFor(userId: string, request: AiAssistRequest) {
+  /**
+   * Dữ liệu gia phả cho ô đang viết, kiểm quyền trước khi trừ lượt. `detailsHidden`: người được
+   * viết tiểu sử còn sống và dòng họ không chia sẻ chi tiết với AI (ADR-0008).
+   */
+  private async factsFor(
+    userId: string,
+    request: AiAssistRequest,
+  ): Promise<{ facts: string[]; detailsHidden?: boolean }> {
     if (request.person) {
       if (request.field !== "biography")
         throw new BadRequestException({
@@ -141,7 +148,10 @@ export class AssistService {
           code: "PROFILE_EDIT_FORBIDDEN",
           message: "Bạn không sửa được hồ sơ này nên không soạn được tiểu sử cho nó.",
         });
-      return biographyFacts(graph, request.person.personId);
+      return {
+        facts: biographyFacts(graph, request.person.personId),
+        detailsHidden: Boolean(graph.person(request.person.personId).detailsHidden),
+      };
     }
     if (request.tree) {
       if (request.field !== "treeDescription" && request.field !== "originStory")
@@ -153,7 +163,7 @@ export class AssistService {
       // Trang Tổng quan chỉ trưởng họ sửa được.
       if (!access.isOwner)
         throw new ForbiddenException({ code: "TREE_OWNER_REQUIRED", message: OWNER_ONLY });
-      return treeFacts(graph, tree);
+      return { facts: treeFacts(graph, tree) };
     }
     if (request.event) {
       if (request.field !== "eventDescription")
@@ -163,20 +173,22 @@ export class AssistService {
         });
       // Thành viên nào cũng xem được các dữ liệu này (trang Sự kiện, Hỏi đáp AI), đã lọc theo quyền.
       const { graph } = await this.treeData(userId, request.event.treeId);
-      return eventFacts(graph, {
-        title: request.context?.title ?? "",
-        description: request.text ?? "",
-        category: request.event.category ?? null,
-        start: request.event.startAt ?? null,
-        eventId: request.event.eventId ?? null,
-      });
+      return {
+        facts: eventFacts(graph, {
+          title: request.context?.title ?? "",
+          description: request.text ?? "",
+          category: request.event.category ?? null,
+          start: request.event.startAt ?? null,
+          eventId: request.event.eventId ?? null,
+        }),
+      };
     }
-    return [];
+    return { facts: [] };
   }
 
   async assist(userId: string, request: AiAssistRequest): Promise<AiAssistResponse> {
     // Đọc dữ liệu trước khi trừ lượt: không có quyền thì không mất lượt.
-    const facts = await this.factsFor(userId, request);
+    const { facts, detailsHidden } = await this.factsFor(userId, request);
     const prompt = this.prompt(() => buildAssistPrompt(request, facts));
     const source = request.person
       ? " (dữ liệu một người)"
@@ -185,7 +197,24 @@ export class AssistService {
         : request.event
           ? ` (dữ liệu sự kiện, ${facts.length} dữ kiện)`
           : "";
-    return this.generate(userId, prompt, `assist field=${request.field} action=${request.action}${source}`);
+    const result = await this.generate(
+      userId,
+      prompt,
+      `assist field=${request.field} action=${request.action}${request.style ? ` style=${request.style}` : ""}${source}`,
+    );
+    if (request.field !== "biography") return result;
+    // Tiểu sử (LMS-015): năm, tên riêng không có trong dữ liệu đã gửi thì cảnh báo để kiểm tra.
+    const warnings = checkDraft(result.text, [
+      ...facts,
+      ...Object.values(request.context ?? {}),
+      request.text,
+      request.instruction,
+    ]);
+    return {
+      ...result,
+      ...(warnings.length ? { warnings } : {}),
+      ...(detailsHidden ? { detailsHidden: true } : {}),
+    };
   }
 
   /** Tóm tắt nhánh của một người: thành viên nào cũng xem được, dữ liệu lọc theo quyền xem. */

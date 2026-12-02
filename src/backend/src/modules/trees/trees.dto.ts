@@ -85,6 +85,8 @@ export class UpdatePersonDto {
   @Type(() => GeoPointDto)
   addressLocation?: GeoPointDto | null;
   @IsOptional() @IsString() biography?: string | null;
+  /** Lưu bản nháp AI thì true; người sửa hồ sơ xác nhận đã kiểm tra thì false (LMS-015). */
+  @IsOptional() @IsBoolean() biographyAiGenerated?: boolean;
   @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsString() burialPlace?: string | null;
   @IsOptional() @IsUrl({ require_protocol: true }) avatarUrl?: string | null;

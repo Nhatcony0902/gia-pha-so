@@ -23,6 +23,7 @@ import {
   Pencil,
   Trash2,
   Users,
+  Sparkles,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -415,7 +416,17 @@ export function PersonSidebar({
 
             {person.biography && (
               <section>
-                <SectionTitle Icon={BookOpenText}>Tiểu sử</SectionTitle>
+                <SectionTitle Icon={BookOpenText}>
+                  Tiểu sử
+                  {person.biographyAiGenerated && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full border border-[#e2c58f] bg-[#fdf6e8] px-2 py-0.5 font-sans text-xs font-semibold text-[#7a5016]"
+                      title="Tiểu sử có phần do AI viết, chưa được xác nhận đã kiểm tra (LMS-015)"
+                    >
+                      <Sparkles size={12} aria-hidden="true" /> AI tạo
+                    </span>
+                  )}
+                </SectionTitle>
                 <p className="m-0 rounded-xl bg-surface-soft p-3 text-sm leading-6 whitespace-pre-line text-ink-soft">
                   {person.biography}
                 </p>

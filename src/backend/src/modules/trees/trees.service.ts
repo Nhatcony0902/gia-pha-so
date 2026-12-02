@@ -52,6 +52,7 @@ import { destroyStoredFiles } from "../archive/assets.service.js";
 import {
   assertProfileWrite,
   addressLocationOf,
+  biographyAiFlag,
   birthDateOf,
   deathDateOf,
   profileShapeOf,
@@ -1653,6 +1654,8 @@ export class TreesService {
       address: person.address,
       addressLocation: addressLocationOf(person),
       biography: person.biography,
+      // Tiểu sử bị ẩn với người xem thì cũng không hiện nhãn (LMS-015).
+      biographyAiGenerated: Boolean(person.biography) && person.biographyAiGenerated,
       notes: person.notes,
       burialPlace: person.burialPlace,
       assets: await personAssets(this.prisma, {
@@ -1712,9 +1715,17 @@ export class TreesService {
   ) {
     const access = await this.access.load(treeId, userId);
     // Hồ sơ của chính mình: lưu vào trang cá nhân, trang cá nhân ghi tiếp vào mọi hồ sơ đã liên kết.
-    if (access.inTree(personId) && access.mapped.get(personId) === userId)
+    if (access.inTree(personId) && access.mapped.get(personId) === userId) {
       await this.profiles.save(userId, body);
-    else {
+      // Nhãn "AI tạo" chỉ có ở Person (trang cá nhân không có): ghi vào mọi hồ sơ đã liên kết
+      // với tài khoản này, vì tiểu sử của chúng đồng bộ từ trang cá nhân (LMS-015).
+      const aiFlag = biographyAiFlag(body);
+      if (aiFlag)
+        await this.prisma.person.updateMany({
+          where: { memberships: { some: { userId } } },
+          data: aiFlag,
+        });
+    } else {
       const effect = newWriteEffect();
       // Hồ sơ có thể ở nhiều gia phả: kiểm tra quy tắc ở mọi gia phả chứa người này.
       await this.commit(access, effect, async (tx) =>
@@ -1755,7 +1766,10 @@ export class TreesService {
     assertProfileWrite(body, current);
     const saved = await tx.person.update({
       where: { id: personId },
-      data: profileWriteData(body) as Prisma.PersonUpdateInput,
+      data: {
+        ...profileWriteData(body),
+        ...biographyAiFlag(body),
+      } as Prisma.PersonUpdateInput,
     });
     const diff = profileDiff(profileShapeOf(current), profileShapeOf(saved));
     if (!diff) return;

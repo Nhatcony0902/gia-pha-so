@@ -13,6 +13,7 @@ import type {
   AiAssistAction,
   AiAssistField,
   AiExtractFileType,
+  BiographyStyle,
   ChatAboutKind,
   ChatFileKind,
   ChatImageMimeType,
@@ -221,6 +222,11 @@ export class AiAssistDto {
   @ValidateNested()
   @Type(() => AssistEventDto)
   event?: AssistEventDto;
+
+  /** Chỉ cho ô tiểu sử (LMS-015). */
+  @IsOptional()
+  @IsIn(["STORY", "PHA_KY"], { message: "Kiểu tiểu sử phải là STORY hoặc PHA_KY" })
+  style?: BiographyStyle;
 }
 
 const fileMessage = { message: "File gửi lên không hợp lệ" };

@@ -32,3 +32,14 @@ Là người nhập liệu, tôi muốn AI viết bản nháp tiểu sử từ d
 - Test: `biography.test.ts` (19), `ai-privacy.test.ts` thêm trường bị ẩn, `features/biography/warnings.test.ts`.
 - Kiểm thử 2026-11-29 (DB Docker, Gemini thật, Playwright): Viewer gọi API → 403, kiểu sai → 400, người không có → 404. Admin mở hồ sơ ông Lê Đình Dũng → nút "AI viết tiểu sử" → chọn Phả ký → bản nháp sau 13 s → sửa tay → Lưu → hiện nhãn "AI tạo · chưa kiểm tra", API có `biographyAiGenerated = true`. Viewer thấy nhãn (cả ở thanh bên trang cây), không thấy nút AI hay nút xác nhận. Admin xác nhận → nhãn mất. Đang chỉnh sửa hồ sơ thì ẩn nút. Hộp thoại không làm tràn ngang ở 390 px (trang hồ sơ vốn tràn do breadcrumb, giống trang Dòng thời gian). Không có lỗi JS. Đã trả tiểu sử gốc sau khi thử.
 - Model chính `gemini-3.5-flash` hay treo khi gọi không stream: quá hạn thì chuyển ngay sang model dự phòng thay vì thử lại 3 lần (lần đầu mất 94 s).
+
+## Gộp vào extended-features (2026-12-02)
+
+Extended-features đã có "AI viết giúp" cho ô tiểu sử (Task 15–16 của Sơn): soạn từ dữ liệu gia phả theo quyền xem, viết lại, rút gọn, sửa chính tả. Giữ luồng đó, thêm phần LMS-015 còn thiếu thay vì mang `biography.service.ts` sang:
+
+- Kiểu **phả ký**: `style: "PHA_KY"` trong `AiAssistRequest`, mục "Soạn mục phả ký" trong menu AI viết giúp của ô tiểu sử.
+- **Cảnh báo năm/tên lạ**: `biography-check.ts` (`checkDraft` cũ, so với dữ liệu gia phả + thông tin trên trang + nội dung hiện có), trả `warnings` và `detailsHidden`; giao diện hiện "Cần kiểm tra: …".
+- **Nhãn "AI tạo"**: cột `Person.biographyAiGenerated` (migration giữ nguyên tên `20261129090000_person_biography_ai`), đi qua bản nháp (`PROFILE_FIELDS`, `normalizeProfileChanges`) và ghi khi xuất bản/duyệt; hồ sơ của chính mình ghi thẳng vào các Person đã liên kết. Hiện trên trang hồ sơ và thanh bên trang cây; lịch sử thay đổi có nhãn "Nhãn AI tạo của tiểu sử".
+- "Admin xác nhận" → **người sửa được hồ sơ** (chính chủ nếu đã liên kết, không thì trưởng họ / người quản lý nhánh) bấm "Xác nhận đã kiểm tra". Tài khoản cần duyệt thì xác nhận vào hàng chờ, trưởng họ duyệt.
+- Chưa chuyển: `ai:biography-eval` (viết cho `biography.ts` cũ), hạn mức riêng `AI_DAILY_BIOGRAPHY_LIMIT` (giờ dùng chung hạn mức hỏi AI). Tạo người mới bằng bản AI chưa gắn nhãn (AI viết tiểu sử cần hồ sơ đã có).
+- Test: `assist.test.ts` (phả ký, cảnh báo, detailsHidden), `biography-check.test.ts`, `profile/biography-ai-flag.test.ts`. Chưa kiểm thử lại trên DB thật và trình duyệt sau khi gộp.

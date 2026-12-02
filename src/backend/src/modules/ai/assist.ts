@@ -113,6 +113,18 @@ export const FIELD_SPECS: Record<AiAssistField, FieldSpec> = {
   },
 };
 
+/**
+ * Ô tiểu sử, kiểu phả ký (LMS-015): một đoạn ngắn theo lối gia phả truyền thống, thay cho văn
+ * xuôi tự nhiên của FIELD_SPECS.biography.
+ */
+export const PHA_KY_SPEC: FieldSpec = {
+  label: "mục phả ký",
+  purpose:
+    'mục phả ký của một người trong cuốn gia phả, theo lối gia phả truyền thống Việt Nam: một đoạn ngắn (3–6 câu), trang trọng, ngắn gọn, xưng "ông"/"bà" (chỉ gọi "cụ" khi người đã mất thọ từ 60 tuổi trở lên hoặc thuộc đời 1–2; mất khi còn trẻ thì nói "hưởng dương", thọ thì nói "hưởng thọ"). Theo thứ tự nếu có: họ tên và tên gọi khác, đời thứ mấy, con thứ mấy của ai; năm sinh; quê quán (viết "quê ở…", chỉ viết "sinh tại…" khi có nơi sinh); chức danh hay nghề nghiệp; ngày mất, hưởng thọ bao nhiêu tuổi, nơi an táng; vợ/chồng; các con theo thứ tự',
+  maxOutput: 1500,
+  context: PERSON_CONTEXT,
+};
+
 /** Tóm tắt một nhánh (Task 17): không phải ô nhập, đọc trong hộp thoại rồi chép đi dùng. */
 export const BRANCH_SUMMARY_SPEC: FieldSpec = {
   label: "bản tóm tắt một nhánh của dòng họ",
@@ -173,7 +185,13 @@ export function buildAssistPrompt(
   /** Loại nội dung không phải ô nhập (tóm tắt nhánh): dùng mô tả này thay cho FIELD_SPECS. */
   specOverride?: FieldSpec,
 ): AssistPrompt {
-  const spec = specOverride ?? FIELD_SPECS[request.field];
+  if (request.style !== undefined && request.field !== "biography")
+    throw new AssistInputError("Chỉ ô tiểu sử mới chọn được kiểu viết.");
+  const spec =
+    specOverride ??
+    (request.field === "biography" && request.style === "PHA_KY"
+      ? PHA_KY_SPEC
+      : FIELD_SPECS[request.field]);
   if (!spec) throw new AssistInputError("Ô này chưa hỗ trợ AI viết giúp.");
   if (!ASSIST_ACTIONS.includes(request.action))
     throw new AssistInputError("Thao tác AI không hợp lệ.");

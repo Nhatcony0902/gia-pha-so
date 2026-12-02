@@ -40,6 +40,9 @@ import {
   Moon,
   Sun,
   Venus,
+  Check,
+  LoaderCircle,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
@@ -94,6 +97,11 @@ export type ProfileFormState = {
   /** Vị trí của địa chỉ trên bản đồ (không bắt buộc). */
   addressLocation: GeoPoint | null;
   biography: string;
+  /**
+   * Đã dùng bản AI viết cho ô tiểu sử của một thành viên (LMS-015): lưu thì gắn nhãn "AI tạo".
+   * Không đặt là không đổi nhãn đang có.
+   */
+  biographyAiGenerated?: boolean;
   notes: string;
   avatarUrl: string | null;
   avatarPublicId: string | null;
@@ -346,6 +354,9 @@ export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
     address: text(form.address),
     addressLocation: form.addressLocation,
     biography: text(form.biography),
+    ...(form.biographyAiGenerated !== undefined
+      ? { biographyAiGenerated: form.biographyAiGenerated }
+      : {}),
     notes: text(form.notes),
     avatarUrl: form.avatarUrl || null,
     avatarPublicId: form.avatarPublicId || null,
@@ -733,6 +744,7 @@ export function ProfileSections({
   narrow = false,
   stretch = false,
   assistPerson,
+  biographyAi,
 }: {
   form: ProfileFormState;
   setForm: Dispatch<SetStateAction<ProfileFormState>>;
@@ -750,6 +762,11 @@ export function ProfileSections({
   stretch?: boolean;
   /** Hồ sơ thành viên đã lưu: AI soạn tiểu sử dùng thêm dữ liệu gia phả của người này. */
   assistPerson?: { treeId: string; personId: string };
+  /**
+   * Tiểu sử đang lưu có phần do AI viết, chưa ai xác nhận (LMS-015): hiện nhãn "AI tạo".
+   * `onConfirm` có khi người xem sửa được hồ sơ: bấm để xác nhận đã kiểm tra và bỏ nhãn.
+   */
+  biographyAi?: { onConfirm?: () => void; confirming?: boolean };
 }) {
   const disabled = !editing;
   const setText = (key: TextKey) => (value: string) =>
@@ -913,16 +930,32 @@ export function ProfileSections({
                     {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Công khai/Riêng tư. */}
                     {input(field)}
                     <span className="order-first flex items-center justify-between gap-2">
-                      <span>
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
                         {field.label}
                         {REQUIRED.has(field.key) && " *"}
+                        {field.key === "biography" &&
+                          (form.biographyAiGenerated ?? Boolean(biographyAi)) && (
+                            <AiGeneratedBadge
+                              onConfirm={editing ? undefined : biographyAi?.onConfirm}
+                              confirming={biographyAi?.confirming}
+                            />
+                          )}
                       </span>
                       <span className="flex items-center gap-2">
                         {editing && (field.key === "biography" || field.key === "notes") && (
                           <AiAssistButton
                             field={field.key}
                             value={form[field.key]}
-                            onApply={setText(field.key)}
+                            onApply={(value, meta) =>
+                              setForm((current) => ({
+                                ...current,
+                                [field.key]: value,
+                                // Tiểu sử của thành viên do AI viết (trừ sửa chính tả): gắn nhãn "AI tạo".
+                                ...(field.key === "biography" && assistPerson && meta.action !== "proofread"
+                                  ? { biographyAiGenerated: true }
+                                  : {}),
+                              }))
+                            }
                             context={personContext(form)}
                             {...(field.key === "biography" && assistPerson ? { person: assistPerson } : {})}
                           />
@@ -944,6 +977,43 @@ export function ProfileSections({
           </section>
           );
         })}
+    </>
+  );
+}
+
+/**
+ * Nhãn "AI tạo" cạnh tiêu đề Tiểu sử (LMS-015). Có `onConfirm` thì kèm nút xác nhận đã kiểm tra.
+ * Nằm trong <label> của ô: bấm nút không được lan sang ô nhập.
+ */
+function AiGeneratedBadge({
+  onConfirm,
+  confirming = false,
+}: {
+  onConfirm?: () => void;
+  confirming?: boolean;
+}) {
+  return (
+    <>
+      <span
+        className="inline-flex items-center gap-1 rounded-full border border-[#e2c58f] bg-[#fdf6e8] px-2 py-0.5 text-xs font-semibold text-[#7a5016]"
+        title="Tiểu sử có phần do AI viết, chưa được xác nhận đã kiểm tra"
+      >
+        <Sparkles size={12} /> AI tạo
+      </span>
+      {onConfirm && (
+        <button
+          type="button"
+          disabled={confirming}
+          onClick={(event) => {
+            event.preventDefault();
+            onConfirm();
+          }}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border-control bg-surface px-2 py-0.5 text-xs font-semibold text-ink-soft hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {confirming ? <LoaderCircle size={12} className="animate-spin" /> : <Check size={12} />}
+          Xác nhận đã kiểm tra
+        </button>
+      )}
     </>
   );
 }

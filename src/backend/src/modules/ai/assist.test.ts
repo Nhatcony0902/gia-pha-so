@@ -16,6 +16,8 @@ import {
   pageFacts,
 } from "./assist.js";
 import { AssistService, type AssistTreeData } from "./assist.service.js";
+import { snapshotForAi } from "./ai-privacy.js";
+import { FamilyGraph } from "./family-graph.js";
 import { P, sampleGraph } from "./testing/sample-tree.js";
 
 describe("dựng prompt viết giúp", () => {
@@ -116,7 +118,7 @@ const failing = (status: number): ChatModel => ({
 });
 
 /** Quyền giả trên cây mẫu: trưởng họ hay không, sửa được những hồ sơ nào. */
-type FakeAccess = { isOwner?: boolean; editable?: string[] };
+type FakeAccess = { isOwner?: boolean; editable?: string[]; hideLiving?: boolean };
 
 function serviceWith(model: ChatModel, fake: FakeAccess = {}) {
   const calls = { reserved: 0, refunded: 0, models: [] as string[], prompts: [] as string[], loads: 0 };
@@ -142,7 +144,11 @@ function serviceWith(model: ChatModel, fake: FakeAccess = {}) {
   class TestService extends AssistService {
     protected override async treeData(): Promise<AssistTreeData> {
       calls.loads++;
-      const graph = sampleGraph();
+      const base = sampleGraph();
+      // Gia phả chọn ẩn chi tiết người còn sống với AI (LMS-023).
+      const graph = fake.hideLiving
+        ? new FamilyGraph(snapshotForAi(base.snapshot, { aiShareLivingDetails: false }, null), base.context)
+        : base;
       return {
         graph,
         tree: { originPlace: "Làng An Phú", originStory: null },
@@ -257,5 +263,56 @@ describe("AssistService", () => {
     assert.ok(!prompt.includes("ô đang trống"));
     assert.match(prompt, /Việc cần làm: Viết bản tóm tắt một nhánh của dòng họ từ dữ liệu gia phả\./);
     await assert.rejects(service.branchSummary("u", "t", { personId: "p-khac" }), NotFoundException);
+  });
+});
+
+describe("AI viết tiểu sử (LMS-015)", () => {
+  // Tên, năm sinh của chính người đó đi theo "thông tin trên trang" (context) như client gửi.
+  const bio = (personId: string, extra: Record<string, unknown> = {}) => ({
+    field: "biography" as const,
+    action: "draft" as const,
+    text: "",
+    context: { name: "Lê Đình Phúc", born: "1945" },
+    person: { treeId: "t", personId },
+    ...extra,
+  });
+
+  it("kiểu phả ký dùng mô tả phả ký; kiểu chỉ chọn được ở ô tiểu sử", async () => {
+    const { service, calls } = serviceWith(answering("Ông Lê Đình Phúc, đời thứ 2."), { editable: [P.phuc] });
+    await service.assist("u", bio(P.phuc, { style: "PHA_KY" }));
+    assert.equal(calls.models.length, 1);
+    const story = serviceWith(answering("Ông Phúc."), { editable: [P.phuc] });
+    await story.service.assist("u", bio(P.phuc));
+    await assert.rejects(
+      service.assist("u", { field: "notes", action: "draft", text: "abc", style: "PHA_KY" }),
+      /Chỉ ô tiểu sử mới chọn được kiểu viết/,
+    );
+  });
+
+  it("năm và tên riêng không có trong dữ liệu đã gửi thì cảnh báo; có thì không", async () => {
+    const { service } = serviceWith(
+      answering("Ông Lê Đình Phúc sinh năm 1945, là con của ông Lê Đình Khang. Năm 1968 ông lấy bà Nguyễn Thị Hoa."),
+      { editable: [P.phuc] },
+    );
+    const result = await service.assist("u", bio(P.phuc));
+    assert.deepEqual(result.warnings, [
+      { kind: "YEAR", text: "1968" },
+      { kind: "NAME", text: "Nguyễn Thị Hoa" },
+    ]);
+  });
+
+  it("không có cảnh báo thì không trả trường warnings; ô khác không kiểm", async () => {
+    const { service } = serviceWith(answering("Ông Lê Đình Phúc sinh năm 1945."), { editable: [P.phuc] });
+    assert.equal((await service.assist("u", bio(P.phuc))).warnings, undefined);
+    const notes = serviceWith(answering("Năm 1999 gặp Trần Văn Bình."));
+    const result = await notes.service.assist("u", { field: "notes", action: "draft", text: "ghi chú" });
+    assert.equal(result.warnings, undefined);
+  });
+
+  it("người còn sống bị ẩn chi tiết với AI thì báo detailsHidden", async () => {
+    const { service } = serviceWith(answering("Ông Lê Đình Phúc."), { editable: [P.phuc], hideLiving: true });
+    assert.equal((await service.assist("u", bio(P.phuc))).detailsHidden, true);
+    const dead = serviceWith(answering("Cụ Lê Đình Khang."), { isOwner: true, hideLiving: true });
+    assert.equal((await dead.service.assist("u", bio(P.khang))).detailsHidden, undefined);
   });
 });

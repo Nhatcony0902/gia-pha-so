@@ -342,5 +342,23 @@ export function toProfileDetail(
  */
 export function profileShapeOf(row: Partial<ProfileValues> & { fullName: unknown }) {
   const { saved: _saved, ...shape } = toProfileDetail(row, true);
-  return shape;
+  // Chỉ Person có cột này (LMS-015); UserProfile không có thì coi là false.
+  const aiGenerated = (row as { biographyAiGenerated?: unknown }).biographyAiGenerated;
+  return { ...shape, biographyAiGenerated: Boolean(aiGenerated) };
+}
+
+/**
+ * Nhãn "AI tạo" của tiểu sử (LMS-015), chỉ ghi vào Person. Gửi `biographyAiGenerated` thì lấy
+ * đúng giá trị đó (true khi lưu bản nháp AI, false khi xác nhận đã kiểm tra); xóa trắng tiểu sử
+ * thì luôn về false. Không gửi gì liên quan thì không đổi.
+ */
+export function biographyAiFlag(body: {
+  biography?: string | null;
+  biographyAiGenerated?: boolean | null;
+}): { biographyAiGenerated: boolean } | null {
+  if (body.biography !== undefined && !trimmed(body.biography))
+    return { biographyAiGenerated: false };
+  if (body.biographyAiGenerated !== undefined && body.biographyAiGenerated !== null)
+    return { biographyAiGenerated: Boolean(body.biographyAiGenerated) };
+  return null;
 }

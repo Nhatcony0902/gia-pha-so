@@ -253,6 +253,8 @@ export interface PersonSidebarDetail extends PersonNode {
   /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
   addressLocation: GeoPoint | null;
   biography: string | null;
+  /** Tiểu sử có phần do AI viết, chưa được xác nhận: hiện nhãn "AI tạo" (LMS-015). */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   /**
@@ -332,6 +334,8 @@ export type PersonUpdateInput = Partial<{
   /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
   addressLocation: GeoPoint | null;
   biography: string | null;
+  /** true khi lưu bản nháp AI; người sửa hồ sơ xác nhận đã kiểm tra thì gửi false (LMS-015). */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   avatarUrl: string | null;
@@ -1030,6 +1034,20 @@ export interface AiAssistRequest {
    * ("2026-12-06T09:00"), có thể chưa lưu.
    */
   event?: { treeId: string; eventId?: string; category?: EventCategory; startAt?: string };
+  /**
+   * Chỉ cho ô tiểu sử (LMS-015): STORY (mặc định) là văn xuôi tự nhiên, PHA_KY là mục phả ký
+   * theo lối gia phả truyền thống.
+   */
+  style?: BiographyStyle;
+}
+
+/** Kiểu bản nháp tiểu sử (LMS-015). */
+export type BiographyStyle = "STORY" | "PHA_KY";
+
+/** Năm hoặc tên riêng trong bản nháp mà không có trong dữ liệu gửi cho AI: cần người đọc kiểm tra. */
+export interface BiographyDraftWarning {
+  kind: "YEAR" | "NAME";
+  text: string;
 }
 
 /** Body của `POST /trees/{treeId}/ai/branch-summary`: tóm tắt nhánh do một người đứng đầu. */
@@ -1043,6 +1061,10 @@ export interface AiAssistResponse {
   text: string;
   /** Số lượt hỏi AI còn lại hôm nay (dùng chung với Hỏi đáp AI). */
   remainingToday: number;
+  /** Chỉ ô tiểu sử (LMS-015): năm, tên riêng trong bản viết không có trong dữ liệu gửi cho AI. */
+  warnings?: BiographyDraftWarning[];
+  /** Người này còn sống và dòng họ không chia sẻ chi tiết với AI (ADR-0008): bản viết chỉ dựa trên phần còn lại. */
+  detailsHidden?: boolean;
 }
 
 // ── Trích người và quan hệ từ ảnh, PDF gia phả (Task 21) ─────────────────
