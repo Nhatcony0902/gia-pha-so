@@ -55,6 +55,25 @@ Web (ChatPage) ──POST /api/trees/:treeId/chat {question, history}──▶ C
 - `search_content` trên pgvector luôn join `FamilyTreePerson` theo `treeId` đang hỏi, rồi lọc lại theo snapshot.
 - Câu trả lời cuối được kiểm tra: link `[Tên](/trees/…/persons/…)` tới người không thuộc dòng họ (id bịa, dòng họ khác, link ngoài) bị gỡ, chỉ giữ chữ. Những người còn link được trả trong `persons` để UI hiện "Hồ sơ liên quan".
 
+## Đồng ý và riêng tư (LMS-023, ADR-0008)
+
+- Gia phả **mặc định tắt AI**. Admin bật trên trang Hỏi đáp AI sau khi đọc dữ liệu nào được gửi sang Gemini (`PUT /api/trees/:treeId/chat/settings`). Chưa bật thì `POST /chat` trả `403 AI_CONSENT_REQUIRED` trước khi tải dữ liệu, không trừ hạn mức. Seed bật sẵn cho hai gia phả mẫu.
+- Mặc định **ẩn chi tiết người còn sống** (`aiShareLivingDetails = false`): `snapshotForAi()` trong `ai-privacy.ts` bỏ nghề nghiệp, nơi ở, tiểu sử và rút ngày sinh về năm, **trước khi** dựng `FamilyGraph`. Mọi tool, kết quả `search_content` và văn bản đem embed chỉ thấy bản đã ẩn. Hồ sơ của chính người hỏi và người đã mất giữ nguyên.
+- Người bị ẩn có `detailsHidden: true` trong kết quả tool. Khi có người bị ẩn, system prompt thêm `PRIVACY_RULES` để model nói "được ẩn theo cài đặt riêng tư" thay vì "gia phả chưa có".
+- Không bao giờ gửi điện thoại, email, địa chỉ, nhóm máu, mã định danh, ghi chú: `tree-snapshot.ts` không đọc các trường này.
+- Admin tắt AI thì xóa `PersonEmbedding` của mọi người trong gia phả.
+- `ai:chat`, `ai:eval` dùng cùng luật: gia phả chưa bật thì báo lỗi, chưa chia sẻ thì ẩn như server.
+- Nơi sinh, chức danh, học vấn (thêm vào snapshot cho tiểu sử AI) cũng bị ẩn với người còn sống.
+
+## AI viết tiểu sử (LMS-015)
+
+- Trang hồ sơ, mục "Tiểu sử và ghi chú": Admin bấm **AI viết tiểu sử**, chọn *Tiểu sử* (văn xuôi 1–3 đoạn) hoặc *Phả ký* (đoạn ngắn theo lối gia phả: tên gọi khác, đời, con thứ mấy của ai, sinh mất, an táng, vợ chồng, các con). Bản nháp hiện trong ô sửa được; bấm **Lưu vào hồ sơ** mới ghi (qua `PATCH` person). Đang ở chế độ chỉnh sửa hồ sơ thì ẩn nút.
+- `POST /api/trees/:treeId/persons/:personId/biography/draft` (`biography.service.ts`): cùng cổng đồng ý và `snapshotForAi` như chat. Model nhận **một bộ dữ kiện JSON** dựng từ `FamilyGraph` (`biographyFacts`), không có tool. Ngày đã định dạng sẵn theo độ chính xác ("năm 1908", "ngày 12 tháng 3 năm 1905"); prompt cấm tự đổi âm lịch, tính ngày giỗ, suy diễn hoàn cảnh.
+- Chống bịa: `checkDraft` dò mọi năm và cụm tên viết hoa (bỏ chữ xưng hô đầu cụm) không có trong dữ kiện, trả `warnings` để giao diện hiện "Kiểm tra lại". Chỉ là lưới an toàn: không bắt được câu suy diễn không chứa năm hay tên.
+- Lưu bản nháp thì `Person.biographyAiGenerated = true`: hồ sơ và thanh bên ở trang cây hiện nhãn **"AI tạo"**. Admin bấm **Xác nhận đã kiểm tra** để bỏ nhãn.
+- Gọi Gemini một lần (không stream), temperature 0,2. Lỗi tạm thời thì thử lại; quá hạn 30 s hoặc hết quota ngày thì chuyển ngay sang model dự phòng (model đang treo thường treo tiếp).
+- Đánh giá: `npm run ai:biography-eval -w @family-tree/api` viết 13 bản nháp trên 12 hồ sơ mẫu Lê Đình (có người còn sống ở chế độ ẩn), ghi `docs/ai/eval-results/<ngày>-biography-<model>.md`. Kết quả 29/11 (model dự phòng): 2/13 bản có một câu suy diễn nhỏ, văn phong 4,0/5.
+
 ## Vector search (pgvector)
 
 - Bảng `PersonEmbedding(personId, model, contentHash, embedding vector(768))`, một dòng cho mỗi người có tiểu sử/nghề nghiệp/nơi ở. Đọc ghi bằng raw SQL vì Prisma chưa hỗ trợ kiểu `vector`.
@@ -72,6 +91,7 @@ Web (ChatPage) ──POST /api/trees/:treeId/chat {question, history}──▶ C
 | Token đầu vào cộng dồn mỗi câu hỏi | 60 000 | `DEFAULT_MAX_INPUT_TOKENS` |
 | Số câu hỏi mỗi tài khoản mỗi ngày | 50 | `AI_DAILY_QUESTION_LIMIT` |
 | Số ảnh gửi kèm mỗi tài khoản mỗi ngày | 10 (0 = tắt) | `AI_DAILY_IMAGE_LIMIT` |
+| Bản nháp tiểu sử mỗi tài khoản mỗi ngày | 20 | `AI_DAILY_BIOGRAPHY_LIMIT` |
 | Ảnh gửi kèm | 1 ảnh/câu, JPEG/PNG/WebP ≤ 1.5 MB, body route chat ≤ 3 MB | `chat-image.ts` |
 | Tần suất | 10 câu/phút | `@Throttle` ở `ChatController` |
 
@@ -83,12 +103,13 @@ Free tier của Gemini hay trả `503` ("model is currently experiencing high de
 
 - Mỗi lượt gọi model trong `runFamilyAgent` được thử lại khi gặp lỗi tạm thời: `429`, `500`, `502`, `503`, `504`, lỗi mạng (`fetch failed`, `ECONNRESET`, `ETIMEDOUT`…). Lỗi `400`/`401`/`403`/`404` và người dùng hủy thì không thử lại.
 - Thử lại cả khi stream đứt giữa chừng. Phần chữ đã stream bị bỏ bằng sự kiện `discard`, rồi lượt đó được gọi lại từ đầu.
+- Gemini có lúc giữ kết nối mà không trả gì, hay gặp ngay sau một lần `503`. Ngày 23/11 có một lần thử lại treo hơn 100 s và giao diện kẹt ở "Đang suy nghĩ…". Vì vậy mỗi bước (chờ kết nối, chờ từng chunk) có hạn `timeoutMs`. Quá hạn thì lần gọi đó bị hủy (đóng kết nối) và tính là lỗi tạm thời, nên được thử lại hoặc chuyển sang model dự phòng như trên.
 - Hết lượt thử với model chính, hoặc gặp `429` hết quota trong ngày, thì chuyển sang `GEMINI_CHAT_FALLBACK_MODEL` (nếu có đặt) và dùng model đó đến hết câu hỏi. Quota free tier tính riêng theo từng model nên nên chọn model khác, ví dụ bản `-lite`.
 
-| | Số lần gọi mỗi model | Chờ giữa các lần |
-| --- | --- | --- |
-| Web (`WEB_RETRY`) | 3 | 1 s, 2 s |
-| `ai:chat`, `ai:eval` (`CLI_RETRY`) | 4 | 10 s, 20 s, 40 s |
+| | Số lần gọi mỗi model | Chờ giữa các lần | Hạn chờ mỗi chunk |
+| --- | --- | --- | --- |
+| Web (`WEB_RETRY`) | 3 | 1 s, 2 s | 30 s |
+| `ai:chat`, `ai:eval` (`CLI_RETRY`) | 4 | 10 s, 20 s, 40 s | 90 s |
 
 Log server ghi `retries=` và `model=` khi có thử lại hoặc đổi model. Báo cáo `ai:eval` ghi số câu phải gọi lại và số câu dùng model dự phòng.
 
@@ -100,8 +121,9 @@ Lưu ý: khi đổi sang model dự phòng giữa một câu hỏi đã gọi to
 
 | File | Vai trò |
 | --- | --- |
-| `ai.module.ts`, `chat.controller.ts` | Module Nest, `GET`/`POST /trees/:treeId/chat` |
-| `chat.service.ts` | Quyền, hạn mức, dựng dữ liệu, gọi agent |
+| `ai.module.ts`, `chat.controller.ts` | Module Nest, `GET`/`POST /trees/:treeId/chat`, `PUT /trees/:treeId/chat/settings` |
+| `chat.service.ts` | Quyền, đồng ý AI, hạn mức, dựng dữ liệu, gọi agent |
+| `ai-privacy.ts` | Cổng đồng ý và ẩn chi tiết người còn sống trước khi gửi sang AI (LMS-023) |
 | `chat-image.ts` | Kiểm tra ảnh gửi kèm: magic bytes, dung lượng, khớp `mimeType` |
 | `chat.dto.ts` | Kiểm tra body (dùng `ValidationPipe({ expectedType })`, xem ghi chú bên dưới) |
 | `sse.ts` | Ghi luồng SSE, heartbeat 15 s, hủy khi client ngắt |
@@ -115,8 +137,10 @@ Lưu ý: khi đổi sang model dự phòng giữa một câu hỏi đã gọi to
 | `retry.ts` | Phân loại lỗi tạm thời, chính sách thử lại cho web và CLI |
 | `eval/questions.ts` | 34 câu hỏi đánh giá kèm đáp án (4 câu kèm ảnh trong `eval/fixtures/`) |
 | `cli/chat.ts`, `cli/eval.ts` | Lệnh `ai:chat`, `ai:eval` |
+| `biography.ts`, `biography.service.ts`, `biography.controller.ts` | AI viết tiểu sử (LMS-015): dữ kiện, prompt, `checkDraft`, gọi Gemini có thử lại |
+| `cli/biography-eval.ts` | Lệnh `ai:biography-eval` |
 
-Frontend: `src/frontend/src/features/chatbot/` (`api.ts` đọc SSE, `useChat.ts` quản lý hội thoại, `ChatMarkdown.tsx` hiển thị câu trả lời, `speech.ts` + `useSpeech.ts` đọc thành tiếng, `image.ts` nén ảnh gửi kèm) và `src/frontend/src/pages/ChatPage.tsx`. Hội thoại giữ trong `sessionStorage` theo gia phả.
+Frontend: `src/frontend/src/features/chatbot/` (`api.ts` đọc SSE, `useChat.ts` quản lý hội thoại, `ChatMarkdown.tsx` hiển thị câu trả lời, `speech.ts` + `useSpeech.ts` đọc thành tiếng, `image.ts` nén ảnh gửi kèm, `dictation.ts` + `useDictation.ts` hỏi bằng giọng nói) và `src/frontend/src/pages/ChatPage.tsx`. Hội thoại giữ trong `sessionStorage` theo gia phả.
 
 ## Hỏi bằng ảnh (LMS-019, ADR-0006)
 
@@ -136,11 +160,24 @@ Frontend: `src/frontend/src/features/chatbot/` (`api.ts` đọc SSE, `useChat.ts
 - Trước khi đọc: bỏ markdown và đường link, "1905 – 1988" thành "1905 đến 1988", `05/03/1988` thành "ngày 5 tháng 3 năm 1988", mỗi mục danh sách là một câu. Câu dài cắt thành đoạn ≤ 180 ký tự và đọc lần lượt, vì Chrome hay tự ngắt khi đọc một đoạn dài.
 - Tự dừng khi hỏi câu mới, bấm Cuộc trò chuyện mới hoặc rời trang. Safari iOS chỉ cho đọc sau thao tác của người dùng, nên lúc bấm gửi có "mồi" một utterance rỗng để lần tự đọc sau đó không bị chặn.
 
+## Hỏi bằng giọng nói (LMS-021, ADR-0007)
+
+- Nút 🎤 cạnh nút Gửi. Dùng `SpeechRecognition` (hoặc `webkitSpeechRecognition`) của trình duyệt với `lang = "vi-VN"`. Không gọi backend, không tốn request Gemini.
+- Cách nghe lấy từ P-147 (GlucoCare): nghe liên tục (`continuous`), chỉ tự dừng sau **2,5 s** không có chữ mới (người lớn tuổi hay ngừng giữa câu), tối đa **30 s**. Bấm nút lần nữa thì dừng và vẫn giữ phần vừa nói.
+- Chữ hiện dần trong ô câu hỏi khi đang nói (`interimResults`), nối sau chữ đã gõ sẵn. Chrome Android hay lặp câu trước ở đầu đoạn sau, `transcriptOf` chỉ giữ bản dài hơn.
+- Trong lúc nghe hiện lời nhắc (đưa máy sát miệng, nói chậm và rõ, nói xong tự dừng) và câu quyền riêng tư. Đoạn đã chốt có độ tin cậy dưới 0,6 thì nhắc đọc lại chữ, nhất là tên người.
+- **Không tự gửi**: người dùng xem, sửa tên người rồi bấm Gửi. Gửi câu hỏi hoặc tự gõ trong lúc đang nghe thì micro tắt và kết quả về muộn bị bỏ.
+- Bật micro thì dừng giọng đọc, và không tự đọc câu trả lời khi đang nghe, để micro không thu giọng đọc.
+- Nút khóa cùng điều kiện với ô hỏi: gia phả chưa bật AI (LMS-023) hoặc hết lượt hỏi thì không nghe.
+- Firefox không có API thì ẩn nút. Lỗi (`not-allowed`, `audio-capture`, `no-speech`, `network`, không hỗ trợ tiếng Việt) hiện lời nhắn tiếng Việt cạnh ô nhập (`dictationErrorMessage`).
+- Âm thanh được trình duyệt gửi tới máy chủ nhận dạng của hãng (Chrome: Google, Edge: Microsoft, Safari: Apple hoặc nhận dạng trên máy). Cần HTTPS hoặc localhost.
+- Code: `features/chatbot/dictation.ts`, `useDictation.ts`, `pages/ChatPage.tsx`. Test: `dictation.test.ts` (`npm test` trong `src/frontend/`).
+
 **Ghi chú về validate:** backend chạy bằng `tsx` (esbuild) nên không có decorator metadata. `ValidationPipe` toàn cục không biết kiểu của `@Body()` và bỏ qua kiểm tra. Endpoint chat truyền `expectedType` để chắc chắn được kiểm tra.
 
 ## Kiểm thử
 
-- `npm test` (trong `src/backend/`): tool, vòng lặp agent với model giả dạng stream (thứ tự sự kiện, `discard`, hủy, trần token, lịch sử), làm sạch link, quyền và hạn mức của `ChatService`, định dạng SSE và ngắt kết nối, kế hoạch đồng bộ embedding, câu SQL tìm kiếm có lọc dòng họ, validate DTO, thử lại và đổi model dự phòng khi Gemini lỗi tạm thời (`retry.test.ts`).
+- `npm test` (trong `src/backend/`): tool, vòng lặp agent với model giả dạng stream (thứ tự sự kiện, `discard`, hủy, trần token, lịch sử), làm sạch link, quyền và hạn mức của `ChatService`, định dạng SSE và ngắt kết nối, kế hoạch đồng bộ embedding, câu SQL tìm kiếm có lọc dòng họ, validate DTO, thử lại và đổi model dự phòng khi Gemini lỗi tạm thời hoặc treo quá hạn (`retry.test.ts`), dữ kiện, chống bịa, quyền và hạn mức của tiểu sử AI (`biography.test.ts`).
 - Kiểm thử thủ công end-to-end đã chạy với một server Gemini giả (đặt `GEMINI_BASE_URL`): stream qua proxy Vite không bị dồn buffer; `400`/`401`/`404`/`429` đúng; link bịa bị gỡ; trang chat trên desktop và mobile 390 px (không tràn ngang), dừng giữa chừng rồi hỏi lại, lỗi dịch vụ AI hiện thông báo kèm nút Hỏi lại.
 
 ## Bộ câu hỏi đánh giá
