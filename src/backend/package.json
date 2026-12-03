@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\" \"prisma/**/*.test.ts\"",
     "test:db": "node --env-file=.env --import tsx --test \"src/**/*.db.test.ts\"",

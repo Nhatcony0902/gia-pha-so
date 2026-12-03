@@ -1,25 +1,38 @@
-# Hệ thống quản lý gia phả số
+# Gia Phả Số
 
-Nền tảng số hóa gia phả (Digital Family Tree & Genealogy Platform): lưu trữ, trực quan hóa và khai thác phả hệ dòng họ, kết hợp trực quan hóa đồ thị, thuật toán tìm quan hệ, AI tạo sinh và cộng tác nhiều người dùng.
+Ứng dụng web số hóa gia phả: hồ sơ thành viên, sơ đồ phả hệ, sự kiện và kho tư liệu, nhiều người cùng đóng góp có phân quyền, xuất cuốn gia phả PDF, và chatbot AI trả lời câu hỏi về gia phả.
 
-Tài liệu gốc: `docs/tai-lieu-du-an-gia-pha-so.docx` (v1.0).
+## Chạy nhanh
 
-## Cấu trúc repo
+Cần Node.js 22+, npm 10+ và Docker.
 
-| Thư mục | Ý nghĩa |
-|---|---|
-| `specs/` | Đặc tả sản phẩm & nghiệp vụ: domain, tính năng, API contracts |
-| `adrs/` | Architecture Decision Records – các quyết định kiến trúc, công nghệ, quy ước |
-| `planning/` | Kế hoạch sản phẩm, backlog, sprint plan, timeline |
-| `tasks/` | User stories / tasks theo sprint, trạng thái, owner |
-| `src/` | Mã nguồn dự án |
-| `docs/` | Tài liệu hướng dẫn, runbook, how-to, sơ đồ kiến trúc |
+```bash
+cp src/.env.example src/.env
+cp src/backend/.env.example src/backend/.env
+docker compose up -d
+cd src && npm ci && npm run db:setup && npm run dev
+```
 
-> **Một repo – một nguồn sự thật.** Git không chỉ để lưu code mà để lưu ý tưởng → quyết định → kế hoạch → context, để team và AI làm việc hiệu quả.
+Mở http://localhost:5173, đăng nhập `admin@example.com` / `abcd1234`.
 
-## Bắt đầu
+Chi tiết (Windows, khóa Gemini / Cloudinary, tài khoản mẫu, lỗi thường gặp): [docs/getting-started.md](docs/getting-started.md).
 
-- Đọc `AGENTS.md` để nắm luật chơi cho AI & team.
-- Đọc `specs/product-vision.md` để hiểu mục tiêu sản phẩm.
-- Đọc `planning/team-plan.md` để nắm kế hoạch 14 tuần và phân công FE/BE.
-- Xem hướng dẫn chạy dự án trong thư mục `docs/`.
+## Công nghệ
+
+- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, TanStack Query, React Flow + ELK
+- **Backend:** NestJS 11, Prisma 6, PostgreSQL 16 + pgvector
+- **Dịch vụ ngoài:** Google Gemini (AI), Cloudinary (lưu file), Google Sign-In
+
+## Cấu trúc
+
+```
+docs/
+  getting-started.md   Cài đặt và chạy
+  user-guide/          Hướng dẫn sử dụng (chatbot đọc các bài này)
+src/                   Workspace npm: mọi lệnh npm chạy ở đây
+  backend/             API NestJS; prisma/ chứa schema, migration, dữ liệu mẫu
+  frontend/            Ứng dụng React
+  shared/              Logic dùng chung (ngày âm lịch, quy tắc gia phả, xưng hô)
+```
+
+Test nằm trong thư mục `__tests__/` của từng module.
