@@ -11,8 +11,13 @@ import {
   atDay,
   DEMO_PDF_URL,
   DEMO_VIDEO_URL,
+  demoDocumentInfo,
+  demoImageInfo,
   demoImageUrl,
+  demoVideoInfo,
+  type DemoDocument,
   type DemoImage,
+  type DemoVideo,
   type SeedEnv,
 } from "./helpers.js";
 import { A, TREE_A } from "./sample-trees.js";
@@ -35,11 +40,13 @@ export const EVENTS = {
   royalWedding: "seed-ev-royal-wedding",
 } as const;
 
-type EventSeed = {
+export type EventCategorySeed = "DEATH_ANNIVERSARY" | "REUNION" | "CEREMONY" | "WEDDING" | "BIRTHDAY" | "MEETING" | "OTHER";
+
+export type EventSeed = {
   id: string;
   treeId: string;
   title: string;
-  category: "DEATH_ANNIVERSARY" | "REUNION" | "CEREMONY" | "WEDDING" | "BIRTHDAY" | "MEETING" | "OTHER";
+  category: EventCategorySeed;
   description?: string;
   location?: string;
   cover?: DemoImage;
@@ -217,9 +224,14 @@ function eventSeeds(now: Date): EventSeed[] {
   ];
 }
 
-async function seedEvents(env: SeedEnv) {
+/** Ghi sự kiện và khách mời theo id cố định (chạy lại seed thì ghi đè). */
+export async function writeEvents(env: SeedEnv, events: EventSeed[]) {
   const { prisma, now } = env;
-  for (const event of eventSeeds(now)) {
+  for (const event of events) {
+    if (event.endAt && event.endAt <= event.startAt)
+      throw new Error(`Seed: sự kiện ${event.id} kết thúc trước khi bắt đầu`);
+    if (event.title.length > 200 || (event.description?.length ?? 0) > 5000 || (event.location?.length ?? 0) > 500)
+      throw new Error(`Seed: sự kiện ${event.id} vượt giới hạn độ dài của giao diện`);
     const started = event.startAt <= now;
     const ended = event.endAt ? event.endAt <= now : started;
     const data = {
@@ -259,7 +271,7 @@ async function seedEvents(env: SeedEnv) {
 
 // ── Tư liệu ─────────────────────────────────────────────────────────────────
 
-type AssetSeed = {
+export type AssetSeed = {
   id: string;
   kind: "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK";
   source: "ARCHIVE" | "EVENT" | "PROFILE";
@@ -271,6 +283,10 @@ type AssetSeed = {
   title?: string;
   description?: string;
   image?: DemoImage;
+  /** Video mẫu. Mặc định "dog". */
+  video?: DemoVideo;
+  /** Tài liệu mẫu. Mặc định PDF công khai, hoặc DOCX riêng tư nếu `isPrivate`. */
+  document?: DemoDocument;
   url?: string;
   isPrivate?: boolean;
   takenAt?: Date;
@@ -282,7 +298,9 @@ type AssetSeed = {
   people?: string[];
   /** Sự kiện được gắn (với tư liệu của kho). */
   events?: string[];
+  /** Ngày tải lên, tính lùi từ lúc chạy seed. Bỏ qua nếu có `createdAt`. */
   createdDaysAgo: number;
+  createdAt?: Date;
 };
 
 export const ASSETS = {
@@ -565,39 +583,21 @@ function assetSeeds(): AssetSeed[] {
   ];
 }
 
-const IMAGE_SIZE: Record<DemoImage, [number, number, number]> = {
-  sample: [864, 576, 120_253],
-  couple: [1600, 1067, 245_410],
-  woman: [1200, 1600, 198_320],
-  lady: [1024, 1536, 176_004],
-  bike: [1920, 1280, 402_115],
-  kitten: [1280, 853, 156_731],
-  horses: [1920, 1280, 388_902],
-  beach: [2048, 1365, 512_877],
-  mountain: [1920, 1080, 301_456],
-};
-
 function assetData(asset: AssetSeed, now: Date) {
-  const createdAt = new Date(now.getTime() - asset.createdDaysAgo * 86_400_000);
+  const createdAt = asset.createdAt ?? new Date(now.getTime() - asset.createdDaysAgo * 86_400_000);
   const folder = asset.treeId ? `trees/${asset.treeId}` : asset.personId ? `persons/${asset.personId}` : `users/${asset.ownerUserId}`;
   const publicId = asset.kind === "LINK" ? null : `seed/gia-pha-so/${folder}/${asset.id}`;
   let file: Partial<Prisma.AssetUncheckedCreateInput> = {};
-  if (asset.kind === "IMAGE") {
-    const [width, height, bytes] = IMAGE_SIZE[asset.image!];
-    file = { url: demoImageUrl(asset.image!), resourceType: "image", mimeType: "image/jpeg", format: "jpg", width, height, bytes };
-  } else if (asset.kind === "VIDEO")
-    file = { url: asset.url!, resourceType: "video", mimeType: "video/mp4", format: "mp4", width: 640, height: 360, bytes: 1_235_478 };
-  else if (asset.kind === "DOCUMENT")
-    file = asset.isPrivate
-      ? {
-          url: `https://res.cloudinary.com/demo/raw/private/${publicId}.docx`,
-          resourceType: "raw",
-          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          format: "docx",
-          bytes: 84_512,
-        }
-      : { url: asset.url!, resourceType: "image", mimeType: "application/pdf", format: "pdf", bytes: 433_994 };
-  else file = { url: asset.url!, resourceType: null };
+  if (asset.kind === "IMAGE") file = { ...demoImageInfo(asset.image!), resourceType: "image" };
+  else if (asset.kind === "VIDEO") {
+    // `url` cũ của seed luôn là DEMO_VIDEO_URL (video "dog").
+    const { url, format, mimeType, bytes } = demoVideoInfo(asset.video ?? "dog");
+    file = { url, resourceType: "video", mimeType, format, bytes };
+  } else if (asset.kind === "DOCUMENT") {
+    // Mặc định: PDF công khai; `isPrivate` không chỉ rõ file thì là DOCX riêng tư (file giả).
+    const info = demoDocumentInfo(asset.document ?? (asset.isPrivate ? "docx-private" : "pdf"), publicId!);
+    file = { ...info, url: info.isPrivate || !asset.url ? info.url : asset.url };
+  } else file = { url: asset.url!, resourceType: null };
   return {
     kind: asset.kind,
     source: asset.source,
@@ -611,7 +611,7 @@ function assetData(asset: AssetSeed, now: Date) {
     url: file.url!,
     publicId,
     resourceType: file.resourceType ?? null,
-    isPrivate: asset.isPrivate ?? false,
+    isPrivate: file.isPrivate ?? asset.isPrivate ?? false,
     mimeType: file.mimeType ?? null,
     format: file.format ?? null,
     bytes: file.bytes ?? null,
@@ -637,19 +637,90 @@ function checkAsset(asset: AssetSeed) {
   if (!ok) throw new Error(`Seed: tư liệu ${asset.id} sai nguồn ${asset.source}`);
 }
 
+/** Ghi tư liệu, người và sự kiện được gắn theo id cố định (chạy lại seed thì ghi đè). */
+export async function writeAssets(env: SeedEnv, assets: AssetSeed[]) {
+  const { prisma, now } = env;
+  assets.forEach(checkAsset);
+  // Ghi theo lô trong một giao dịch: nhanh hơn nhiều khi có hàng nghìn tư liệu.
+  const BATCH = 200;
+  for (let start = 0; start < assets.length; start += BATCH) {
+    const batch = assets.slice(start, start + BATCH);
+    const ids = batch.map((asset) => asset.id);
+    await prisma.$transaction([
+      ...batch.map((asset) => {
+        const data = assetData(asset, now);
+        return prisma.asset.upsert({ where: { id: asset.id }, update: data, create: { id: asset.id, ...data } });
+      }),
+      prisma.assetPerson.deleteMany({ where: { assetId: { in: ids } } }),
+      prisma.assetPerson.createMany({
+        data: batch.flatMap((asset) => (asset.people ?? []).map((personId) => ({ assetId: asset.id, personId }))),
+        skipDuplicates: true,
+      }),
+      prisma.assetEvent.deleteMany({ where: { assetId: { in: ids } } }),
+      prisma.assetEvent.createMany({
+        data: batch.flatMap((asset) => (asset.events ?? []).map((eventId) => ({ assetId: asset.id, eventId }))),
+        skipDuplicates: true,
+      }),
+    ]);
+  }
+}
+
+const BOOK_SECTION_NAMES = ["intro", "charts", "entries", "deaths", "rules", "index"] as const;
+
+/** Một cuốn gia phả PDF đã tạo. File giả: hiện trong danh sách, tải về sẽ báo lỗi. */
+export type BookSeed = {
+  id: string;
+  treeId: string;
+  name: string;
+  paperSize: "A4" | "A3";
+  maxGenerations: number;
+  chartDirection: "vertical" | "horizontal";
+  /** Thứ tự trong mảng là thứ tự in. */
+  sections: Array<(typeof BOOK_SECTION_NAMES)[number]>;
+  includePhotos: boolean;
+  pageCount: number;
+  bytes: number;
+  /** null: người tạo đã xóa tài khoản. */
+  createdById: string | null;
+  /** Tạo cách lúc chạy seed bao nhiêu ngày (được dùng số lẻ). */
+  days: number;
+};
+
+/** Ghi cuốn gia phả PDF theo id cố định, kiểm tra đúng ràng buộc như khi tạo trên giao diện. */
+export async function writeBooks(env: SeedEnv, books: BookSeed[]) {
+  const { prisma, now } = env;
+  for (const book of books) {
+    const valid =
+      book.name.trim().length > 0 &&
+      book.name.length <= 150 &&
+      book.maxGenerations >= 2 &&
+      book.maxGenerations <= 10 &&
+      book.sections.length > 0 &&
+      new Set(book.sections).size === book.sections.length &&
+      book.pageCount > 0 &&
+      book.bytes > 0;
+    if (!valid) throw new Error(`Seed: cuốn gia phả ${book.id} không hợp lệ`);
+    const data = {
+      treeId: book.treeId,
+      name: book.name,
+      publicId: `seed/gia-pha-so/trees/${book.treeId}/books/${book.id}.pdf`,
+      bytes: book.bytes,
+      pageCount: book.pageCount,
+      paperSize: book.paperSize,
+      maxGenerations: book.maxGenerations,
+      chartDirection: book.chartDirection,
+      sections: [...book.sections],
+      includePhotos: book.includePhotos,
+      createdById: book.createdById,
+      createdAt: new Date(now.getTime() - book.days * 86_400_000),
+    };
+    await prisma.familyBookFile.upsert({ where: { id: book.id }, update: data, create: { id: book.id, ...data } });
+  }
+}
+
 async function seedAssets(env: SeedEnv) {
   const { prisma, now } = env;
-  for (const asset of assetSeeds()) {
-    checkAsset(asset);
-    const data = assetData(asset, now);
-    await prisma.asset.upsert({ where: { id: asset.id }, update: data, create: { id: asset.id, ...data } });
-    await prisma.assetPerson.deleteMany({ where: { assetId: asset.id } });
-    if (asset.people?.length)
-      await prisma.assetPerson.createMany({ data: asset.people.map((personId) => ({ assetId: asset.id, personId })) });
-    await prisma.assetEvent.deleteMany({ where: { assetId: asset.id } });
-    if (asset.events?.length)
-      await prisma.assetEvent.createMany({ data: asset.events.map((eventId) => ({ assetId: asset.id, eventId })) });
-  }
+  await writeAssets(env, assetSeeds());
 
   const albums = [
     { id: "seed-album-a-gia-dinh", treeId: TREE_A.id, name: "Ảnh gia đình", description: "Album của Cây mẫu A.", cover: ASSETS.aFamily, assets: [ASSETS.aFamily], createdById: U.owner, days: 29 },
@@ -677,9 +748,10 @@ async function seedAssets(env: SeedEnv) {
   }
 
   // Cuốn gia phả PDF đã tạo (file giả: hiện trong danh sách, tải về sẽ báo lỗi).
-  const books = [
+  await writeBooks(env, [
     {
       id: "seed-book-pham-day-du",
+      treeId: PHAM.id,
       name: "Gia phả họ Phạm – bản đầy đủ",
       paperSize: "A4",
       maxGenerations: 5,
@@ -693,6 +765,7 @@ async function seedAssets(env: SeedEnv) {
     },
     {
       id: "seed-book-pham-rut-gon",
+      treeId: PHAM.id,
       name: "Sơ đồ 3 đời (khổ A3)",
       paperSize: "A3",
       maxGenerations: 3,
@@ -704,27 +777,10 @@ async function seedAssets(env: SeedEnv) {
       createdById: U.phamKhanh,
       days: 2,
     },
-  ];
-  for (const book of books) {
-    const data = {
-      treeId: PHAM.id,
-      name: book.name,
-      publicId: `seed/gia-pha-so/trees/${PHAM.id}/books/${book.id}.pdf`,
-      bytes: book.bytes,
-      pageCount: book.pageCount,
-      paperSize: book.paperSize,
-      maxGenerations: book.maxGenerations,
-      chartDirection: book.chartDirection,
-      sections: book.sections,
-      includePhotos: book.includePhotos,
-      createdById: book.createdById,
-      createdAt: new Date(now.getTime() - book.days * 86_400_000),
-    };
-    await prisma.familyBookFile.upsert({ where: { id: book.id }, update: data, create: { id: book.id, ...data } });
-  }
+  ]);
 }
 
 export async function seedContent(env: SeedEnv) {
-  await seedEvents(env);
+  await writeEvents(env, eventSeeds(env.now));
   await seedAssets(env);
 }

@@ -521,23 +521,129 @@ export async function personCodes(prisma: PrismaClient, treeId: string) {
 /**
  * Ảnh, video, PDF mẫu công khai của tài khoản `demo` trên Cloudinary: trình duyệt tải thẳng, ảnh
  * thu nhỏ tạo được như ảnh thật. Seed không gọi dịch vụ nào, chỉ lưu đường dẫn.
+ * Kích thước và dung lượng đo từ file thật (fl_getinfo, Content-Length) tháng 12/2026.
  */
-export const DEMO_IMAGES = [
-  "sample",
-  "couple",
-  "woman",
-  "lady",
-  "bike",
-  "kitten",
-  "horses",
-  "beach",
-  "mountain",
-] as const;
-export type DemoImage = (typeof DEMO_IMAGES)[number];
-export const demoImageUrl = (name: DemoImage) =>
-  `https://res.cloudinary.com/demo/image/upload/${name}.jpg`;
-export const DEMO_VIDEO_URL = "https://res.cloudinary.com/demo/video/upload/dog.mp4";
-export const DEMO_PDF_URL = "https://res.cloudinary.com/demo/image/upload/sample.pdf";
+const CLOUDINARY_DEMO = "https://res.cloudinary.com/demo";
+
+type DemoImageFile = { file: string; width: number; height: number; bytes: number };
+export const DEMO_IMAGE_FILES = {
+  sample: { file: "sample.jpg", width: 864, height: 576, bytes: 109_669 },
+  couple: { file: "couple.jpg", width: 400, height: 300, bytes: 206_960 },
+  woman: { file: "woman.jpg", width: 1000, height: 688, bytes: 582_249 },
+  lady: { file: "lady.jpg", width: 667, height: 1000, bytes: 752_723 },
+  bike: { file: "bike.jpg", width: 2000, height: 1333, bytes: 475_687 },
+  kitten: { file: "kitten.jpg", width: 850, height: 565, bytes: 540_301 },
+  horses: { file: "horses.jpg", width: 1600, height: 1067, bytes: 352_851 },
+  beach: { file: "beach.jpg", width: 1800, height: 1200, bytes: 806_312 },
+  mountain: { file: "mountain.jpg", width: 1365, height: 2048, bytes: 315_595 },
+  "cld-sample": { file: "cld-sample.jpg", width: 1870, height: 1250, bytes: 476_846 },
+  "cld-sample-2": { file: "cld-sample-2.jpg", width: 1870, height: 1250, bytes: 592_235 },
+  "cld-sample-3": { file: "cld-sample-3.jpg", width: 1870, height: 1250, bytes: 905_834 },
+  "cld-sample-4": { file: "cld-sample-4.jpg", width: 1870, height: 1250, bytes: 818_600 },
+  "cld-sample-5": { file: "cld-sample-5.jpg", width: 1870, height: 1250, bytes: 379_132 },
+  dog: { file: "dog.jpg", width: 3000, height: 2000, bytes: 537_666 },
+  flowers: { file: "flowers.jpg", width: 5034, height: 2653, bytes: 1_787_878 },
+  "yellow-tulip": { file: "yellow_tulip.jpg", width: 1024, height: 683, bytes: 175_645 },
+  "face-top": { file: "face_top.jpg", width: 283, height: 424, bytes: 64_298 },
+  "family-bench": { file: "family_bench.jpg", width: 850, height: 565, bytes: 716_251 },
+  "nature-mountains": { file: "samples/landscapes/nature-mountains.jpg", width: 3000, height: 2000, bytes: 3_171_453 },
+  "smiling-man": { file: "samples/people/smiling-man.jpg", width: 849, height: 565, bytes: 338_794 },
+  dessert: { file: "samples/food/dessert.jpg", width: 1220, height: 813, bytes: 125_888 },
+  "architecture-signs": { file: "samples/landscapes/architecture-signs.jpg", width: 3000, height: 2000, bytes: 945_255 },
+  bicycle: { file: "samples/people/bicycle.jpg", width: 2889, height: 1926, bytes: 1_130_015 },
+  "boy-snow-hoodie": { file: "samples/people/boy-snow-hoodie.jpg", width: 1777, height: 1332, bytes: 581_238 },
+  "beach-boat": { file: "samples/landscapes/beach-boat.jpg", width: 2600, height: 1950, bytes: 1_235_823 },
+  "girl-urban-view": { file: "samples/landscapes/girl-urban-view.jpg", width: 2048, height: 1252, bytes: 372_778 },
+  "kitchen-bar": { file: "samples/people/kitchen-bar.jpg", width: 1220, height: 813, bytes: 154_151 },
+  jazz: { file: "samples/people/jazz.jpg", width: 3000, height: 1993, bytes: 695_548 },
+  cat: { file: "samples/animals/cat.jpg", width: 768, height: 1024, bytes: 92_690 },
+  "sample-png": { file: "sample.png", width: 864, height: 576, bytes: 688_611 },
+  "sample-webp": { file: "sample.webp", width: 864, height: 576, bytes: 46_116 },
+  "sample-gif": { file: "sample.gif", width: 864, height: 576, bytes: 377_733 },
+} satisfies Record<string, DemoImageFile>;
+export type DemoImage = keyof typeof DEMO_IMAGE_FILES;
+export const DEMO_IMAGES = Object.keys(DEMO_IMAGE_FILES) as DemoImage[];
+export const demoImageUrl = (name: DemoImage) => `${CLOUDINARY_DEMO}/image/upload/${DEMO_IMAGE_FILES[name].file}`;
+
+const IMAGE_MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+const extensionOf = (file: string) => file.slice(file.lastIndexOf(".") + 1).toLowerCase();
+
+/** Dữ liệu file của ảnh mẫu (đường dẫn, định dạng, kích thước). */
+export function demoImageInfo(name: DemoImage) {
+  const { file, width, height, bytes } = DEMO_IMAGE_FILES[name];
+  const format = extensionOf(file);
+  return { url: demoImageUrl(name), format, mimeType: IMAGE_MIME[format]!, width, height, bytes };
+}
+
+/** Video mẫu. Hai video dài được Cloudinary cắt còn 8 giây để dưới giới hạn 20 MB của ứng dụng. */
+export const DEMO_VIDEO_FILES = {
+  dog: { file: "dog.mp4", bytes: 9_094_354 },
+  "dog-webm": { file: "dog.webm", bytes: 1_877_784 },
+  elephants: { file: "du_8,q_auto/elephants.mp4", bytes: 475_540 },
+  "sea-turtle": { file: "du_8,q_auto/sea_turtle.mp4", bytes: 1_747_197 },
+} satisfies Record<string, { file: string; bytes: number }>;
+export type DemoVideo = keyof typeof DEMO_VIDEO_FILES;
+export const DEMO_VIDEO_URL = `${CLOUDINARY_DEMO}/video/upload/dog.mp4`;
+
+export function demoVideoInfo(name: DemoVideo) {
+  const { file, bytes } = DEMO_VIDEO_FILES[name];
+  const format = extensionOf(file);
+  return { url: `${CLOUDINARY_DEMO}/video/upload/${file}`, format, mimeType: `video/${format}`, bytes };
+}
+
+export const DEMO_PDF_URL = `${CLOUDINARY_DEMO}/image/upload/sample.pdf`;
+
+const DOCUMENT_MIME: Record<string, string> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  rtf: "application/rtf",
+  txt: "text/plain",
+  csv: "text/csv",
+  zip: "application/zip",
+};
+
+/**
+ * Tài liệu mẫu.
+ * - Công khai: file thật, mở được trong tab mới (PDF mở xem được ngay, DOCX/CSV tải về).
+ * - `private`: như tài liệu tải lên qua ứng dụng (Cloudinary raw, riêng tư) nhưng file không có
+ *   thật, nên hiện trong danh sách mà mở / tải sẽ báo lỗi. Dùng để có đủ biểu tượng, định dạng.
+ */
+export const DEMO_DOCUMENTS = {
+  pdf: { url: DEMO_PDF_URL, format: "pdf", bytes: 433_994 },
+  "pdf-multi": { url: `${CLOUDINARY_DEMO}/image/upload/multi_page_pdf.pdf`, format: "pdf", bytes: 92_707 },
+  "pdf-w3c": { url: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf", format: "pdf", bytes: 13_264 },
+  docx: { url: "https://calibre-ebook.com/downloads/demos/demo.docx", format: "docx", bytes: 1_311_881 },
+  csv: { url: "https://people.sc.fsu.edu/~jburkardt/data/csv/addresses.csv", format: "csv", bytes: 328 },
+  "docx-private": { private: true, format: "docx", bytes: 84_512 },
+  "doc-private": { private: true, format: "doc", bytes: 156_160 },
+  "xlsx-private": { private: true, format: "xlsx", bytes: 48_733 },
+  "pptx-private": { private: true, format: "pptx", bytes: 2_406_118 },
+  "odt-private": { private: true, format: "odt", bytes: 31_870 },
+  "rtf-private": { private: true, format: "rtf", bytes: 12_044 },
+  "txt-private": { private: true, format: "txt", bytes: 3_215 },
+  "zip-private": { private: true, format: "zip", bytes: 7_904_331 },
+} satisfies Record<string, { url?: string; private?: boolean; format: string; bytes: number }>;
+export type DemoDocument = keyof typeof DEMO_DOCUMENTS;
+
+/** Dữ liệu file của tài liệu mẫu. `publicId`: dùng làm đường dẫn giả của file riêng tư. */
+export function demoDocumentInfo(name: DemoDocument, publicId: string) {
+  const doc: { url?: string; private?: boolean; format: string; bytes: number } = DEMO_DOCUMENTS[name];
+  const isPrivate = doc.private === true;
+  const url = isPrivate ? `${CLOUDINARY_DEMO}/raw/private/${publicId}.${doc.format}` : doc.url!;
+  return {
+    url,
+    isPrivate,
+    // PDF trên Cloudinary thuộc loại image; file riêng tư và file ở nơi khác thuộc loại raw.
+    resourceType: url.startsWith(`${CLOUDINARY_DEMO}/image/`) ? "image" : "raw",
+    format: doc.format,
+    mimeType: DOCUMENT_MIME[doc.format]!,
+    bytes: doc.bytes,
+  };
+}
 
 /** Ảnh chân dung mẫu (randomuser.me), `n` từ 0 đến 99. */
 export const portraitUrl = (gender: "men" | "women", n: number) =>

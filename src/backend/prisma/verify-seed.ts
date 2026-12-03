@@ -193,7 +193,50 @@ async function coverage() {
   await atLeast("Tư liệu gắn sự kiện", prisma.assetEvent.count());
   await atLeast("Album trống", prisma.album.count({ where: { assets: { none: {} } } }));
   await atLeast("Album có ảnh bìa", prisma.album.count({ where: { coverAssetId: { not: null } } }));
+  const timed = await prisma.familyEvent.findMany({ where: { endAt: { not: null } }, select: { startAt: true, endAt: true } });
+  check("Sự kiện kéo dài nhiều ngày", timed.some((event) => event.endAt!.getTime() - event.startAt.getTime() > 86_400_000));
+  await atLeast("Sự kiện vừa kết thúc (trong 1 ngày qua)", prisma.familyEvent.count({ where: { endAt: { lte: now, gt: new Date(now.getTime() - 86_400_000) } } }));
+  await atLeast("Sự kiện trước năm 1950", prisma.familyEvent.count({ where: { startAt: { lt: new Date(1950, 0, 1) } } }));
+  await atLeast("Sự kiện hơn 300 ngày tới", prisma.familyEvent.count({ where: { startAt: { gt: new Date(now.getTime() + 300 * 86_400_000) } } }));
+  await atLeast("Sự kiện ở gia phả bị khóa", prisma.familyEvent.count({ where: { tree: { status: "SUSPENDED" } } }));
+  const eventsPerTree = await prisma.familyEvent.groupBy({ by: ["treeId"], _count: { _all: true } });
+  check("Một gia phả có hơn 50 sự kiện", eventsPerTree.some((row) => row._count._all > 50), `${Math.max(...eventsPerTree.map((row) => row._count._all))}`);
+  await atLeast("Tư liệu sự kiện dạng PDF", prisma.asset.count({ where: { source: "EVENT", kind: "DOCUMENT" } }));
+  for (const format of ["jpg", "png", "webp", "gif", "mp4", "webm", "pdf", "docx", "csv", "xlsx", "pptx", "zip", "txt"])
+    await atLeast(`Tư liệu định dạng ${format}`, prisma.asset.count({ where: { format } }));
+  await atLeast("Tư liệu không rõ ngày", prisma.asset.count({ where: { kind: { not: "LINK" }, takenAt: null } }));
+  await atLeast("Tư liệu kho trước năm 1900", prisma.asset.count({ where: { source: "ARCHIVE", takenAt: { lt: new Date(1900, 1, 1) } } }));
+  await atLeast("Liên kết không có ảnh xem trước", prisma.asset.count({ where: { kind: "LINK", linkImageUrl: null } }));
+  const archivePerTree = await prisma.asset.groupBy({ by: ["treeId"], where: { source: "ARCHIVE" }, _count: { _all: true } });
+  check("Kho của một gia phả hơn 60 tư liệu (phân trang)", archivePerTree.some((row) => row._count._all > 60), `${Math.max(...archivePerTree.map((row) => row._count._all))}`);
+  const profileTrees = await prisma.familyTree.findMany({
+    where: { id: { in: ["seed-tree-tran-kim-son", "seed-tree-pham-dong-ngac", "seed-tree-dang-quy-tac", "seed-tree-vu-bi-khoa", "seed-tree-hoang-lon", ROYAL_TREE_ID] } },
+    select: { id: true, name: true },
+  });
+  for (const tree of profileTrees) {
+    const [persons, accounts] = await Promise.all([
+      prisma.familyTreePerson.findMany({ where: { treeId: tree.id }, select: { personId: true } }),
+      prisma.membership.findMany({ where: { treeId: tree.id, personId: { not: null } }, select: { personId: true, userId: true } }),
+    ]);
+    const accountOf = new Map(accounts.map((row) => [row.personId!, row.userId]));
+    const withMedia = await prisma.asset.findMany({
+      where: { source: "PROFILE", OR: [{ personId: { in: persons.map((row) => row.personId) } }, { ownerUserId: { in: [...accountOf.values()] } }] },
+      select: { personId: true, ownerUserId: true },
+    });
+    const covered = new Set(withMedia.map((row) => row.personId ?? [...accountOf].find(([, userId]) => userId === row.ownerUserId)?.[0]));
+    const missing = persons.filter((row) => !covered.has(row.personId)).length;
+    check(`Mọi người trong ${tree.name} có tư liệu hồ sơ`, missing === 0, missing ? `${missing} người chưa có` : `${persons.length} người`);
+  }
+  const twelve = await prisma.asset.count({ where: { source: "PROFILE", personId: A.quang } });
+  check("Cây mẫu A #12 chưa có tư liệu hồ sơ (bộ test case)", twelve === 0, `${twelve}`);
   await atLeast("Cuốn gia phả PDF", prisma.familyBookFile.count());
+  const booksPerTree = await prisma.familyBookFile.groupBy({ by: ["treeId"], _count: { _all: true } });
+  check("Cuốn gia phả ở ít nhất 5 gia phả", booksPerTree.length >= 5, `${booksPerTree.length}`);
+  for (const paperSize of ["A4", "A3"])
+    await atLeast(`Cuốn gia phả khổ ${paperSize}`, prisma.familyBookFile.count({ where: { paperSize } }));
+  for (const chartDirection of ["vertical", "horizontal"])
+    await atLeast(`Cuốn gia phả sơ đồ ${chartDirection}`, prisma.familyBookFile.count({ where: { chartDirection } }));
+  await atLeast("Cuốn gia phả có người tạo đã xóa tài khoản", prisma.familyBookFile.count({ where: { createdById: null } }));
   const badSource = await prisma.asset.count({
     where: {
       OR: [

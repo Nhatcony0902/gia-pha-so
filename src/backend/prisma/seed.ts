@@ -3,6 +3,8 @@ import { PrismaClient } from "@prisma/client";
 import argon2 from "argon2";
 import { seedBritishRoyalFamily } from "./seed-data/british-royal-family.js";
 import { seedContent } from "./seed-data/content.js";
+import { seedEventsAndBooks } from "./seed-data/events-books.js";
+import { seedArchiveAndProfiles } from "./seed-data/archive-profiles.js";
 import { SAMPLE_PASSWORD, SEED_PASSWORD, type SeedEnv } from "./seed-data/helpers.js";
 import { seedLargeTree } from "./seed-data/large-tree.js";
 import { enrichLeDinhFamily, enrichRoyalFamily } from "./seed-data/legacy-enrichment.js";
@@ -83,6 +85,8 @@ async function main() {
   await step("Gia phả theo kịch bản", () => seedScenarioTrees(env));
   await step("Cây lớn họ Hoàng", () => seedLargeTree(env));
   await step("Sự kiện, tư liệu, album, sách", () => seedContent(env));
+  await step("Sự kiện và cuốn gia phả bổ sung", () => seedEventsAndBooks(env));
+  await step("Kho lưu trữ và tư liệu hồ sơ bổ sung", () => seedArchiveAndProfiles(env));
   await step("Lời mời, yêu cầu duyệt, bản nháp, lịch sử", () => seedWorkflows(env));
   await step("Thông báo, email, nhật ký, xưng hô, chatbot", () => seedSystem(env));
 }
