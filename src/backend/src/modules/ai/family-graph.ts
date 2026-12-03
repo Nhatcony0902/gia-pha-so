@@ -1,8 +1,25 @@
-import type {
-  AskContext,
-  SnapshotPerson,
-  SnapshotRelationship,
-  TreeSnapshot,
+import {
+  createKinshipResolver,
+  kinshipLabel,
+  type KinshipGraph,
+  type KinshipResult,
+} from "@family-tree/shared-types/kinship";
+import {
+  deathDateSolar,
+  formatDeathDate,
+  formatPartialDate,
+  isCertainlyBefore,
+  parentSetKey,
+  privacyFieldLabel,
+  todayPartialDate,
+  yearsBetween,
+} from "@family-tree/shared-types/person";
+import {
+  hiddenFields,
+  type AskContext,
+  type SnapshotPerson,
+  type SnapshotRelationship,
+  type TreeSnapshot,
 } from "./tree-snapshot.js";
 
 /** Lỗi trả về cho LLM dưới dạng kết quả tool, không làm hỏng cả lượt hỏi. */
@@ -30,33 +47,6 @@ type SpouseEdge = {
   order: number | null;
 };
 
-const formatDate = (
-  date: Date | null,
-  precision: SnapshotPerson["birthDatePrecision"],
-) => {
-  if (!date) return null;
-  const iso = date.toISOString();
-  if (precision === "YEAR") return iso.slice(0, 4);
-  if (precision === "MONTH") return iso.slice(0, 7);
-  return iso.slice(0, 10);
-};
-
-/** Tuổi tròn. Chỉ tính theo ngày khi cả hai mốc đủ ngày, còn lại lấy hiệu số năm. */
-export function yearsBetween(
-  start: Date,
-  startPrecision: SnapshotPerson["birthDatePrecision"],
-  end: Date,
-  endPrecision: SnapshotPerson["birthDatePrecision"],
-) {
-  const years = end.getUTCFullYear() - start.getUTCFullYear();
-  if (startPrecision !== "DAY" || endPrecision !== "DAY") return years;
-  const beforeBirthday =
-    end.getUTCMonth() < start.getUTCMonth() ||
-    (end.getUTCMonth() === start.getUTCMonth() &&
-      end.getUTCDate() < start.getUTCDate());
-  return beforeBirthday ? years - 1 : years;
-}
-
 /** Đồ thị một dòng họ, dựng từ snapshot. Mọi tool của chatbot đi qua lớp này. */
 export class FamilyGraph {
   private readonly byId = new Map<string, SnapshotPerson>();
@@ -64,11 +54,16 @@ export class FamilyGraph {
   private readonly children = new Map<string, ParentEdge[]>();
   private readonly spouses = new Map<string, SpouseEdge[]>();
   private readonly generations = new Map<string, number>();
+  private readonly kinshipResolvers = new Map<
+    string,
+    (id: string) => KinshipResult | null
+  >();
 
   constructor(
     readonly snapshot: TreeSnapshot,
     readonly context: AskContext,
-    private readonly now = new Date(),
+    /** "Bây giờ" của lượt hỏi: tuổi, ngày sắp tới tính theo mốc này (test đặt cố định). */
+    readonly now = new Date(),
   ) {
     for (const person of snapshot.persons) this.byId.set(person.id, person);
     const push = <T>(map: Map<string, T[]>, key: string, value: T) =>
@@ -155,42 +150,39 @@ export class FamilyGraph {
     return value;
   }
 
+  /** Tuổi tròn (người đã mất: hưởng thọ). Thiếu tháng hoặc ngày thì tính theo năm. */
   age(person: SnapshotPerson) {
     if (!person.birthDate) return null;
-    if (person.isDeceased)
-      return person.deathDate
-        ? yearsBetween(
-            person.birthDate,
-            person.birthDatePrecision,
-            person.deathDate,
-            person.deathDatePrecision,
-          )
-        : null;
-    return yearsBetween(
-      person.birthDate,
-      person.birthDatePrecision,
-      this.now,
-      "DAY",
-    );
+    if (person.isDeceased) {
+      const died = deathDateSolar(person.deathDate);
+      return died ? yearsBetween(person.birthDate, died) : null;
+    }
+    return yearsBetween(person.birthDate, todayPartialDate(this.now));
   }
 
-  /** So ai lớn hơn: theo ngày sinh, thiếu thì theo thứ tự con trong nhà. Null nếu không biết. */
+  /**
+   * So ai lớn hơn: theo ngày sinh khi chắc chắn một người sinh trước (hai ngày không chồng nhau,
+   * ví dụ "2010" và "10/2010" thì chưa kết luận được), không thì theo thứ tự con trong nhà.
+   * Null nếu không biết.
+   */
   isOlder(a: string, b: string): boolean | null {
     const pa = this.byId.get(a)!;
     const pb = this.byId.get(b)!;
-    if (
-      pa.birthDate &&
-      pb.birthDate &&
-      pa.birthDate.getTime() !== pb.birthDate.getTime()
-    )
-      return pa.birthDate < pb.birthDate;
-    const sharedParent = this.parentsOf(a).find((p) =>
-      this.parentsOf(b).some((q) => q.personId === p.personId),
-    );
-    if (!sharedParent) return null;
-    const orderA = sharedParent.birthOrder;
-    const orderB = this.parentsOf(b).find(
-      (q) => q.personId === sharedParent.personId,
+    if (pa.birthDate && pb.birthDate) {
+      if (isCertainlyBefore(pa.birthDate, pb.birthDate)) return true;
+      if (isCertainlyBefore(pb.birthDate, pa.birthDate)) return false;
+    }
+    // Thứ tự con chỉ so được trong cùng một dãy (cùng tập cha mẹ): con với mỗi vợ/chồng đánh số từ 1.
+    const parentsA = this.parentsOf(a);
+    const parentsB = this.parentsOf(b);
+    const sameParents =
+      parentsA.length > 0 &&
+      parentSetKey(parentsA.map((p) => p.personId)) ===
+        parentSetKey(parentsB.map((p) => p.personId));
+    if (!sameParents) return null;
+    const orderA = parentsA[0]!.birthOrder;
+    const orderB = parentsB.find(
+      (q) => q.personId === parentsA[0]!.personId,
     )!.birthOrder;
     if (orderA === null || orderB === null || orderA === orderB) return null;
     return orderA < orderB;
@@ -198,6 +190,35 @@ export class FamilyGraph {
 
   link(id: string) {
     return `/trees/${this.snapshot.treeId}/persons/${id}`;
+  }
+
+  /** Đồ thị cho engine xưng hô dùng chung (@family-tree/shared-types/kinship). */
+  kinshipGraph(): KinshipGraph {
+    const ids = (edges: Array<{ personId: string }>) =>
+      edges.map((edge) => edge.personId);
+    return {
+      gender: (id) => this.byId.get(id)?.gender ?? "UNKNOWN",
+      parentsOf: (id) => ids(this.parentsOf(id)),
+      childrenOf: (id) => ids(this.childrenOf(id)),
+      spousesOf: (id) => ids(this.spousesOf(id)),
+      isOlder: (a, b) => this.isOlder(a, b),
+    };
+  }
+
+  /** Khóa xưng hô: người `fromId` gọi người `toId` là gì. Null nếu không xác định. */
+  kinship(fromId: string, toId: string) {
+    let resolve = this.kinshipResolvers.get(fromId);
+    if (!resolve) {
+      resolve = createKinshipResolver(this.kinshipGraph(), fromId);
+      this.kinshipResolvers.set(fromId, resolve);
+    }
+    return resolve(toId);
+  }
+
+  /** Từ gọi theo bộ xưng hô của người đang hỏi, ví dụ "bác", "bác/chú" khi chưa rõ thứ bậc. */
+  kinshipCall(fromId: string, toId: string) {
+    const result = this.kinship(fromId, toId);
+    return result ? kinshipLabel(this.context.kinship ?? {}, result.keys) : null;
   }
 
   /** Tóm tắt một người để trả cho LLM. Luôn kèm personId và link hồ sơ. */
@@ -212,15 +233,32 @@ export class FamilyGraph {
           : person.gender === "FEMALE"
             ? "nữ"
             : "không rõ",
-      born: formatDate(person.birthDate, person.birthDatePrecision),
+      born: formatPartialDate(person.birthDate),
       died: person.isDeceased
-        ? (formatDate(person.deathDate, person.deathDatePrecision) ??
-          "đã mất, không rõ năm")
+        ? (formatDeathDate(person.deathDate) ?? "đã mất, không rõ năm")
         : null,
       age: this.age(person),
       generation: this.generation(person.id),
-      link: this.link(person.id),
+      ...this.askerCalls(person.id),
+      ...this.hidden(person),
       ...(person.detailsHidden ? { detailsHidden: true } : {}),
+      link: this.link(person.id),
     };
+  }
+
+  /** Trường Riêng tư người hỏi không được xem: model biết để nói "đã ẩn" thay vì "không có". */
+  private hidden(person: SnapshotPerson) {
+    const keys = hiddenFields(person);
+    return keys.length
+      ? { hiddenPrivateFields: keys.map((key) => privacyFieldLabel[key]) }
+      : {};
+  }
+
+  /** Người hỏi gọi người này là gì (đã tính sẵn theo bộ xưng hô của họ). */
+  private askerCalls(id: string) {
+    const me = this.context.mePersonId;
+    if (!me || me === id || !this.byId.has(me)) return {};
+    const call = this.kinshipCall(me, id);
+    return call ? { askerCallsThem: call } : {};
   }
 }

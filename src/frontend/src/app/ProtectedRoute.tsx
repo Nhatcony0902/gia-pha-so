@@ -9,7 +9,7 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     return (
       <div
         role="status"
-        className="grid min-h-[calc(100vh-4.5rem)] place-items-center text-content-secondary"
+        className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page text-ink-muted"
       >
         Đang kiểm tra phiên đăng nhập…
       </div>

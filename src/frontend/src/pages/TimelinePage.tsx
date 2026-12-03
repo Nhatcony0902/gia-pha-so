@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { EventCategory, TimelineEntry } from "@family-tree/shared-types";
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -15,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { Select } from "../components/ui/Select";
 import { getTimeline } from "../features/events/api";
 import {
   categoryLabel,
@@ -26,7 +29,6 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
-  formSelectClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
 
@@ -292,7 +294,7 @@ function CalendarPanel({
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="min-w-[48rem]">
-          <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-border-default bg-[#f3f7f4] text-center text-xs font-bold tracking-wide text-ink-subtle uppercase">
+          <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-border-default bg-[#f3f7f4] text-center text-xs font-bold text-ink-subtle">
             {["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "CN"].map(
               (label) => (
                 <div key={label} className="py-2.5">
@@ -505,23 +507,21 @@ export function TimelinePage() {
   };
 
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-surface-page px-4 py-4 text-ink md:px-6">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-4 text-ink md:px-6">
       <PageBreadcrumbBar
-        headerClassName="z-3 -mx-4 -mt-4 mb-6 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-6"
+        headerClassName="z-3 -mx-4 -mt-4 mb-6 border-b border-border-default bg-surface-soft px-5 md:-mx-6"
         contentClassName="w-full justify-between gap-4"
         items={[
-          { label: "Trang chủ", to: "/" },
-          { label: "Danh sách gia phả", to: "/trees" },
           {
             label: query.data?.tree.name ?? "Gia phả",
-            to: `/trees/${treeId}/tree`,
+            to: `/trees/${treeId}/overview`,
           },
           { label: "Dòng thời gian" },
         ]}
       >
         <div className="flex w-full flex-wrap items-center justify-between gap-[1.2rem] text-[0.84rem] text-[#5d7167] min-[801px]:w-auto">
           <span>{query.data?.entries.length ?? 0} dấu mốc</span>
-          {query.data?.canManage && (
+          {query.data?.canCreateEvent && (
             <div className="flex items-center gap-2">
               <button
                 className={compactPrimaryButtonClass}
@@ -575,18 +575,16 @@ export function TimelinePage() {
                   }}
                 />
               </div>
-              <div className="w-fit">
-                <select
-                  className={`${formSelectClass} min-h-11 w-fit py-2 text-sm`}
-                  aria-label="Sắp xếp theo thời gian"
+              <div className="w-40">
+                <Select<typeof sort>
+                  label="Sắp xếp theo thời gian"
                   value={sort}
-                  onChange={(input) =>
-                    setSort(input.target.value as typeof sort)
-                  }
-                >
-                  <option value="desc">Mới nhất</option>
-                  <option value="asc">Cũ nhất</option>
-                </select>
+                  onChange={setSort}
+                  options={[
+                    { value: "desc", label: "Mới nhất", icon: ArrowDownWideNarrow },
+                    { value: "asc", label: "Cũ nhất", icon: ArrowUpNarrowWide },
+                  ]}
+                />
               </div>
               <div className="w-fit">
                 <CategoryPicker value={categories} onChange={setCategories} />

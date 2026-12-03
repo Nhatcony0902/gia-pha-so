@@ -1,19 +1,25 @@
 /**
- * Dòng họ mẫu Lê Đình (hư cấu): 54 người, 5 đời, có tái hôn, ly hôn, con nuôi,
- * anh chị em cùng cha khác mẹ, người trùng tên và tiểu sử để chatbot (LMS-016) tìm kiếm.
+ * Dòng họ mẫu Lê Đình (hư cấu): 54 người, 5 đời, có tái hôn, ly hôn, cặp chưa kết hôn, con nuôi,
+ * anh chị em cùng cha khác mẹ, người trùng tên, ngày mất âm lịch và tiểu sử để chatbot (LMS-016) tìm kiếm.
  * Bộ câu hỏi đánh giá chatbot lấy đáp án từ đúng dữ liệu này, sửa dữ liệu thì phải chạy lại test của module `ai`.
  */
 import {
-  DatePrecision,
   Gender,
   MarriageStatus,
   ParentKind,
   type PrismaClient,
 } from "@prisma/client";
 import {
+  convertDeathDate,
+  deathDateFromParts,
+  deathDateParts,
+} from "@family-tree/shared-types/person";
+import {
   canonicalSpousePair,
   validateParentRelationships,
 } from "../../src/modules/trees/relationship-validation.js";
+import { ensureTreePerson } from "../../src/modules/access/person-code.js";
+import { seedLinkedAccount } from "./accounts.js";
 
 export const LE_DINH_TREE_ID = "seed-tree-le-dinh-an-phu";
 
@@ -21,13 +27,19 @@ export type FamilySeedPerson = {
   key: string;
   name: string;
   gender: Gender;
-  /** "1905" (chỉ năm) hoặc "1905-03-12" (đủ ngày). */
+  /** "1905" (chỉ năm), "1905-03" (năm và tháng) hoặc "1905-03-12" (đủ ngày). */
   birth?: string;
+  /** Chỉ có ở người đã mất. Viết theo dương lịch. */
   death?: string;
-  aliases?: string[];
+  /**
+   * Lưu ngày mất theo âm lịch (như gia đình thường ghi), đổi từ `death` nên vẫn là cùng một ngày.
+   * Mặc định lưu dương lịch.
+   */
+  deathLunar?: boolean;
   occupation?: string;
   hometown?: string;
-  currentResidence?: string;
+  /** Nơi ở hiện tại. */
+  address?: string;
   burialPlace?: string;
   biography?: string;
 };
@@ -44,7 +56,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1905-03-12",
     death: "1988-11-04",
-    aliases: ["Cụ Đồ Khang"],
     occupation: "Thầy đồ",
     hometown: HOMETOWN,
     burialPlace: "Nghĩa trang làng An Phú",
@@ -57,6 +68,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: F,
     birth: "1908",
     death: "1940-07-21",
+    deathLunar: true,
     occupation: "Thợ dệt",
     biography:
       "Vợ cả của cụ Khang, làm nghề dệt vải. Mất năm 1940 vì bệnh thương hàn khi các con còn nhỏ.",
@@ -67,7 +79,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: F,
     birth: "1915-02-10",
     death: "2009-08-15",
-    aliases: ["Cụ bà Hiền"],
     occupation: "Buôn bán vải",
     biography:
       "Vợ kế của cụ Khang từ năm 1941. Một mình buôn vải ở chợ Rồng, nuôi dạy cả con riêng của chồng lẫn con chung.",
@@ -79,6 +90,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1928-05-20",
     death: "2010-10-02",
+    deathLunar: true,
     occupation: "Nông dân",
     hometown: HOMETOWN,
     biography:
@@ -117,7 +129,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1942-08-17",
     death: "2019-01-25",
-    aliases: ["Ông giáo Lộc"],
     occupation: "Giáo viên Toán",
     biography:
       "Dạy Toán ở trường cấp ba Nam Trực hơn ba mươi năm. Ly hôn với bà Nga năm 1975, năm 1978 lấy bà Yến. Năm 1986 hai vợ chồng nhận nuôi cháu An.",
@@ -128,7 +139,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: F,
     birth: "1946",
     occupation: "Kế toán",
-    currentResidence: "Hà Nội",
+    address: "Hà Nội",
   },
   {
     key: "yen",
@@ -143,7 +154,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1945-01-15",
     occupation: "Kỹ sư thủy lợi (đã nghỉ hưu)",
-    currentResidence: HOMETOWN,
+    address: HOMETOWN,
     biography:
       "Kỹ sư thủy lợi, tham gia xây dựng hệ thống đê sông Đào. Nghỉ hưu năm 2005, về quê lo việc họ và chép lại cuốn gia phả chữ Nho sang chữ quốc ngữ năm 2012.",
   },
@@ -160,7 +171,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: F,
     birth: "1949",
     occupation: "Dược sĩ",
-    currentResidence: "Hải Phòng",
+    address: "Hải Phòng",
   },
   {
     key: "kien",
@@ -239,7 +250,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1968",
     occupation: "Chủ xưởng may",
-    currentResidence: "TP. Hồ Chí Minh",
+    address: "TP. Hồ Chí Minh",
     biography:
       "Con của ông Lộc và bà Nga. Năm 1990 vào Sài Gòn lập nghiệp, mở xưởng may ở quận Tân Bình.",
   },
@@ -248,7 +259,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     name: "Mạc Thị Liên",
     gender: F,
     birth: "1970",
-    currentResidence: "TP. Hồ Chí Minh",
+    address: "TP. Hồ Chí Minh",
   },
   {
     key: "ngoc",
@@ -265,7 +276,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1985",
     occupation: "Lập trình viên",
-    currentResidence: "Đà Nẵng",
+    address: "Đà Nẵng",
     biography:
       "Được ông Lộc và bà Yến nhận làm con nuôi năm 1986. Hiện làm lập trình viên ở Đà Nẵng.",
   },
@@ -275,7 +286,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1972-06-01",
     occupation: "Giảng viên đại học",
-    currentResidence: "Hà Nội",
+    address: "Hà Nội",
     biography:
       "Giảng viên khoa Công nghệ thông tin. Người khởi xướng việc số hóa gia phả họ Lê Đình.",
   },
@@ -372,6 +383,8 @@ export const leDinhPeople: FamilySeedPerson[] = [
     name: "Lê Đình Khôi",
     gender: M,
     birth: "1995",
+    biography:
+      "Sống chung với Tạ Thị My từ năm 2020, hai người chưa đăng ký kết hôn. Năm 2022 có con trai là Gia.",
   },
   {
     key: "my",
@@ -385,7 +398,7 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "1998",
     occupation: "Kỹ sư phần mềm",
-    currentResidence: "Berlin, Đức",
+    address: "Berlin, Đức",
     biography: "Du học ngành kỹ thuật phần mềm ở Đức, hiện làm việc ở Berlin.",
   },
   {
@@ -457,12 +470,13 @@ children(
     ["mai", 2],
   ],
 );
+// Thứ tự con tính riêng cho từng cặp: con của cụ Khang với cụ Hiền đánh số lại từ 1.
 children(
   ["khang", "hien"],
   [
-    ["loc", 3],
-    ["tho", 4],
-    ["hanh", 5],
+    ["loc", 1],
+    ["tho", 2],
+    ["hanh", 3],
   ],
 );
 children(
@@ -481,8 +495,8 @@ children(
   ],
 );
 children(["loc", "nga"], [["toan", 1]]);
-children(["loc", "yen"], [["ngoc", 2]]);
-children(["loc", "yen"], [["an", 3]], ParentKind.ADOPTIVE);
+children(["loc", "yen"], [["ngoc", 1]]);
+children(["loc", "yen"], [["an", 2]], ParentKind.ADOPTIVE);
 children(
   ["tho", "hoa"],
   [
@@ -534,89 +548,90 @@ export type FamilySpouseLink = {
   second: string;
   status?: MarriageStatus;
   order?: number;
-  startYear?: number;
-  endYear?: number;
 };
 export const leDinhSpouseLinks: FamilySpouseLink[] = [
-  {
-    first: "khang",
-    second: "lua",
-    status: MarriageStatus.WIDOWED,
-    order: 1,
-    startYear: 1926,
-    endYear: 1940,
-  },
-  {
-    first: "khang",
-    second: "hien",
-    status: MarriageStatus.WIDOWED,
-    order: 2,
-    startYear: 1941,
-  },
-  { first: "phuc", second: "tam", startYear: 1950 },
-  { first: "mai", second: "bao-nguyen", startYear: 1954 },
-  {
-    first: "loc",
-    second: "nga",
-    status: MarriageStatus.DIVORCED,
-    order: 1,
-    startYear: 1966,
-    endYear: 1975,
-  },
-  { first: "loc", second: "yen", order: 2, startYear: 1978 },
-  { first: "tho", second: "hoa", startYear: 1970 },
-  { first: "hanh", second: "kien", startYear: 1973 },
-  { first: "hung", second: "dung-phan", startYear: 1978 },
-  { first: "lan", second: "hai", startYear: 1980 },
-  { first: "thu", second: "lam", startYear: 1977 },
-  { first: "toan", second: "lien", startYear: 1993 },
-  { first: "minh", second: "thuy", startYear: 1996 },
-  { first: "quang", second: "van", startYear: 2001 },
-  { first: "thao", second: "thang", startYear: 2003 },
-  { first: "long", second: "xuan", startYear: 2004 },
-  { first: "tuan", second: "diep", startYear: 2008 },
-  { first: "huong", second: "tri", startYear: 2007 },
-  { first: "khoi", second: "my", startYear: 2020 },
-  { first: "nam", second: "anh", startYear: 2023 },
+  { first: "khang", second: "lua", order: 1 },
+  { first: "khang", second: "hien", order: 2 },
+  { first: "phuc", second: "tam" },
+  { first: "mai", second: "bao-nguyen" },
+  { first: "loc", second: "nga", status: MarriageStatus.DIVORCED, order: 1 },
+  { first: "loc", second: "yen", order: 2 },
+  { first: "tho", second: "hoa" },
+  { first: "hanh", second: "kien" },
+  { first: "hung", second: "dung-phan" },
+  { first: "lan", second: "hai" },
+  { first: "thu", second: "lam" },
+  { first: "toan", second: "lien" },
+  { first: "minh", second: "thuy" },
+  { first: "quang", second: "van" },
+  { first: "thao", second: "thang" },
+  { first: "long", second: "xuan" },
+  { first: "tuan", second: "diep" },
+  { first: "huong", second: "tri" },
+  // Sống chung, có con, chưa đăng ký kết hôn.
+  { first: "khoi", second: "my", status: MarriageStatus.UNMARRIED },
+  { first: "nam", second: "anh" },
 ];
 
-/** Tài khoản demo gắn với Person, dùng để hỏi chatbot "tôi là ai". Mật khẩu chung với seed. */
-export const leDinhAccounts = [
-  { email: "minh@example.com", person: "minh" },
-  { email: "nam@example.com", person: "nam" },
-];
+/** Hai tài khoản bộ câu hỏi chatbot dùng để hỏi "tôi là ai", giữ nguyên email cũ. */
+const evalAccountEmails: Record<string, string> = {
+  minh: "minh@example.com",
+  nam: "nam@example.com",
+};
+
+/**
+ * Mỗi người còn sống có một tài khoản đã liên kết hồ sơ và được trưởng họ giao nhánh của mình.
+ * Người đã mất không có tài khoản, nên trưởng họ và người quản lý nhánh vẫn sửa được hồ sơ họ.
+ * Email: `<key>.ledinh@example.com` (trừ minh, nam). Mật khẩu chung với seed.
+ */
+export const leDinhAccounts = leDinhPeople
+  .filter((person) => !person.death)
+  .map((person) => ({
+    email: evalAccountEmails[person.key] ?? `${person.key}.ledinh@example.com`,
+    person: person.key,
+  }));
 
 export const leDinhPersonId = (key: string) => `seed-le-${key}`;
-const yearDate = (year: number) => new Date(Date.UTC(year, 0, 1));
 
+/** Trường Riêng tư mặc định của hồ sơ trong seed: thông tin liên hệ. */
+export const SEED_PRIVATE_FIELDS = ["phone", "email", "address"] as const;
+
+/** "1905", "1905-03" hoặc "1905-03-12" thành năm, tháng, ngày (phần thiếu là null). */
 export function parseSeedDate(value: string | undefined) {
-  if (!value) return { date: null, precision: null };
-  if (/^\d{4}$/.test(value))
-    return { date: yearDate(Number(value)), precision: DatePrecision.YEAR };
+  if (!value) return { year: null, month: null, day: null };
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
+  if (!match) throw new Error(`Ngày trong seed không hợp lệ: "${value}"`);
   return {
-    date: new Date(`${value}T00:00:00.000Z`),
-    precision: DatePrecision.DAY,
+    year: Number(match[1]),
+    month: match[2] ? Number(match[2]) : null,
+    day: match[3] ? Number(match[3]) : null,
   };
 }
 
 /** Dữ liệu Person dạng Prisma, dùng chung cho seed và test của module `ai`. */
 export function leDinhPersonData(person: FamilySeedPerson) {
   const birth = parseSeedDate(person.birth);
-  const death = parseSeedDate(person.death);
+  const isDeceased = Boolean(person.death);
+  // Người còn sống không có thông tin về mất.
+  const solar = parseSeedDate(isDeceased ? person.death : undefined);
+  const solarDeath = deathDateFromParts("SOLAR", solar.year, solar.month, solar.day, false);
+  const death =
+    solarDeath && person.deathLunar ? convertDeathDate(solarDeath, "LUNAR") : solarDeath;
   return {
     fullName: person.name,
-    aliases: person.aliases ?? [],
     gender: person.gender,
-    birthDate: birth.date,
-    birthDatePrecision: birth.precision,
-    isDeceased: Boolean(person.death),
-    deathDate: death.date,
-    deathDatePrecision: death.precision,
+    birthYear: birth.year,
+    birthMonth: birth.month,
+    birthDay: birth.day,
+    isDeceased,
+    ...deathDateParts(death),
     occupation: person.occupation ?? null,
     hometown: person.hometown ?? null,
-    currentResidence: person.currentResidence ?? null,
-    burialPlace: person.burialPlace ?? null,
+    address: person.address ?? null,
+    burialPlace: isDeceased ? (person.burialPlace ?? null) : null,
     biography: person.biography ?? null,
+    // Thông tin liên hệ mặc định Riêng tư, như hồ sơ tạo trên giao diện.
+    privateFields: [...SEED_PRIVATE_FIELDS],
   };
 }
 
@@ -624,10 +639,6 @@ export function leDinhSpouseData(link: FamilySpouseLink) {
   return {
     marriageStatus: link.status ?? MarriageStatus.MARRIED,
     marriageOrder: link.order ?? 1,
-    startedAt: link.startYear ? yearDate(link.startYear) : null,
-    startedAtPrecision: link.startYear ? DatePrecision.YEAR : null,
-    endedAt: link.endYear ? yearDate(link.endYear) : null,
-    endedAtPrecision: link.endYear ? DatePrecision.YEAR : null,
   };
 }
 
@@ -660,8 +671,8 @@ export async function seedLeDinhFamily(
   });
   await prisma.membership.upsert({
     where: { treeId_userId: { treeId, userId: adminId } },
-    update: { role: "ADMIN" },
-    create: { treeId, userId: adminId, role: "ADMIN" },
+    update: { role: "OWNER" },
+    create: { treeId, userId: adminId, role: "OWNER" },
   });
   for (const person of leDinhPeople) {
     const id = leDinhPersonId(person.key);
@@ -671,11 +682,7 @@ export async function seedLeDinhFamily(
       update: data,
       create: { id, ...data },
     });
-    await prisma.familyTreePerson.upsert({
-      where: { treeId_personId: { treeId, personId: id } },
-      update: {},
-      create: { treeId, personId: id },
-    });
+    await ensureTreePerson(prisma, treeId, id);
   }
   for (const link of leDinhParentLinks) {
     const id = `seed-le-rel-parent-${link.parent}-${link.child}`;
@@ -715,22 +722,14 @@ export async function seedLeDinhFamily(
   }
   for (const account of leDinhAccounts) {
     const person = leDinhPeople.find((p) => p.key === account.person)!;
-    const user = await prisma.user.upsert({
-      where: { email: account.email },
-      update: { name: person.name, passwordHash, emailVerifiedAt: new Date() },
-      create: {
-        id: `seed-user-le-${person.key}`,
-        email: account.email,
-        name: person.name,
-        passwordHash,
-        emailVerifiedAt: new Date(),
-      },
-    });
-    const personId = leDinhPersonId(person.key);
-    await prisma.membership.upsert({
-      where: { treeId_userId: { treeId, userId: user.id } },
-      update: { role: "VIEWER", personId },
-      create: { treeId, userId: user.id, role: "VIEWER", personId },
+    await seedLinkedAccount(prisma, {
+      treeId,
+      personId: leDinhPersonId(person.key),
+      userId: `seed-user-le-${person.key}`,
+      email: account.email,
+      name: person.name,
+      passwordHash,
+      ownerId: adminId,
     });
   }
 }

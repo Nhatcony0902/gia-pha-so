@@ -1,6 +1,6 @@
 import type { ChatStreamEvent } from "@family-tree/shared-types";
 import type { Response } from "express";
-import type { AgentEvent, AgentResult } from "./agent.js";
+import type { AgentResult } from "./agent.js";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -26,7 +26,7 @@ export async function streamAgentAnswer(
     | "destroyed"
   >,
   run: (
-    emit: (event: AgentEvent) => void,
+    emit: (event: ChatStreamEvent) => void,
     signal: AbortSignal,
   ) => Promise<AgentResult>,
   describeError: (error: unknown) => { code: string; message: string },
@@ -56,6 +56,7 @@ export async function streamAgentAnswer(
       type: "done",
       answer: result.answer,
       persons: result.persons,
+      ...(result.choices?.length ? { choices: result.choices } : {}),
       usage: {
         rounds: result.rounds,
         inputTokens: result.tokens.input,

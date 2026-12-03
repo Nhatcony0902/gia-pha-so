@@ -1,97 +1,100 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { snapshotForAi } from "./ai-privacy.js";
+import { isAiEnabled, PRIVACY_RULES, snapshotForAi } from "./ai-privacy.js";
+import { systemInstruction } from "./agent.js";
 import { personDocument } from "./content-search.js";
 import { FamilyGraph } from "./family-graph.js";
-import { leDinhSnapshot, pid } from "./testing/le-dinh-snapshot.js";
+import { makePerson, P, sampleSnapshot, TODAY, TREE_ID } from "./testing/sample-tree.js";
 import { findPerson } from "./tools.js";
+import type { TreeSnapshot } from "./tree-snapshot.js";
 
-const snapshot = leDinhSnapshot();
-const living = snapshot.persons.filter(
-  (p) => !p.isDeceased && (p.occupation || p.biography || p.currentResidence),
-);
-const deceased = snapshot.persons.find((p) => p.isDeceased && p.biography)!;
-const hidden = () =>
-  snapshotForAi(snapshot, { aiShareLivingDetails: false }, null);
+/** Cây mẫu, thêm chi tiết riêng cho người còn sống (anh Hùng) để kiểm phần bị ẩn. */
+const snapshot: TreeSnapshot = {
+  ...structuredClone(sampleSnapshot),
+  persons: [
+    ...structuredClone(sampleSnapshot.persons).filter((p) => p.id !== P.hung),
+    makePerson(P.hung, "Lê Đình Hùng", "MALE", {
+      birthDate: { year: 1980, month: 3, day: 12 },
+      occupation: "Bác sĩ",
+      biography: "Anh Hùng làm việc ở bệnh viện tỉnh.",
+      birthPlace: "Hà Nội",
+      title: "Trưởng khoa",
+      phone: "0912345678",
+      email: "hung@example.com",
+      address: "12 Phố Huế",
+      notes: "Hay về quê dịp giỗ tổ",
+      hometown: "Làng An Phú",
+    }),
+  ],
+};
+const hung = snapshot.persons.find((p) => p.id === P.hung)!;
+const khang = snapshot.persons.find((p) => p.id === P.khang)!;
+const hidden = () => snapshotForAi(snapshot, { aiShareLivingDetails: false }, null);
 
 describe("snapshotForAi (LMS-023)", () => {
-  it("dữ liệu mẫu có người còn sống mang chi tiết để kiểm", () => {
-    assert.ok(living.length > 0);
-    assert.ok(deceased);
+  it("chưa có thời điểm đồng ý (null hoặc thiếu cột) là chưa bật", () => {
+    assert.equal(isAiEnabled({ aiEnabledAt: null }), false);
+    assert.equal(isAiEnabled({} as never), false);
+    assert.equal(isAiEnabled({ aiEnabledAt: new Date() }), true);
   });
 
-  it("mặc định ẩn nghề nghiệp, nơi ở, tiểu sử và rút ngày sinh về năm của người còn sống", () => {
-    const redacted = hidden();
-    for (const original of living) {
-      const person = redacted.persons.find((p) => p.id === original.id)!;
-      assert.equal(person.detailsHidden, true);
-      assert.equal(person.occupation, null);
-      assert.equal(person.currentResidence, null);
-      assert.equal(person.biography, null);
-      // trường thêm cho tiểu sử AI (LMS-015)
-      assert.equal(person.birthPlace, null);
-      assert.equal(person.title, null);
-      assert.equal(person.education, null);
-      assert.equal(person.fullName, original.fullName);
-      assert.equal(person.hometown, original.hometown);
-      if (original.birthDate) {
-        assert.equal(person.birthDatePrecision, "YEAR");
-        assert.equal(
-          person.birthDate!.getUTCFullYear(),
-          original.birthDate.getUTCFullYear(),
-        );
-        assert.equal(person.birthDate!.getUTCMonth(), 0);
-        assert.equal(person.birthDate!.getUTCDate(), 1);
-      }
-    }
-    // không sửa snapshot gốc
-    assert.ok(living.some((p) => p.occupation || p.biography));
-    assert.equal(living[0]!.detailsHidden, undefined);
+  it("mặc định ẩn nghề nghiệp, liên hệ, tiểu sử và rút ngày sinh về năm của người còn sống", () => {
+    const person = hidden().persons.find((p) => p.id === P.hung)!;
+    assert.equal(person.detailsHidden, true);
+    for (const key of [
+      "occupation",
+      "biography",
+      "birthPlace",
+      "title",
+      "phone",
+      "email",
+      "address",
+      "notes",
+    ] as const)
+      assert.equal(person[key], null, key);
+    assert.deepEqual(person.birthDate, { year: 1980, month: null, day: null });
+    // tên, quê quán, quan hệ vẫn giữ để trả lời câu hỏi quan hệ, thống kê
+    assert.equal(person.fullName, hung.fullName);
+    assert.equal(person.hometown, "Làng An Phú");
+    assert.equal(hidden().relationships.length, snapshot.relationships.length);
+    // không sửa ảnh chụp gốc
+    assert.equal(hung.occupation, "Bác sĩ");
+    assert.equal(hung.detailsHidden, undefined);
+  });
+
+  it("trường tùy chọn ảnh chụp không tải thì không thêm vào", () => {
+    const person = hidden().persons.find((p) => p.id === P.phuc)!;
+    assert.equal("phone" in person, false);
   });
 
   it("người đã mất và chính người đang hỏi giữ nguyên", () => {
-    const me = living[0]!;
-    const redacted = snapshotForAi(
-      snapshot,
-      { aiShareLivingDetails: false },
-      me.id,
-    );
-    assert.deepEqual(
-      redacted.persons.find((p) => p.id === deceased.id),
-      deceased,
-    );
-    assert.deepEqual(
-      redacted.persons.find((p) => p.id === me.id),
-      me,
-    );
+    const redacted = snapshotForAi(snapshot, { aiShareLivingDetails: false }, P.hung);
+    assert.deepEqual(redacted.persons.find((p) => p.id === P.khang), khang);
+    assert.deepEqual(redacted.persons.find((p) => p.id === P.hung), hung);
   });
 
-  it("Admin chọn chia sẻ chi tiết thì gửi nguyên snapshot", () => {
-    assert.equal(
-      snapshotForAi(snapshot, { aiShareLivingDetails: true }, null),
-      snapshot,
-    );
+  it("trưởng họ chọn chia sẻ chi tiết thì gửi nguyên ảnh chụp", () => {
+    assert.equal(snapshotForAi(snapshot, { aiShareLivingDetails: true }, null), snapshot);
   });
 
-  it("tool và văn bản embedding chỉ thấy bản đã ẩn", () => {
-    const graph = new FamilyGraph(hidden(), {
-      treeId: snapshot.treeId,
-      userId: "u",
-      mePersonId: pid("minh"),
-    });
-    for (const original of living) {
-      if (original.id === pid("minh")) continue;
-      const person = graph.person(original.id);
-      const document = personDocument(person) ?? "";
-      if (original.biography) assert.ok(!document.includes(original.biography));
-      if (original.currentResidence)
-        assert.ok(!document.includes(original.currentResidence));
-      if (original.occupation)
-        assert.ok(!document.includes(original.occupation));
-      assert.equal(graph.summary(person).detailsHidden, true);
-    }
-    const other = living.find((p) => p.id !== pid("minh"))!;
-    const found = findPerson(graph, { name: other.fullName });
-    assert.equal(found.matches[0]!.occupation, null);
+  it("tool, văn bản embedding và system prompt chỉ thấy bản đã ẩn", () => {
+    const graph = new FamilyGraph(
+      hidden(),
+      { treeId: TREE_ID, userId: "u", mePersonId: P.minh },
+      TODAY,
+    );
+    const person = graph.person(P.hung);
+    const document = personDocument(person) ?? "";
+    assert.ok(!document.includes("Bác sĩ"));
+    assert.ok(!document.includes("bệnh viện"));
+    assert.equal(graph.summary(person).detailsHidden, true);
+    const found = findPerson(graph, { name: "Lê Đình Hùng" }) as unknown as {
+      matches: Array<Record<string, unknown>>;
+    };
+    assert.ok(!JSON.stringify(found).includes("Bác sĩ"));
+    assert.ok(systemInstruction(graph, TODAY).includes(PRIVACY_RULES.trim()));
+    // Chia sẻ đủ chi tiết thì không cần luật riêng tư trong prompt.
+    const full = new FamilyGraph(snapshot, { treeId: TREE_ID, userId: "u", mePersonId: null }, TODAY);
+    assert.ok(!systemInstruction(full, TODAY).includes(PRIVACY_RULES.trim()));
   });
 });

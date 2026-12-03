@@ -7,14 +7,6 @@
   --font-display: "DM Sans", sans-serif;
   --tracking-eyebrow: 0.12em;
 
-  --color-page-start: #12211f;
-  --color-page-middle: #18332e;
-  --color-page-end: #284a3e;
-
-  --color-content-primary: #e9f1e9;
-  --color-content-secondary: #bad0c4;
-  --color-content-muted: #a5beb1;
-  --color-content-on-outline: #dbe8dc;
   --color-accent: #d7a95d;
 
   --color-ink: #18332e;
@@ -43,13 +35,24 @@
   --radius-pill: 9999px;
 }
 
-@utility bg-page-gradient {
-  background-image: linear-gradient(
-    135deg,
-    var(--color-page-start) 0%,
-    var(--color-page-middle) 58%,
-    var(--color-page-end) 100%
-  );
+/*
+ * Khung ứng dụng (AppLayout): thanh trên cao 4rem cho khách và màn hình hẹp,
+ * sidebar trái cho người đã đăng nhập từ 901px. Các trang tính chiều cao theo biến này.
+ */
+:root {
+  --app-header-h: 4rem;
+  --app-sidebar-w: 0rem;
+}
+
+@media (min-width: 901px) {
+  :root:has([data-app-shell="sidebar"]) {
+    --app-header-h: 0rem;
+    --app-sidebar-w: 16rem;
+  }
+
+  :root:has([data-app-shell="sidebar"][data-collapsed="true"]) {
+    --app-sidebar-w: 4.5rem;
+  }
 }
 
 @layer base {
@@ -66,7 +69,8 @@
   body {
     min-width: 320px;
     margin: 0;
-    background: var(--color-page-start);
+    background: var(--color-surface-page);
+    color: var(--color-ink);
     font-family: var(--font-sans);
   }
 
@@ -137,10 +141,40 @@
   opacity: 1;
 }
 
+/* Ghim vị trí dòng họ trên bản đồ (Leaflet). */
+.family-map-pin {
+  border: 0;
+  background: none;
+  filter: drop-shadow(0 2px 3px rgba(24, 51, 46, 0.35));
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-0.5rem);
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes toast-progress {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
   }
 }
 
@@ -153,6 +187,12 @@
 @keyframes sidebar-in {
   from {
     transform: translateX(100%);
+  }
+}
+
+@keyframes nav-drawer-in {
+  from {
+    transform: translateX(-100%);
   }
 }
 

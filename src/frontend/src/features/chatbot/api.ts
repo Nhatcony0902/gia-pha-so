@@ -1,30 +1,79 @@
 import type {
   AiSettings,
+  ChatAbout,
   ChatContextResponse,
+  ChatConversationDetail,
+  ChatConversationListResponse,
+  ChatConversationSummary,
+  ChatFeedbackValue,
   ChatRequest,
   ChatStreamEvent,
   UpdateAiSettingsRequest,
 } from "@family-tree/shared-types";
 import {
   ApiError,
+  apiDelete,
   apiGet,
+  apiPatch,
   apiRequest,
   authorizedFetch,
   errorFromResponse,
 } from "../../lib/api/client";
+import { aboutParam } from "./about";
 
-export const getChatContext = (treeId: string) =>
-  apiGet<ChatContextResponse>(`/trees/${treeId}/chat`);
+/** Có `about` thì máy chủ trả kèm đối tượng đó và câu hỏi gợi ý về nó. */
+export const getChatContext = (treeId: string, about?: ChatAbout | null) =>
+  apiGet<ChatContextResponse>(
+    `/trees/${treeId}/chat${about ? `?about=${encodeURIComponent(aboutParam(about))}` : ""}`,
+  );
 
-/** Admin bật/tắt trợ lý AI cho gia phả (LMS-023). */
-export const updateAiSettings = (
-  treeId: string,
-  body: UpdateAiSettingsRequest,
-) =>
+/** Trưởng họ bật/tắt trợ lý AI cho gia phả (LMS-023). */
+export const updateAiSettings = (treeId: string, body: UpdateAiSettingsRequest) =>
   apiRequest<AiSettings>(`/trees/${treeId}/chat/settings`, {
     method: "PUT",
     body: JSON.stringify(body),
   });
+
+const conversationsPath = (treeId: string) =>
+  `/trees/${treeId}/chat/conversations`;
+
+/** Các cuộc trò chuyện của mình trong gia phả, mới nhất trước. */
+export const listConversations = (treeId: string) =>
+  apiGet<ChatConversationListResponse>(conversationsPath(treeId));
+
+export const getConversation = (treeId: string, conversationId: string) =>
+  apiGet<ChatConversationDetail>(
+    `${conversationsPath(treeId)}/${encodeURIComponent(conversationId)}`,
+  );
+
+export const renameConversation = (
+  treeId: string,
+  conversationId: string,
+  title: string,
+) =>
+  apiPatch<ChatConversationSummary>(
+    `${conversationsPath(treeId)}/${encodeURIComponent(conversationId)}`,
+    { title },
+  );
+
+export const deleteConversation = (treeId: string, conversationId: string) =>
+  apiDelete<{ success: true }>(
+    `${conversationsPath(treeId)}/${encodeURIComponent(conversationId)}`,
+  );
+
+export const deleteAllConversations = (treeId: string) =>
+  apiDelete<{ deleted: number }>(conversationsPath(treeId));
+
+/** 👍 / 👎 cho một câu trả lời, null là bỏ phản hồi. */
+export const setChatFeedback = (
+  treeId: string,
+  messageId: string,
+  value: ChatFeedbackValue | null,
+) =>
+  apiRequest<{ id: string; feedback: ChatFeedbackValue | null }>(
+    `/trees/${treeId}/chat/messages/${encodeURIComponent(messageId)}/feedback`,
+    { method: "PUT", body: JSON.stringify({ value }) },
+  );
 
 /**
  * Tách luồng SSE thành từng sự kiện. Chỉ đọc dòng `data:` (JSON), bỏ qua comment `: ping`.

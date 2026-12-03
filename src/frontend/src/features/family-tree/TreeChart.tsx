@@ -1,0 +1,727 @@
+import type { DiagramColors } from "@family-tree/shared-types/diagram";
+import {
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useNodesInitialized,
+  useNodesState,
+  useReactFlow,
+  useStore,
+  useViewport,
+  type Edge,
+  type Viewport,
+} from "@xyflow/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { KinshipTerms } from "../kinship/useKinship";
+import { edgeMark, markTone, problemsById } from "../drafts/marks";
+import { measureCards, useCardFontsVersion, type CardSizes } from "./card-layout";
+import type {
+  ChartProps,
+  ChartViewSnapshot,
+  DiagramArea,
+  GenerationBranchState,
+} from "./chart-types";
+import { usePublishedView } from "./chart-view";
+import { DiagramContext, type DiagramContextValue } from "./diagram-context";
+import {
+  FamilyBranchToggleNode,
+  type FamilyBranchToggleFlowNode,
+} from "./FamilyBranchToggleNode";
+import { FamilyJunctionNode } from "./FamilyJunctionNode";
+import { FamilyPersonNode, type FamilyFlowNode } from "./FamilyPersonNode";
+import { FamilyRelationshipEdge } from "./FamilyRelationshipEdge";
+import {
+  GENERATION_SPACING,
+  layoutGraph,
+  type FamilyEdgeData,
+  type FamilyTreeFlowNode,
+  type TreeLayout,
+} from "./layout";
+import type { FamilyModel, GraphData } from "./model";
+import {
+  genderColor,
+  genderLabel,
+  genderSymbol,
+  generationColor,
+  readableText,
+  tint,
+} from "./person-style";
+
+const nodeTypes = {
+  person: FamilyPersonNode,
+  junction: FamilyJunctionNode,
+  "branch-toggle": FamilyBranchToggleNode,
+};
+const edgeTypes = { "relationship-route": FamilyRelationshipEdge };
+const legendLineClass = "h-0 w-8 border-t-2 border-focus";
+const LINEAGE_COLOR = "#c8913f";
+/** Dưới mức phóng này chữ trên thẻ không đọc được. */
+const READABLE_ZOOM = 0.45;
+/** Cột nhãn đời bên trái sơ đồ. */
+const RAIL_WIDTH = 52;
+/** Nút các đời đang ẩn (px trên màn hình): cách dải sâu nhất và cách nhau. */
+const HIDDEN_RAIL_GAP = 26;
+const HIDDEN_RAIL_STEP = 36;
+const viewportKey = (treeId: string) => `gia-pha:tree-viewport:${treeId}`;
+
+function readViewport(treeId: string): Viewport | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(viewportKey(treeId)) ?? "null");
+    return value && [value.x, value.y, value.zoom].every(Number.isFinite) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Bố cục đã tính, dùng lại cho cùng đồ thị và cỡ thẻ: bản vẽ để xuất ảnh không phải sắp xếp lại
+ * cả cây (vốn chậm với cây lớn).
+ */
+const layoutCache = new WeakMap<GraphData, Map<string, Promise<TreeLayout>>>();
+function cachedLayout(graph: GraphData, cards: CardSizes, model: FamilyModel) {
+  const key = `${cards.width}|${[...cards.rowHeights].map(([row, height]) => `${row}:${height}`).join(",")}`;
+  let byCards = layoutCache.get(graph);
+  if (!byCards) layoutCache.set(graph, (byCards = new Map()));
+  let result = byCards.get(key);
+  if (!result) {
+    result = layoutGraph(graph, cards, model.generation);
+    byCards.set(key, result);
+    // Lỗi thì lần sau tính lại.
+    result.catch(() => byCards!.delete(key));
+  }
+  return result;
+}
+
+/** Dải nền của một đời: từ giữa khoảng trống phía trên tới giữa khoảng trống phía dưới. */
+const bandOf = (layout: TreeLayout, generation: number) => {
+  const top = (layout.rowTop.get(generation) ?? 0) - GENERATION_SPACING / 2;
+  return { top, height: (layout.rowHeights.get(generation) ?? 0) + GENERATION_SPACING };
+};
+
+/**
+ * Khung bao cả sơ đồ cây để xuất ảnh: mọi thẻ và dải nền các đời, chừa cột nhãn đời bên trái.
+ */
+function treeContentArea(layout: TreeLayout, width: number): DiagramArea | null {
+  const people = layout.nodes.filter((node) => node.type === "person");
+  if (!people.length) return null;
+  const left = Math.min(...people.map((node) => node.position.x));
+  const right = Math.max(...people.map((node) => node.position.x)) + width;
+  const rows = [...layout.rowTop.keys()];
+  const top = Math.min(...rows.map((row) => bandOf(layout, row).top));
+  const bottom = Math.max(...rows.map((row) => bandOf(layout, row).top + bandOf(layout, row).height));
+  const minX = Math.floor(left - RAIL_WIDTH - 24);
+  const minY = Math.floor(top);
+  return { minX, minY, width: Math.ceil(right + 40 - minX), height: Math.ceil(bottom - minY) };
+}
+
+/** Dải nền nhạt của từng đời, vẽ phía sau sơ đồ theo vị trí và độ phóng của khung nhìn. */
+function GenerationBands({
+  layout,
+  colors,
+  y,
+  zoom,
+}: {
+  layout: TreeLayout;
+  colors: DiagramColors;
+  y: number;
+  zoom: number;
+}) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+      {[...layout.rowTop.keys()].map((generation) => {
+        const band = bandOf(layout, generation);
+        return (
+          <div
+            key={generation}
+            className="absolute right-0 left-0"
+            style={{
+              top: band.top * zoom + y,
+              height: band.height * zoom,
+              background: tint(generationColor(colors, generation), generation % 2 ? 0.965 : 0.93),
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Cột nhãn đời bên trái, luôn nằm cạnh màn hình. Bấm số x là cây hiện từ đời 1 tới đời x: các
+ * số 1…x có màu của đời, các số sau x màu xám (đời đang ẩn, xếp dưới dải đời sâu nhất).
+ */
+function GenerationRail({
+  layout,
+  colors,
+  y,
+  zoom,
+  branches,
+  onToggle,
+}: {
+  layout: TreeLayout;
+  colors: DiagramColors;
+  y: number;
+  zoom: number;
+  branches?: ReadonlyMap<number, GenerationBranchState>;
+  onToggle?: (generation: number) => void;
+}) {
+  const visibleRows = [...layout.rowTop.keys()].sort((a, b) => a - b);
+  const hiddenRows = onToggle
+    ? [...(branches ?? new Map<number, GenerationBranchState>()).keys()]
+        .filter((generation) => !layout.rowTop.has(generation))
+        .sort((a, b) => a - b)
+    : [];
+  const rows = [...visibleRows, ...hiddenRows];
+  const lastBottom = Math.max(
+    0,
+    ...visibleRows.map((generation) => {
+      const band = bandOf(layout, generation);
+      return band.top + band.height;
+    }),
+  );
+  return (
+    <div
+      className={`pointer-events-none absolute top-0 bottom-0 left-0 z-[4] overflow-hidden ${onToggle ? "border-r border-[#d3dfd8] bg-[rgba(249,251,250,0.88)] backdrop-blur-[2px]" : ""}`}
+      style={{ width: RAIL_WIDTH }}
+    >
+      {rows.map((generation) => {
+        const color = generationColor(colors, generation);
+        const shown = layout.rowTop.has(generation);
+        const band = bandOf(layout, generation);
+        // Đời đang ẩn không có dải trên sơ đồ: xếp nút của chúng ngay dưới dải sâu nhất.
+        const center = shown
+          ? (band.top + band.height / 2) * zoom + y
+          : lastBottom * zoom + y + HIDDEN_RAIL_GAP + hiddenRows.indexOf(generation) * HIDDEN_RAIL_STEP;
+        const compact = shown ? band.height * zoom < 46 : false;
+        const state = branches?.get(generation);
+        // Nhãn chỉ là số thứ tự đời; chữ "Đời" vẫn có trong gợi ý và cho trình đọc màn hình.
+        const label = `Đời ${generation + 1}`;
+        const number = String(generation + 1);
+        const style = { top: center, background: color, color: readableText(color) };
+        const position =
+          "pointer-events-auto absolute left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5 rounded-full font-bold whitespace-nowrap shadow-[0_1px_3px_rgba(24,51,46,0.22)]";
+        const size = compact ? "h-6 min-w-6 px-1.5 text-[12px]" : "h-7 min-w-7 px-2 text-[13px]";
+        if (!state || !onToggle)
+          return (
+            <span key={generation} className={`${position} ${size}`} style={style} title={label} aria-label={label}>
+              {number}
+            </span>
+          );
+        // Đời đang hiện: màu của đời. Đời đang ẩn: xám. Bấm số nào là hiện từ đời 1 tới đời đó.
+        const hint = state.active
+          ? `${label} đang hiện. Bấm để chỉ hiện đời 1 đến ${generation + 1}`
+          : `${label} đang ẩn. Bấm để hiện đời 1 đến ${generation + 1}`;
+        return (
+          <button
+            key={generation}
+            type="button"
+            className={`${position} ${size} cursor-pointer border-0 transition-[background-color,color,box-shadow,filter] ${state.active ? "hover:shadow-[0_3px_8px_rgba(24,51,46,0.3)] hover:brightness-110" : "shadow-none hover:bg-[#d3ddd8]! hover:text-ink-soft!"}`}
+            style={
+              state.active
+                ? style
+                : { top: center, background: "#e3e9e6", color: "#97a59e" }
+            }
+            title={hint}
+            aria-label={hint}
+            aria-pressed={state.active}
+            onClick={() => onToggle(generation)}
+          >
+            {number}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Nền và nhãn đời của sơ đồ tương tác, theo khung nhìn hiện tại. */
+function ViewportBands({ layout, colors }: { layout: TreeLayout; colors: DiagramColors }) {
+  const { y, zoom } = useViewport();
+  return <GenerationBands layout={layout} colors={colors} y={y} zoom={zoom} />;
+}
+
+function ViewportRail(props: {
+  layout: TreeLayout;
+  colors: DiagramColors;
+  branches: ReadonlyMap<number, GenerationBranchState>;
+  onToggle: (generation: number) => void;
+}) {
+  const { y, zoom } = useViewport();
+  return <GenerationRail {...props} y={y} zoom={zoom} />;
+}
+
+function Legend({ colors, terms }: { colors: DiagramColors; terms: KinshipTerms }) {
+  const item = "flex items-center gap-[0.55rem] text-[0.74rem]";
+  return (
+    <details
+      className="absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-[#bdccc4] bg-[rgba(249,251,250,0.97)] text-ink-strong"
+      style={{ left: RAIL_WIDTH + 67 }}
+    >
+      <summary className="cursor-pointer p-[0.65rem_0.8rem] text-[0.78rem] font-bold [list-style-position:inside]">
+        Chú thích
+      </summary>
+      <div className="grid max-h-[50vh] gap-[0.5rem] overflow-y-auto px-[0.8rem] pb-[0.8rem]">
+        {(["MALE", "FEMALE", "OTHER"] as const).map((gender) => (
+          <span key={gender} className={item}>
+            <i
+              className="h-4 w-1.5 rounded-sm"
+              style={{ background: genderColor(colors, gender) }}
+            />
+            <b style={{ color: genderColor(colors, gender) }}>{genderSymbol[gender]}</b>
+            {genderLabel[gender]}
+          </span>
+        ))}
+        <span className={item}>
+          <i className="h-4 w-7 rounded border-2 border-[#b5c6bd] bg-white" />
+          Còn sống
+        </span>
+        <span className={item}>
+          <i className="h-4 w-7 rounded border-2 border-[#9aa69f] bg-[#e9eceb]" />
+          Đã mất (thẻ nền xám)
+        </span>
+        <span className={item}>
+          <i className="grid size-5 place-items-center rounded-full border-2 border-focus text-[0.65rem] font-bold text-focus not-italic">
+            +
+          </i>
+          Nhánh đang thu gọn
+        </span>
+        <span className={item}>
+          <i className={`${legendLineClass} border-[#c8913f]`} /> Huyết thống của tôi
+        </span>
+        <hr className="m-0 border-[#dbe4df]" />
+        <span className={item}>
+          <i className={legendLineClass} /> {terms.typeLabel("PARENT_CHILD")}
+        </span>
+        <span className={item}>
+          <i className={`${legendLineClass} border-[#a96f25]`} /> Kết hôn
+        </span>
+        <span className={item}>
+          <i className={`${legendLineClass} border-dashed border-[#b85b4b]`} /> Ly hôn
+        </span>
+        <span className={item}>
+          <i className={`${legendLineClass} border-dotted border-[#c1842f]`} /> Ly thân
+        </span>
+        <span className={item}>
+          <i className={`${legendLineClass} border-dotted border-[#788982]`} /> Có con chung
+        </span>
+      </div>
+    </details>
+  );
+}
+
+function TreeCanvas({
+  treeId,
+  model,
+  graph,
+  branches,
+  generationBranches,
+  preferences,
+  details,
+  showKinship,
+  callOf,
+  meId,
+  highlight,
+  selectedId,
+  relationshipKey,
+  onSelectPerson,
+  onSelectRelationship,
+  onToggleBranch,
+  onToggleGeneration,
+  centerRequest,
+  terms,
+  viewRef,
+  exportMode,
+  draft = null,
+}: ChartProps) {
+  const flow = useReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>();
+  const draftProblems = useMemo(() => problemsById(draft?.ops ?? []), [draft]);
+  const fontsVersion = useCardFontsVersion();
+  // Cỡ thẻ tính trên cả cây; đo lại khi phông chữ tải xong (fontsVersion đổi).
+  const cards = useMemo(() => {
+    void fontsVersion;
+    return measureCards(
+      model.people.values(),
+      (id) => model.generation.get(id) ?? 0,
+      details,
+      new Set(preferences.fields),
+    );
+  }, [model, details, preferences.fields, fontsVersion]);
+  const [layout, setLayout] = useState<TreeLayout | null>(null);
+  const [savedViewport] = useState(() => (exportMode ? undefined : readViewport(treeId)));
+  useEffect(() => {
+    let active = true;
+    cachedLayout(graph, cards, model).then((result) => {
+      if (active) setLayout(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [graph, cards, model]);
+
+  const nodes = useMemo(() => {
+    if (!layout) return [];
+    const positions = new Map<string, { x: number; y: number; height: number; name: string }>();
+    const people = layout.nodes.flatMap((node): FamilyTreeFlowNode[] => {
+      if (node.type !== "person") return [node];
+      const id = node.id;
+      const height = layout.rowHeights.get(node.data.generation) ?? 0;
+      positions.set(id, { ...node.position, height, name: node.data.fullName });
+      return [
+        {
+          ...(node as FamilyFlowNode),
+          width: cards.width,
+          height,
+          data: {
+            ...node.data,
+            selectedPerson: id === selectedId,
+            kinshipCall: callOf(id),
+            isMe: id === meId,
+            dimmed: highlight.dimmed.has(id),
+            lineage: highlight.lineage.has(id),
+            draftMark: draft?.persons[id]?.mark ?? null,
+            draftProblem: draftProblems.get(id) ?? null,
+          },
+        },
+      ];
+    });
+    const toggles: FamilyBranchToggleFlowNode[] = [];
+    // Mỗi nhà một nút: nhà có hai cha mẹ thì nút nằm giữa đường vợ chồng của cặp đó (người có hai
+    // vợ/chồng nên có hai nút), nhà chỉ ghi một cha/mẹ thì nút ngay dưới thẻ người đó.
+    for (const [familyKey, state] of branches) {
+      const owner = positions.get(state.ownerId);
+      if (!owner) continue;
+      const anchor = familyKey.startsWith("solo:")
+        ? undefined
+        : layout.unionAnchors.get(familyKey);
+      const partnerId = model.families
+        .get(familyKey)
+        ?.parentIds.find((id) => id !== state.ownerId);
+      const partnerName = partnerId ? model.people.get(partnerId)?.fullName : undefined;
+      toggles.push({
+        id: `toggle-${familyKey}`,
+        type: "branch-toggle",
+        position: anchor ?? { x: owner.x + cards.width / 2, y: owner.y + owner.height + 16 },
+        origin: [0.5, 0.5],
+        data: {
+          familyKey,
+          ownerId: state.ownerId,
+          ownerName: partnerName ? `${owner.name} và ${partnerName}` : owner.name,
+          collapsed: state.collapsed,
+          hiddenCount: state.hiddenCount,
+        },
+        zIndex: 5,
+        selectable: false,
+        draggable: false,
+        focusable: false,
+      });
+    }
+    return [...people, ...toggles];
+  }, [layout, selectedId, callOf, meId, highlight, branches, cards.width, model, draft, draftProblems]);
+
+  // Giữ nguyên chỗ trên màn hình của người vừa bấm thu gọn/mở: bố cục mới có thể dời cả cây,
+  // nên dời khung nhìn theo đúng độ dời của người đó.
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const anchorRef = useRef<{ id: string; x: number; y: number; layout: TreeLayout } | null>(null);
+  const rememberAnchor = useCallback((personId: string | undefined) => {
+    const current = layoutRef.current;
+    const node = personId ? current?.nodes.find((item) => item.id === personId) : undefined;
+    anchorRef.current =
+      node && current ? { id: node.id, x: node.position.x, y: node.position.y, layout: current } : null;
+  }, []);
+
+  // React Flow cần nhận lại kích thước đo được qua onNodesChange (nút "vừa khung" dựa vào đó).
+  // Khi dựng lại danh sách node thì giữ kích thước đã đo của node cũ.
+  const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<FamilyTreeFlowNode>([]);
+  useLayoutEffect(() => {
+    setFlowNodes((current) => {
+      const previous = new Map(current.map((node) => [node.id, node]));
+      return nodes.map((node) => {
+        const measured = previous.get(node.id)?.measured;
+        return measured ? { ...node, measured } : node;
+      });
+    });
+    const anchor = anchorRef.current;
+    if (!anchor || !layout || anchor.layout === layout) return;
+    anchorRef.current = null;
+    const moved = layout.nodes.find((node) => node.id === anchor.id);
+    if (!moved) return;
+    const { x, y, zoom } = flow.getViewport();
+    void flow.setViewport({
+      x: x - (moved.position.x - anchor.x) * zoom,
+      y: y - (moved.position.y - anchor.y) * zoom,
+      zoom,
+    });
+  }, [nodes, setFlowNodes, layout, flow]);
+
+  // Tính từ bố cục (đã biết kích thước thẻ) nên không phải chờ React Flow đo từng node.
+  const paneWidth = useStore((state) => state.width);
+  const paneHeight = useStore((state) => state.height);
+
+  const toggleBranch = useCallback(
+    (familyKey: string) => {
+      rememberAnchor(branches.get(familyKey)?.ownerId);
+      onToggleBranch(familyKey);
+    },
+    [branches, onToggleBranch, rememberAnchor],
+  );
+  const toggleGeneration = useCallback(
+    (generation: number) => {
+      // Giữ chỗ của người thuộc đời này đang ở gần giữa màn hình nhất.
+      const { x, y, zoom } = flow.getViewport();
+      const centerX = (paneWidth / 2 - x) / zoom;
+      const centerY = (paneHeight / 2 - y) / zoom;
+      // Mở tới một đời đang ẩn: giữ chỗ người ở đời sâu nhất đang hiện.
+      const people = (layoutRef.current?.nodes ?? []).filter((node) => node.type === "person");
+      const anchorGeneration = Math.min(
+        generation,
+        Math.max(-1, ...people.map((node) => node.data.generation as number)),
+      );
+      const candidates = people.filter((node) => node.data.generation === anchorGeneration);
+      const nearest = candidates.sort(
+        (a, b) =>
+          Math.hypot(a.position.x - centerX, a.position.y - centerY) -
+          Math.hypot(b.position.x - centerX, b.position.y - centerY),
+      )[0];
+      rememberAnchor(nearest?.id);
+      onToggleGeneration(generation);
+    },
+    [flow, paneWidth, paneHeight, onToggleGeneration, rememberAnchor],
+  );
+
+  // Lần đầu mở (chưa có vị trí đã lưu): vừa khung; cây quá rộng thì chữ quá nhỏ, nên đưa
+  // "tôi" (hoặc thủy tổ) vào giữa ở mức phóng đọc được. Chừa cột nhãn đời bên trái.
+  // Bản xuất ảnh tự đặt khung nhìn theo vùng cần chụp, không căn giữa như sơ đồ tương tác.
+  const initialized = useRef(Boolean(savedViewport) || Boolean(exportMode));
+  useEffect(() => {
+    if (initialized.current || !layout || !paneWidth || !paneHeight) return;
+    const people = layout.nodes.filter((node) => node.type === "person");
+    if (!people.length) return;
+    initialized.current = true;
+    const left = Math.min(...people.map((node) => node.position.x));
+    const top = Math.min(...people.map((node) => node.position.y));
+    const right = Math.max(...people.map((node) => node.position.x)) + cards.width;
+    const bottom = Math.max(
+      ...people.map((node) => node.position.y + (layout.rowHeights.get(node.data.generation) ?? 0)),
+    );
+    const available = paneWidth - RAIL_WIDTH;
+    const fitZoom = Math.min(
+      1,
+      (available * 0.88) / (right - left),
+      (paneHeight * 0.84) / (bottom - top),
+    );
+    const target =
+      fitZoom >= READABLE_ZOOM
+        ? null
+        : (people.find((node) => node.id === meId) ??
+          people.find((node) => node.data.generation === 0));
+    const zoom = target ? 0.75 : fitZoom;
+    const centerX = target ? target.position.x + cards.width / 2 : (left + right) / 2;
+    const centerY = target
+      ? target.position.y + (layout.rowHeights.get(target.data.generation) ?? 0) / 2
+      : (top + bottom) / 2;
+    void flow.setViewport({
+      x: RAIL_WIDTH + available / 2 - centerX * zoom,
+      y: paneHeight / 2 - centerY * zoom,
+      zoom,
+    });
+  }, [layout, paneWidth, paneHeight, flow, meId, cards.width]);
+
+  const edges = useMemo(
+    () =>
+      (layout?.edges ?? []).map((edge) => {
+        const ids = edge.data?.personIds ?? [];
+        const pair = edge.data?.kind === "pair";
+        const parents = pair ? ids : ids.length === 2 ? ids.slice(0, 1) : ids.slice(0, 2);
+        const children = pair ? [] : ids.length === 2 ? ids.slice(1) : ids.slice(2);
+        const inLineage = (id: string) => highlight.lineage.has(id);
+        const isDimmed = (id: string) => highlight.dimmed.has(id);
+        const connected = Boolean(
+          (selectedId && ids.includes(selectedId)) ||
+            (relationshipKey && edge.data?.relationshipKey === relationshipKey),
+        );
+        const onLineage =
+          showKinship &&
+          (pair
+            ? ids.every(inLineage)
+            : children.some(inLineage) && parents.some(inLineage));
+        const faded = pair
+          ? ids.some(isDimmed)
+          : children.every(isDimmed) || parents.every(isDimmed);
+        const base = pair ? 2.5 : 2;
+        // Bản nháp: quan hệ mới nét đứt xanh, sẽ xóa nét đứt đỏ mờ, đã sửa màu cam.
+        const mark = draft ? edgeMark(edge.data?.kind, ids, graph.edges, draft) : null;
+        return {
+          ...edge,
+          animated: connected,
+          style: {
+            ...edge.style,
+            ...(onLineage && !pair ? { stroke: LINEAGE_COLOR } : {}),
+            ...(mark ? { stroke: markTone[mark].stroke } : {}),
+            ...(mark === "ADDED" || mark === "REMOVED" ? { strokeDasharray: "6 4" } : {}),
+            strokeWidth: connected || onLineage ? base + 1.5 : mark ? base + 0.5 : base,
+            opacity: faded ? 0.18 : mark === "REMOVED" ? 0.55 : 1,
+          },
+        };
+      }),
+    [layout, selectedId, relationshipKey, showKinship, highlight, draft, graph.edges],
+  );
+
+  // Bay tới người vừa chọn từ ô tìm kiếm (mỗi yêu cầu một lần, sau khi bố cục có người đó).
+  const handledCenter = useRef<number | null>(null);
+  useEffect(() => {
+    if (!centerRequest || !layout || handledCenter.current === centerRequest.nonce) return;
+    const node = layout.nodes.find((item) => item.id === centerRequest.personId);
+    if (!node || node.type !== "person") return;
+    handledCenter.current = centerRequest.nonce;
+    void flow.setCenter(
+      node.position.x + cards.width / 2,
+      node.position.y + (layout.rowHeights.get(node.data.generation) ?? 0) / 2,
+      { zoom: Math.max(flow.getZoom(), 0.9), duration: 450 },
+    );
+  }, [centerRequest, layout, flow, cards.width]);
+
+  const context = useMemo<DiagramContextValue>(
+    () => ({
+      preferences,
+      details,
+      showKinship,
+      interactive: !exportMode,
+      onToggleBranch: toggleBranch,
+    }),
+    [preferences, details, showKinship, exportMode, toggleBranch],
+  );
+  const colors = preferences.colors;
+  const minimapColor = useMemo(
+    () => (node: FamilyTreeFlowNode) =>
+      node.type !== "person"
+        ? "transparent"
+        : generationColor(colors, node.data.generation),
+    [colors],
+  );
+
+  const snapshot = useMemo<ChartViewSnapshot | null>(() => (exportMode ? null : {}), [exportMode]);
+  usePublishedView(viewRef, snapshot);
+
+  // Bản xuất ảnh: chờ React Flow đo xong mọi thẻ (đường nối chỉ vẽ sau khi đo) rồi mới báo sẵn sàng.
+  const exportArea = useMemo(
+    () => (exportMode && layout ? treeContentArea(layout, cards.width) : null),
+    [exportMode, layout, cards.width],
+  );
+  const exportRef = useRef<HTMLDivElement>(null);
+  const nodesInitialized = useNodesInitialized();
+  const onExportReady = exportMode?.onReady;
+  useEffect(() => {
+    if (!onExportReady || !exportArea || !nodesInitialized || !flowNodes.length) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (exportRef.current) onExportReady(exportRef.current, exportArea);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [onExportReady, exportArea, nodesInitialized, flowNodes, edges]);
+
+  if (exportMode)
+    return (
+      <DiagramContext.Provider value={context}>
+        {layout && exportArea && (
+          <div
+            ref={exportRef}
+            className="relative overflow-hidden"
+            style={{ width: exportArea.width, height: exportArea.height }}
+          >
+            <GenerationBands layout={layout} colors={colors} y={-exportArea.minY} zoom={1} />
+            <ReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>
+              className="z-[1]"
+              style={{ background: "transparent" }}
+              nodes={flowNodes}
+              onNodesChange={onNodesChange}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              defaultViewport={{ x: -exportArea.minX, y: -exportArea.minY, zoom: 1 }}
+              minZoom={0.1}
+              maxZoom={2}
+              panOnDrag={false}
+              zoomOnScroll={false}
+              zoomOnPinch={false}
+              zoomOnDoubleClick={false}
+              preventScrolling={false}
+              nodesFocusable={false}
+              edgesFocusable={false}
+              nodesConnectable={false}
+              nodesDraggable={false}
+              elementsSelectable={false}
+              proOptions={{ hideAttribution: true }}
+            >
+              <GenerationRail layout={layout} colors={colors} y={-exportArea.minY} zoom={1} />
+            </ReactFlow>
+          </div>
+        )}
+      </DiagramContext.Provider>
+    );
+
+  return (
+    <DiagramContext.Provider value={context}>
+      {/* Nằm ngoài <ReactFlow> để ở phía sau các thẻ. */}
+      {layout && <ViewportBands layout={layout} colors={colors} />}
+      {!layout && (
+        <div className="absolute inset-0 z-4 grid place-items-center bg-surface-page text-outline">
+          Đang sắp xếp các thế hệ…
+        </div>
+      )}
+      <ReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>
+        className="z-[1]"
+        style={{ background: "transparent" }}
+        nodes={flowNodes}
+        onNodesChange={onNodesChange}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodeClick={(_, node) => {
+          if (node.type === "person") onSelectPerson(node.id);
+        }}
+        onEdgeClick={(_, edge) => {
+          if (edge.data?.relationshipKey)
+            onSelectRelationship(String(edge.data.relationshipKey));
+        }}
+        onMoveEnd={(_, viewport) => {
+          try {
+            localStorage.setItem(viewportKey(treeId), JSON.stringify(viewport));
+          } catch {
+            // Không lưu được vị trí thì lần sau tự căn giữa.
+          }
+        }}
+        {...(savedViewport ? { defaultViewport: savedViewport } : {})}
+        minZoom={0.1}
+        maxZoom={2}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        nodesFocusable={false}
+        elementsSelectable={false}
+        proOptions={{ hideAttribution: true }}
+      >
+        {layout && (
+          <ViewportRail
+            layout={layout}
+            colors={colors}
+            branches={generationBranches}
+            onToggle={toggleGeneration}
+          />
+        )}
+        <Legend colors={colors} terms={terms} />
+        <Controls showInteractive={false} style={{ left: RAIL_WIDTH }} />
+        <MiniMap nodeColor={minimapColor} pannable zoomable />
+      </ReactFlow>
+    </DiagramContext.Provider>
+  );
+}
+
+export function TreeChart(props: ChartProps) {
+  return (
+    <ReactFlowProvider>
+      <TreeCanvas {...props} />
+    </ReactFlowProvider>
+  );
+}

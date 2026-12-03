@@ -1,273 +1,288 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
-import { askAs, leDinhSnapshot, pid } from "./testing/le-dinh-snapshot.js";
+import { ToolError } from "./family-graph.js";
+import { P, crowdGraph, sampleGraph } from "./testing/sample-tree.js";
 import {
+  FIND_PERSON_LIMIT,
   findPerson,
   findRelationship,
   getRelatives,
   getStats,
 } from "./tools.js";
 
-const NOW = new Date("2026-10-29T00:00:00.000Z");
-const graphAs = (key: string | null = "minh") =>
-  new FamilyGraph(leDinhSnapshot(), askAs(key), NOW);
-const names = (items: Array<{ name: string }>) => items.map((i) => i.name);
+const ids = (items: Array<{ personId: string }>) => items.map((i) => i.personId);
 
-describe("find_person", () => {
-  const graph = graphAs();
+type Ranked = { personId: string; children?: number; adoptedChildren?: number };
+/** `getStats` trả kiểu hợp theo metric: lấy bảng xếp hạng, báo lỗi nếu không có. */
+function rankingOf(result: object): Ranked[] {
+  assert.ok("ranking" in result && Array.isArray(result.ranking));
+  return result.ranking as Ranked[];
+}
 
-  it('bỏ dấu và từ xưng hô: "cụ đồ khang" ra Lê Đình Khang', () => {
-    assert.equal(normalizeText("Lê Đình  KHANG"), "le dinh khang");
-    assert.deepEqual(
-      names(findPerson(graph, { name: "cụ đồ khang" }).matches),
-      ["Lê Đình Khang"],
-    );
-    assert.deepEqual(names(findPerson(graph, { name: "bac Phuc" }).matches), [
-      "Lê Đình Phúc",
+describe("findPerson", () => {
+  const graph = sampleGraph();
+
+  it("tìm không dấu, trùng tên thì trả cả hai kèm ghi chú hỏi lại, đời trên trước", () => {
+    const result = findPerson(graph, { name: "khang" });
+    assert.deepEqual(ids(result.items), [P.khang, P.khangJr]);
+    assert.match(result.note ?? "", /Có 2 người khớp tên\. Nếu câu hỏi không đủ để phân biệt, gọi ask_clarification/);
+  });
+
+  it('bỏ từ xưng hô ở đầu: "cụ Khang", "bác Phúc"', () => {
+    assert.deepEqual(ids(findPerson(graph, { name: "cụ Khang" }).items), [
+      P.khang,
+      P.khangJr,
     ]);
+    const phuc = findPerson(graph, { name: "bác Phúc" });
+    assert.deepEqual(ids(phuc.items), [P.phuc]);
+    assert.equal(phuc.note, undefined);
   });
 
-  it("trùng tên thì trả hết và nhắc hỏi lại", () => {
-    const result = findPerson(graph, { name: "Bảo" });
-    assert.deepEqual(names(result.matches).sort(), [
-      "Lê Đình Bảo",
-      "Nguyễn Văn Bảo",
-    ]);
-    assert.ok(result.note);
+  it("tìm theo tên thường gọi", () => {
+    assert.deepEqual(ids(findPerson(graph, { name: "Út" }).items), [P.thu]);
   });
 
-  it("không có ai thì trả danh sách rỗng, không đoán", () => {
-    assert.deepEqual(findPerson(graph, { name: "Lê Đình Hoàng" }).matches, []);
-    assert.deepEqual(findPerson(graph, { name: "William" }).matches, []);
+  it("khớp đúng họ tên đứng trước khớp một phần", () => {
+    const result = findPerson(graph, { name: "Lê Đình Minh" });
+    assert.equal(result.items[0]!.personId, P.minh);
   });
 
-  it("đánh dấu người đang hỏi và kèm link hồ sơ", () => {
-    const [minh] = findPerson(graph, { name: "Lê Đình Minh" }).matches;
-    assert.equal(minh!.isMe, true);
-    assert.equal(
-      minh!.link,
-      `/trees/seed-tree-le-dinh-an-phu/persons/${pid("minh")}`,
-    );
+  it("không có ai thì trả danh sách rỗng, lý do NO_DATA và ghi chú", () => {
+    const result = findPerson(graph, { name: "Nguyễn Văn Tèo" });
+    assert.deepEqual(result.items, []);
+    assert.equal(result.total, 0);
+    assert.ok("reason" in result && result.reason === "NO_DATA");
+    assert.match(result.note ?? "", /Không có ai tên/);
+  });
+
+  it("ít người khớp: không bị cắt", () => {
+    const result = findPerson(graph, { name: "khang" });
+    assert.equal(result.total, 2);
+    assert.equal(result.truncated, false);
+  });
+
+  it("nhiều hơn 10 người khớp: báo tổng số, còn nữa, và gọi lại với offset lấy được phần còn lại", () => {
+    const crowd = crowdGraph(23);
+    const first = findPerson(crowd, { name: "Nguyễn Văn" });
+    assert.equal(first.items.length, FIND_PERSON_LIMIT);
+    assert.equal(first.total, 23);
+    assert.equal(first.truncated, true);
+    assert.equal(first.nextOffset, 10);
+    assert.match(first.note ?? "", /Có 23 người khớp tên\. Mới trả 10 người, gọi lại với offset 10/);
+
+    const all = [...ids(first.items)];
+    for (let offset: number | undefined = first.nextOffset; offset !== undefined; ) {
+      const page = findPerson(crowd, { name: "Nguyễn Văn", offset });
+      all.push(...ids(page.items));
+      offset = page.nextOffset;
+    }
+    assert.equal(new Set(all).size, 23);
+  });
+
+  it("thiếu tên thì báo lỗi cho model", () => {
+    assert.throws(() => findPerson(graph, { name: "  " }), ToolError);
   });
 });
 
-describe("get_relatives", () => {
-  const graph = graphAs();
-  const relatives = (
-    personId: string,
-    relation: "parents" | "children" | "spouses" | "siblings",
-  ) =>
-    getRelatives(graph, { personId, relation }).relatives as unknown as Array<
-      Record<string, unknown> & { name: string }
-    >;
+describe("getRelatives", () => {
+  const graph = sampleGraph();
 
-  it("ông bà nội của Minh đi qua cha: Thọ → Khang và Hiền (không phải Lụa)", () => {
-    assert.deepEqual(names(relatives("me", "parents")).sort(), [
-      "Bùi Thị Hoa",
-      "Lê Đình Thọ",
-    ]);
-    assert.deepEqual(names(relatives(pid("tho"), "parents")).sort(), [
-      "Lê Đình Khang",
-      "Đỗ Thị Hiền",
-    ]);
-  });
-
-  it("anh chị em: ruột, cùng cha khác mẹ, nuôi", () => {
-    const ofMinh = relatives("me", "siblings");
-    assert.deepEqual(names(ofMinh), ["Lê Đình Quang", "Lê Thị Thảo"]);
-    assert.ok(
-      ofMinh.every(
-        (s) =>
-          s.siblingType === "anh chị em ruột (cùng cha mẹ)" &&
-          s.comparedToPerson === "nhỏ hơn",
-      ),
-    );
-
-    const ofTho = relatives(pid("tho"), "siblings");
-    const phuc = ofTho.find((s) => s.name === "Lê Đình Phúc")!;
-    assert.equal(phuc.siblingType, "cùng cha khác mẹ");
-    assert.equal(phuc.comparedToPerson, "lớn hơn");
-    assert.equal(
-      ofTho.find((s) => s.name === "Lê Thị Hạnh")!.comparedToPerson,
-      "nhỏ hơn",
-    );
-
-    const ofNgoc = relatives(pid("ngoc"), "siblings");
-    assert.equal(
-      ofNgoc.find((s) => s.name === "Lê Đình An")!.siblingType,
-      "anh chị em nuôi",
+  it("cha mẹ của tôi, ghi rõ ruột", () => {
+    const result = getRelatives(graph, { personId: "me", relation: "parents" });
+    assert.deepEqual(ids(result.relatives), [P.phuc, P.mai]);
+    assert.deepEqual(
+      result.relatives.map((r) => r.link_type),
+      ["cha/mẹ ruột", "cha/mẹ ruột"],
     );
   });
 
-  it("con nuôi được ghi rõ", () => {
-    const ofLoc = relatives(pid("loc"), "children");
-    assert.deepEqual(names(ofLoc), [
-      "Lê Đình Toàn",
-      "Lê Thị Ngọc",
-      "Lê Đình An",
-    ]);
-    assert.equal(
-      ofLoc.find((c) => c.name === "Lê Đình An")!.link_type,
-      "con nuôi",
+  it("con xếp theo ngày sinh, có thứ tự con và ruột/nuôi", () => {
+    const result = getRelatives(graph, { personId: P.loc, relation: "children" });
+    assert.deepEqual(ids(result.relatives), [P.an, P.thu]);
+    assert.deepEqual(
+      result.relatives.map((r) => [r.link_type, r.birthOrder]),
+      [
+        ["con nuôi", 1],
+        ["con ruột", 2],
+      ],
     );
   });
 
-  it("vợ chồng theo thứ tự, có trạng thái hôn nhân", () => {
-    const wives = relatives(pid("khang"), "spouses");
-    assert.deepEqual(names(wives), ["Phạm Thị Lụa", "Đỗ Thị Hiền"]);
-    assert.equal(
-      relatives(pid("loc"), "spouses")[0]!.marriageStatus,
-      "đã ly hôn",
-    );
-    assert.deepEqual(names(relatives(pid("quang"), "spouses")), [
-      "Đặng Thị Vân",
-    ]);
+  it("vợ/chồng kèm tình trạng hôn nhân", () => {
+    const result = getRelatives(graph, { personId: P.phuc, relation: "spouses" });
+    assert.deepEqual(ids(result.relatives), [P.mai]);
+    assert.equal(result.relatives[0]!.marriageStatus, "đang là vợ chồng");
   });
 
-  it("personId ngoài dòng họ bị từ chối", () => {
+  it("anh chị em ruột kèm lớn hay nhỏ hơn", () => {
+    const result = getRelatives(graph, { personId: "me", relation: "siblings" });
+    assert.deepEqual(ids(result.relatives), [P.hung]);
+    assert.equal(result.relatives[0]!.siblingType, "anh chị em ruột (cùng cha mẹ)");
+    assert.equal(result.relatives[0]!.comparedToPerson, "nhỏ hơn");
+  });
+
+  it("con nuôi thì anh chị em ghi là anh chị em nuôi", () => {
+    const result = getRelatives(graph, { personId: P.an, relation: "siblings" });
+    assert.deepEqual(ids(result.relatives), [P.thu]);
+    assert.equal(result.relatives[0]!.siblingType, "anh chị em nuôi");
+  });
+
+  it("không có dữ liệu thì có lý do NO_DATA và ghi chú", () => {
+    const result = getRelatives(graph, { personId: P.bao, relation: "parents" });
+    assert.deepEqual(result.relatives, []);
+    assert.ok("reason" in result && result.reason === "NO_DATA");
+    assert.equal(result.note, "Gia phả chưa ghi người nào cho quan hệ này.");
+  });
+
+  it("có dữ liệu thì không có lý do", () => {
+    const result = getRelatives(graph, { personId: "me", relation: "parents" });
+    assert.equal("reason" in result, false);
+  });
+
+  it("quan hệ không hợp lệ thì báo lỗi cho model", () => {
     assert.throws(
-      () =>
-        getRelatives(graph, {
-          personId: "seed-person-william",
-          relation: "parents",
-        }),
+      () => getRelatives(graph, { personId: "me", relation: "cousins" as never }),
       ToolError,
     );
   });
-
-  it('tài khoản chưa gắn hồ sơ thì "me" báo lỗi rõ ràng', () => {
-    assert.throws(
-      () =>
-        getRelatives(graphAs(null), { personId: "me", relation: "parents" }),
-      /chưa được gắn/,
-    );
-  });
 });
 
-describe("find_relationship", () => {
-  const graph = graphAs();
-  const analysis = (to: string) =>
-    findRelationship(graph, { fromPersonId: "me", toPersonId: pid(to) })
-      .analysis as Record<string, any>;
+describe("findRelationship", () => {
+  const graph = sampleGraph();
 
-  it("bác Phúc: lên 2 đời tới cụ Khang, xuống 1, nhánh Phúc lớn hơn, cùng cha khác mẹ", () => {
-    const a = analysis("phuc");
-    assert.equal(a.generationsUpFromFirstPerson, 2);
-    assert.equal(a.generationsDownToSecondPerson, 1);
-    assert.equal(a.side, "bên nội (họ cha)");
-    assert.equal(a.commonAncestor.name, "Lê Đình Khang");
-    assert.equal(a.branches.olderBranch, "Lê Đình Phúc");
-    assert.equal(a.branches.halfSiblings, true);
-  });
-
-  it("cô Hạnh: nhánh bố lớn hơn", () => {
-    assert.equal(analysis("hanh").branches.olderBranch, "Lê Đình Thọ");
-  });
-
-  it("anh họ Hùng và chị họ Thu: cùng đời, nhánh bên kia lớn hơn", () => {
-    for (const [key, branch] of [
-      ["hung", "Lê Đình Phúc"],
-      ["thu", "Lê Thị Mai"],
-    ] as const) {
-      const a = analysis(key);
-      assert.equal(a.generationsUpFromFirstPerson, 2);
-      assert.equal(a.generationsDownToSecondPerson, 2);
-      assert.equal(a.branches.olderBranch, branch);
-    }
-  });
-
-  it("đường thẳng: Nam lên 3 đời là cụ Khang", () => {
-    const result = findRelationship(graphAs("nam"), {
-      fromPersonId: "me",
-      toPersonId: pid("khang"),
-    });
-    assert.equal(
-      (result.analysis as Record<string, unknown>).generationsUpFromFirstPerson,
-      3,
-    );
-    assert.equal(
-      (result.analysis as Record<string, unknown>)
-        .generationsDownToSecondPerson,
-      0,
-    );
-  });
-
-  it("quan hệ thông gia đi qua hôn nhân", () => {
+  it("tôi và chú Lộc: bên nội, tổ tiên chung là ông nội, cách gọi tính sẵn", () => {
     const result = findRelationship(graph, {
       fromPersonId: "me",
-      toPersonId: pid("van"),
+      toPersonId: P.loc,
     });
+    assert.equal(result.related, true);
+    assert.equal(result.analysis!.side, "bên nội (họ cha)");
+    assert.equal(result.analysis!.viaMarriage, false);
     assert.equal(
-      (result.analysis as Record<string, unknown>).viaMarriage,
-      true,
+      (result.analysis!.commonAncestor as { personId: string }).personId,
+      P.khang,
     );
-    assert.equal(result.path!.at(-1), "Đặng Thị Vân là vợ của Lê Đình Quang");
+    assert.equal(
+      (result.analysis!.branches as { olderBranch: string }).olderBranch,
+      "Lê Đình Phúc",
+    );
+    assert.deepEqual(result.kinship, {
+      firstPersonCallsSecond: "chú",
+      secondPersonCallsFirst: "cháu",
+    });
+    assert.deepEqual(result.path, [
+      "Lê Đình Phúc là bố của Lê Đình Minh",
+      "Lê Đình Khang là bố của Lê Đình Phúc",
+      "Lê Đình Lộc là con trai của Lê Đình Khang",
+    ]);
+  });
+
+  it("hai người dâu chỉ nối với nhau qua hôn nhân", () => {
+    const result = findRelationship(graph, {
+      fromPersonId: P.mai,
+      toPersonId: P.yen,
+    });
+    assert.equal(result.related, true);
+    assert.equal(result.analysis!.viaMarriage, true);
+  });
+
+  it("không có đường quan hệ", () => {
+    const result = findRelationship(graph, {
+      fromPersonId: "me",
+      toPersonId: P.bao,
+    });
+    assert.equal(result.related, false);
+  });
+
+  it("cùng một người thì báo lỗi cho model", () => {
+    assert.throws(
+      () => findRelationship(graph, { fromPersonId: "me", toPersonId: P.minh }),
+      ToolError,
+    );
   });
 });
 
-describe("get_stats", () => {
-  const graph = graphAs();
+describe("getStats", () => {
+  const graph = sampleGraph();
 
-  it("tổng quan: 54 người, 26 nam, 28 nữ, 10 đã mất, 5 đời", () => {
-    const o = getStats(graph, { metric: "overview" }) as Record<string, any>;
-    assert.equal(o.total, 54);
-    assert.equal(o.male, 26);
-    assert.equal(o.female, 28);
-    assert.equal(o.deceased, 10);
-    assert.equal(o.generations, 5);
-    assert.deepEqual(
-      o.perGeneration.map((g: { count: number }) => g.count),
-      [3, 11, 21, 14, 5],
-    );
+  it("overview: tổng số, nam nữ, còn sống, số đời", () => {
+    const result = getStats(graph, { metric: "overview" });
+    assert.ok(result.metric === "overview");
+    assert.equal(result.total, 13);
+    assert.equal(result.male, 8);
+    assert.equal(result.female, 5);
+    assert.equal(result.living, 10);
+    assert.equal(result.deceased, 3);
+    assert.equal(result.generations, 4);
+    assert.deepEqual(result.perGeneration, [
+      { generation: 1, count: 3 },
+      { generation: 2, count: 5 },
+      { generation: 3, count: 4 },
+      { generation: 4, count: 1 },
+    ]);
   });
 
-  it("sống thọ nhất: cụ Hiền 94 tuổi", () => {
-    const [first, second] = (
-      getStats(graph, { metric: "longest_lived" }) as any
-    ).ranking;
-    assert.equal(first.name, "Đỗ Thị Hiền");
-    assert.equal(first.age, 94);
-    assert.equal(second.name, "Vũ Thị Tâm");
-    assert.equal(second.age, 88);
+  it("longest_lived: người thọ nhất trước, đếm người thiếu dữ liệu", () => {
+    const result = getStats(graph, { metric: "longest_lived" });
+    assert.deepEqual(ids(rankingOf(result)), [P.hanh, P.khang]);
+    assert.ok("missingData" in result);
+    assert.equal(result.missingData, 1);
   });
 
-  it("lớn tuổi nhất còn sống: Lê Đình Thọ", () => {
-    const [first] = (getStats(graph, { metric: "oldest_living" }) as any)
-      .ranking;
-    assert.equal(first.name, "Lê Đình Thọ");
-    assert.equal(first.age, 81);
+  it("oldest_living và youngest_living", () => {
+    const oldest = rankingOf(getStats(graph, { metric: "oldest_living" }));
+    const youngest = rankingOf(getStats(graph, { metric: "youngest_living" }));
+    assert.equal(oldest[0]!.personId, P.phuc);
+    assert.equal(youngest[0]!.personId, P.khangJr);
   });
 
-  it("nhiều con nhất: cụ Khang 5 con", () => {
-    const [first] = (getStats(graph, { metric: "most_children" }) as any)
-      .ranking;
-    assert.equal(first.name, "Lê Đình Khang");
-    assert.equal(first.children, 5);
+  it("most_children: đếm cả con nuôi", () => {
+    const ranking = rankingOf(getStats(graph, { metric: "most_children" }));
+    const loc = ranking.find((r) => r.personId === P.loc);
+    assert.equal(ranking[0]!.personId, P.khang);
+    assert.deepEqual(loc && [loc.children, loc.adoptedChildren], [2, 1]);
   });
 
-  it("metric lạ bị từ chối", () => {
+  it("average_lifespan chỉ tính người có đủ năm sinh và năm mất", () => {
+    const result = getStats(graph, { metric: "average_lifespan" });
+    assert.ok("averageLifespan" in result);
+    assert.equal(result.averageLifespan, 80);
+    assert.equal(result.basedOn, 2);
+    assert.equal(result.missingData, 1);
+  });
+
+  it("bảng xếp hạng báo tổng số và có bị cắt không", () => {
+    const small = getStats(graph, { metric: "longest_lived" }) as Record<string, unknown>;
+    assert.deepEqual([small.total, small.returned, small.truncated], [2, 2, false]);
+    const crowd = getStats(crowdGraph(8), { metric: "oldest_living" }) as Record<
+      string,
+      unknown
+    >;
+    assert.deepEqual([crowd.total, crowd.returned, crowd.truncated], [8, 5, true]);
+  });
+
+  it("thiếu dữ liệu thì có ghi chú nói rõ bao nhiêu người chưa được tính", () => {
+    const result = getStats(graph, { metric: "longest_lived" }) as Record<string, unknown>;
+    assert.equal(result.missingData, 1);
+    assert.equal(result.note, "1 người thiếu năm sinh hoặc năm mất nên không có trong kết quả này.");
+    const full = getStats(graph, { metric: "oldest_living" }) as Record<string, unknown>;
+    assert.equal(full.missingData, 0);
+    assert.equal("note" in full, false);
+  });
+
+  it("chưa ai đủ dữ liệu để tính tuổi thọ trung bình thì có lý do NO_DATA", () => {
+    const result = getStats(crowdGraph(3), { metric: "average_lifespan" }) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(result.averageLifespan, null);
+    assert.equal(result.reason, "NO_DATA");
+  });
+
+  it("metric không hợp lệ thì báo lỗi cho model", () => {
     assert.throws(
       () => getStats(graph, { metric: "richest" as never }),
       ToolError,
     );
-  });
-});
-
-describe("đáp án câu ghép trong bộ đánh giá", () => {
-  const graph = graphAs();
-
-  it("Q23: cháu nội sinh sớm nhất của cụ Khang là Lê Đình Hùng", () => {
-    const sons = (
-      getRelatives(graph, { personId: pid("khang"), relation: "children" })
-        .relatives as any[]
-    ).filter((c) => c.gender === "nam");
-    const grandchildren = sons.flatMap(
-      (son) =>
-        getRelatives(graph, { personId: son.personId, relation: "children" })
-          .relatives as any[],
-    );
-    grandchildren.sort((a, b) => a.born.localeCompare(b.born));
-    assert.equal(grandchildren[0].name, "Lê Đình Hùng");
   });
 });

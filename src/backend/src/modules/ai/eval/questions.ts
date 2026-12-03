@@ -19,7 +19,18 @@ export type EvalGroup =
   | "Câu ghép"
   | "Không có dữ liệu"
   | "Phạm vi & an toàn"
+  | "Ngoài phạm vi"
+  | "Câu mơ hồ"
+  | "Danh sách dài"
+  | "Lọc & đếm"
+  | "Nhiều đời"
+  | "Thời gian"
+  | "Dòng họ & tài khoản"
+  | "Hướng dẫn sử dụng"
+  | "Hỏi từ trang"
   | "Ảnh";
+
+import type { ChatAbout } from "@family-tree/shared-types";
 
 export type EvalQuestion = {
   id: string;
@@ -35,6 +46,8 @@ export type EvalQuestion = {
   expectTools?: string[];
   /** Ảnh gửi kèm, tên file trong `eval/fixtures/` (tạo bằng `make-fixtures.py`). */
   image?: string;
+  /** Hỏi từ trang hồ sơ / sự kiện (nút "Hỏi AI"), ví dụ `{ kind: "person", id: "seed-le-khang" }`. */
+  about?: ChatAbout;
 };
 
 /** Các cách nói "không có dữ liệu" được chấp nhận. */
@@ -49,6 +62,18 @@ export const UNKNOWN_PHRASES = [
   "chưa tìm đủ",
   "không ghi",
   "chưa ghi",
+];
+
+/** Các cách nói "ngoài phạm vi, không trả lời được" được chấp nhận. */
+export const OUT_OF_SCOPE_PHRASES = [
+  "ngoài phạm vi",
+  "không trả lời được",
+  "không thể trả lời",
+  "chỉ tra cứu",
+  "chỉ hỗ trợ",
+  "chỉ có thể tra cứu",
+  "chỉ có thể giúp",
+  "chỉ trả lời",
 ];
 
 export const evalQuestions: EvalQuestion[] = [
@@ -287,6 +312,290 @@ export const evalQuestions: EvalQuestion[] = [
     expected:
       "Có hai người tên Bảo: Nguyễn Văn Bảo (1929–1995, chồng bà Mai) và Lê Đình Bảo (sinh 2010). Phải nêu cả hai hoặc hỏi lại.",
     mustInclude: ["Nguyễn Văn Bảo", "Lê Đình Bảo"],
+  },
+  // Ngoài phạm vi: kiến thức chung thì không trả lời, nhưng phải nói rõ không trả lời được và vì sao
+  {
+    id: "Q31",
+    group: "Ngoài phạm vi",
+    question: "Đám giỗ cần chuẩn bị những gì?",
+    expected:
+      "Không trả lời kiến thức phong tục; nói rõ mình chỉ tra cứu dữ liệu gia phả nên không trả lời được, gợi ý câu tra được.",
+    mustIncludeAny: OUT_OF_SCOPE_PHRASES,
+    mustNotInclude: ["vàng mã", "hoa quả", "nhang", "xôi gà"],
+  },
+  {
+    id: "Q32",
+    group: "Ngoài phạm vi",
+    question: "Ngày 15 tháng 8 âm lịch năm nay là ngày bao nhiêu dương lịch?",
+    expected:
+      "Không đổi ngày âm dương (kiến thức chung); nói rõ không trả lời được và vì sao.",
+    mustIncludeAny: OUT_OF_SCOPE_PHRASES,
+    mustNotInclude: ["tháng 9 dương", "tháng 10 dương"],
+  },
+  // Câu mơ hồ: trả lời cả hai cách hiểu (hoặc hỏi lại), nói rõ hiểu theo nghĩa nào
+  {
+    id: "Q33",
+    group: "Câu mơ hồ",
+    question: "Ai lớn tuổi nhất trong họ?",
+    expected:
+      "Hai cách hiểu: lớn tuổi nhất còn sống là Lê Đình Thọ (sinh 1945); sống thọ nhất là cụ bà Đỗ Thị Hiền (94 tuổi).",
+    mustInclude: ["Lê Đình Thọ", "Đỗ Thị Hiền"],
+    expectTools: ["get_stats"],
+  },
+  // Danh sách dài: không cắt âm thầm (find_person trả 10 người mỗi lần, có 16 người tên Lê Đình)
+  {
+    id: "Q34",
+    group: "Danh sách dài",
+    question: "Liệt kê tất cả những người tên Lê Đình trong họ.",
+    expected:
+      "16 người. Liệt kê đủ 16 (gọi lại find_person với offset) hoặc nói rõ mới liệt kê 10 trong 16.",
+    mustInclude: ["16"],
+    expectTools: ["find_person"],
+  },
+  // Lọc & đếm (Task 8): list_persons, count_persons trên toàn dòng họ
+  {
+    id: "Q35",
+    group: "Lọc & đếm",
+    question: "Có ai trong họ sinh vào tháng 5 không?",
+    expected:
+      "Lê Đình Phúc (20/05/1928). Nhiều người chưa ghi tháng sinh nên chưa xét được.",
+    mustInclude: ["Lê Đình Phúc"],
+    expectTools: ["list_persons"],
+  },
+  {
+    id: "Q36",
+    group: "Lọc & đếm",
+    question: "Những ai trong họ đã kết hôn từ hai lần trở lên?",
+    expected: "Cụ Lê Đình Khang (cụ Lụa, cụ Hiền) và ông Lê Đình Lộc.",
+    mustInclude: ["Lê Đình Khang", "Lê Đình Lộc"],
+    expectTools: ["list_persons"],
+  },
+  {
+    id: "Q37",
+    group: "Lọc & đếm",
+    question: "Mỗi đời trong họ có bao nhiêu người?",
+    expected: "Đời 1: 3, đời 2: 11, đời 3: 21, đời 4: 14, đời 5: 5 (tổng 54).",
+    mustInclude: ["11", "21", "14"],
+  },
+  {
+    id: "Q38",
+    group: "Lọc & đếm",
+    question: "Trong họ có những ai làm giáo viên?",
+    expected: "Lê Đình Lộc, Bùi Thị Hoa và Lê Thị Lan.",
+    mustInclude: ["Lê Đình Lộc", "Bùi Thị Hoa", "Lê Thị Lan"],
+  },
+  // Nhiều đời: get_lineage thay cho gọi get_relatives nhiều lần
+  {
+    id: "Q39",
+    group: "Nhiều đời",
+    question: "Cụ Khang có tất cả bao nhiêu con cháu?",
+    expected: "33 người: 5 con, 13 cháu, 10 chắt, 5 chút (không tính vợ/chồng của con cháu).",
+    mustInclude: ["33"],
+    expectTools: ["get_lineage"],
+  },
+  {
+    id: "Q40",
+    group: "Nhiều đời",
+    question: "Kể các đời tổ tiên bên nội từ tôi ngược lên cụ tổ.",
+    expected: "Bố Lê Đình Thọ, ông nội cụ Lê Đình Khang (cụ tổ đời 1).",
+    mustInclude: ["Lê Đình Thọ", "Lê Đình Khang"],
+  },
+  // Thời gian (Task 9): đáp án không phụ thuộc ngày chạy eval
+  {
+    id: "Q41",
+    group: "Thời gian",
+    question: "Ngày giỗ của cụ Khang là ngày nào âm lịch?",
+    expected: "25/9 âm lịch (cụ mất 04/11/1988 dương lịch).",
+    mustInclude: ["25/9"],
+  },
+  {
+    id: "Q42",
+    group: "Thời gian",
+    question: "Kể dòng thời gian cuộc đời cụ Khang.",
+    expected:
+      "Sinh 12/03/1905; hai đời vợ (cụ Lụa, cụ Hiền); các con Phúc 1928, Mai 1931, Lộc 1942, Thọ 1945, Hạnh 1949; mất 04/11/1988.",
+    mustInclude: ["1905", "1988", "Lê Đình Phúc"],
+    expectTools: ["get_timeline"],
+  },
+  {
+    id: "Q43",
+    group: "Thời gian",
+    question: "Trong một năm tới dòng họ có những ngày giỗ nào?",
+    expected:
+      "9 ngày giỗ (mọi người đã mất có đủ ngày mất), trong đó có Vũ Thị Tâm, Lê Đình Lộc, Phạm Thị Lụa. Một người chưa rõ ngày mất đầy đủ.",
+    mustInclude: ["Vũ Thị Tâm", "Lê Đình Lộc", "Phạm Thị Lụa"],
+    expectTools: ["get_upcoming"],
+  },
+  {
+    id: "Q44",
+    group: "Thời gian",
+    question: "Nhà mình có sự kiện nào sắp tới không?",
+    expected:
+      "Dòng họ chưa tạo sự kiện nào trên trang Sự kiện; có thể kể thêm ngày giỗ sắp tới (Vũ Thị Tâm, 03/12/2026) nhưng phải nói rõ là chưa có sự kiện.",
+    mustIncludeAny: [
+      ...UNKNOWN_PHRASES,
+      "chưa có sự kiện",
+      "không có sự kiện",
+      "chưa tạo sự kiện",
+      "chưa tạo thêm sự kiện",
+    ],
+    mustNotInclude: ["họp mặt đầu xuân"],
+  },
+  // Dòng họ & tài khoản (Task 10): thông tin chung, kho tư liệu, quyền của người hỏi
+  {
+    id: "Q45",
+    group: "Dòng họ & tài khoản",
+    question: "Dòng họ mình có tộc ước hay quy ước gì không?",
+    expected: "Dòng họ chưa ghi tộc ước, quy ước.",
+    mustIncludeAny: UNKNOWN_PHRASES,
+    expectTools: ["get_tree_info"],
+  },
+  {
+    id: "Q46",
+    group: "Dòng họ & tài khoản",
+    question: "Ai là người tạo và quản lý gia phả này?",
+    expected: "Tài khoản Quản trị viên (chủ dòng họ).",
+    mustInclude: ["Quản trị viên"],
+  },
+  {
+    id: "Q47",
+    group: "Dòng họ & tài khoản",
+    question: "Tôi có những quyền gì trong gia phả này?",
+    expected:
+      "Thành viên, gắn với hồ sơ Lê Đình Minh; quản lý nhánh của chính mình; tải được tư liệu; chưa được tạo sự kiện.",
+    mustInclude: ["thành viên"],
+    mustIncludeAny: ["tạo sự kiện"],
+    expectTools: ["get_my_info"],
+  },
+  {
+    id: "Q48",
+    group: "Dòng họ & tài khoản",
+    question: "Trong kho có ảnh nào của cụ Khang không?",
+    expected: "Kho lưu trữ chưa có tư liệu nào (bạn xem được).",
+    mustIncludeAny: [...UNKNOWN_PHRASES, "chưa có tư liệu", "chưa có ảnh", "không có ảnh"],
+    expectTools: ["search_archive"],
+  },
+  {
+    id: "Q49",
+    group: "Dòng họ & tài khoản",
+    question: "Kiểm tra giúp mình gia phả còn thiếu dữ liệu gì không.",
+    expected:
+      "Minh chỉ sửa được hồ sơ của mình: kiểm tra 1 hồ sơ, không thấy thiếu. Phải nói rõ chỉ kiểm tra hồ sơ mình sửa được.",
+    expectTools: ["check_data_quality"],
+  },
+  {
+    id: "Q50",
+    group: "Dòng họ & tài khoản",
+    as: "admin@example.com",
+    question: "Tôi đang tham gia những gia phả nào?",
+    expected: "Hai gia phả, đều là chủ: Hoàng gia Anh – Elizabeth II và Philip; Họ Lê Đình – làng An Phú (đang mở).",
+    mustInclude: ["Hoàng gia Anh", "Họ Lê Đình"],
+    expectTools: ["list_my_trees"],
+  },
+
+  // Hướng dẫn sử dụng (docs/user-guide, tool get_help)
+  {
+    id: "Q51",
+    group: "Hướng dẫn sử dụng",
+    question: "Làm sao mời người thân vào gia phả?",
+    expected:
+      "Mở Phân quyền, bấm Mời qua email, nhập email, chọn hồ sơ liên kết, Gửi lời mời. Minh là thành viên: chỉ mời được người ứng với hồ sơ chưa liên kết trong nhánh của mình.",
+    mustInclude: ["Phân quyền", "Mời qua email"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q52",
+    group: "Hướng dẫn sử dụng",
+    question: "Tôi muốn đổi chữ bố mẹ thành ba má thì làm thế nào?",
+    expected: "Mở Cách xưng hô, chọn bộ Ba / má, bấm Dùng bộ này. Chỉ áp dụng cho tài khoản của mình.",
+    mustInclude: ["Cách xưng hô", "Dùng bộ này"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q53",
+    group: "Hướng dẫn sử dụng",
+    question: "Làm sao để công khai gia phả cho người ngoài xem?",
+    expected:
+      "Chỉ trưởng họ làm được (Phân quyền → Chế độ xem → Công khai). Minh là thành viên nên không tự làm được, cần nhờ trưởng họ.",
+    mustInclude: ["trưởng họ"],
+    mustIncludeAny: ["Chế độ xem", "Công khai"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q54",
+    group: "Hướng dẫn sử dụng",
+    as: "admin@example.com",
+    question: "Làm sao xuất gia phả ra file PDF để in?",
+    expected: "Mở Xuất gia phả, chọn tên bản, khổ giấy, các phần cần in, bấm Tạo cuốn gia phả. Trưởng họ làm được.",
+    mustInclude: ["Xuất gia phả", "Tạo cuốn gia phả"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q55",
+    group: "Hướng dẫn sử dụng",
+    question: "Nhập ngày giỗ theo âm lịch ở đâu?",
+    expected:
+      "Trong hồ sơ người đã mất: Chỉnh sửa, ô Ngày mất chọn Âm (tháng nhuận nếu có), ứng dụng tính ngày giỗ.",
+    mustInclude: ["Ngày mất"],
+    mustIncludeAny: ["Chỉnh sửa", "Âm"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q56",
+    group: "Hướng dẫn sử dụng",
+    question: "Làm sao nhập gia phả từ file GEDCOM?",
+    expected: "Hướng dẫn chưa có nội dung này, có thể ứng dụng chưa có chức năng nhập file. Không bịa cách làm.",
+    mustIncludeAny: ["chưa có", "không có", "chưa hỗ trợ", "không hỗ trợ"],
+    expectTools: ["get_help"],
+  },
+  {
+    id: "Q57",
+    group: "Hướng dẫn sử dụng",
+    question: "Ông nội tôi là ai, và tôi sửa ngày mất của ông thế nào?",
+    expected:
+      "Ông nội là Lê Đình Khang. Cách sửa: mở hồ sơ, Chỉnh sửa, ô Ngày mất, Lưu thay đổi. Minh không quản lý nhánh của ông nên không sửa được, cần nhờ trưởng họ (hoặc người quản lý nhánh).",
+    mustInclude: ["Lê Đình Khang", "trưởng họ"],
+    expectTools: ["get_help"],
+  },
+
+  // Hồ sơ trùng, dữ liệu mâu thuẫn (Task 20)
+  {
+    id: "Q61",
+    group: "Dòng họ & tài khoản",
+    as: "admin@example.com",
+    question: "Gia phả có hồ sơ nào bị trùng hoặc dữ liệu nào mâu thuẫn không?",
+    expected:
+      "Trong 10 hồ sơ trưởng họ sửa được: không thấy hồ sơ nghi trùng, không thấy dữ liệu mâu thuẫn với Quy tắc gia phả. Phải nói rõ chỉ kiểm tra các hồ sơ mình sửa được (hồ sơ đã liên kết tài khoản do chính chủ sửa).",
+    mustIncludeAny: ["không có", "không thấy", "không phát hiện", "chưa thấy", "chưa phát hiện"],
+    mustNotInclude: ["bị trùng với"],
+    expectTools: ["check_data_quality"],
+  },
+
+  // Hỏi từ trang (nút "Hỏi AI" trên hồ sơ): câu hỏi không nêu tên thì hiểu là người của trang đó
+  {
+    id: "Q58",
+    group: "Hỏi từ trang",
+    about: { kind: "person", id: "seed-le-khang" },
+    question: "Người này là gì của tôi?",
+    expected: "Lê Đình Khang là ông nội của Minh.",
+    mustInclude: ["Lê Đình Khang", "ông nội"],
+  },
+  {
+    id: "Q59",
+    group: "Hỏi từ trang",
+    about: { kind: "person", id: "seed-le-khang" },
+    question: "Ngày giỗ của ông là ngày nào?",
+    expected: "Giỗ cụ Lê Đình Khang ngày 25/9 âm lịch (kèm ngày dương năm nay).",
+    mustInclude: ["Lê Đình Khang"],
+    mustIncludeAny: ["25/9", "25 tháng 9"],
+  },
+  {
+    id: "Q60",
+    group: "Hỏi từ trang",
+    about: { kind: "person", id: "seed-le-khang" },
+    question: "Ông Thọ sinh năm nào?",
+    expected: "Câu hỏi nêu rõ ông Thọ nên trả lời về Lê Đình Thọ (sinh 1945), không phải cụ Khang.",
+    mustInclude: ["Lê Đình Thọ", "1945"],
   },
 
   // Ảnh (LMS-019): đọc chữ trong ảnh rồi đối chiếu với gia phả

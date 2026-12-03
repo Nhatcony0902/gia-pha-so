@@ -1,8 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import type { PersonListItem } from "@family-tree/shared-types";
+import type { DeathDate, PartialDate, PersonListItem } from "@family-tree/shared-types";
+import {
+  comparePartialDates,
+  deathDateSolar,
+  formatDeathDate,
+  formatPartialDate,
+} from "@family-tree/shared-types/person";
 import { Columns3, FilterX, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeading } from "../../components/PageHeader";
+import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import {
@@ -10,9 +16,14 @@ import {
   StyledCheckbox,
   type ColumnFilter,
 } from "./ListFilterControls";
-import { getTreePersons } from "./api";
+import { personLabel } from "../../lib/person-label";
+import { DraftBadge, ProblemBadge } from "../drafts/DraftBadge";
+import { draftChangesOf, problemsById } from "../drafts/marks";
+import { useTreePersons } from "../drafts/view";
 
-type Key = keyof PersonListItem;
+/** Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ). */
+type MemberRow = PersonListItem & { kinship: string | null };
+type Key = keyof MemberRow;
 type Column = {
   key: Key;
   label: string;
@@ -20,8 +31,9 @@ type Column = {
   date?: boolean;
   default?: boolean;
 };
-const columns: Column[] = [
+const allColumns: Column[] = [
   { key: "fullName", label: "Họ và tên", default: true },
+  { key: "kinship", label: "Bạn gọi là", default: true },
   { key: "preferredName", label: "Tên thường gọi", default: true },
   {
     key: "gender",
@@ -31,7 +43,6 @@ const columns: Column[] = [
       ["MALE", "Nam"],
       ["FEMALE", "Nữ"],
       ["OTHER", "Khác"],
-      ["UNKNOWN", "Chưa rõ"],
     ],
   },
   { key: "birthDate", label: "Ngày sinh", date: true, default: true },
@@ -48,13 +59,11 @@ const columns: Column[] = [
   { key: "deathDate", label: "Ngày mất", date: true },
   { key: "deathPlace", label: "Nơi mất" },
   { key: "hometown", label: "Quê quán", default: true },
-  { key: "currentResidence", label: "Nơi ở hiện tại" },
-  { key: "nationality", label: "Quốc tịch" },
-  { key: "ethnicity", label: "Dân tộc" },
-  { key: "religion", label: "Tôn giáo" },
+  { key: "title", label: "Chức danh" },
   { key: "occupation", label: "Nghề nghiệp", default: true },
   { key: "phone", label: "Điện thoại" },
   { key: "email", label: "Email" },
+  { key: "address", label: "Địa chỉ" },
 ];
 
 type Filter = ColumnFilter;
@@ -68,7 +77,10 @@ const isFilterActive = (filter?: Filter) => {
     ((filter.mode ?? "contains") === "contains" && filter.text?.trim()),
   );
 };
-const valueOf = (person: PersonListItem, key: Key) => person[key];
+const valueOf = (person: MemberRow, key: Key) => person[key];
+/** Ngày dương lịch để sắp xếp (ngày mất âm lịch được đổi sang dương lịch). */
+const solarDateOf = (person: MemberRow, key: Key): PartialDate | null =>
+  key === "deathDate" ? deathDateSolar(person.deathDate) : (person[key] as PartialDate | null);
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
   if (column.enumValues)
@@ -76,10 +88,8 @@ const format = (value: unknown, column: Column) => {
       column.enumValues.find(([key]) => key === String(value))?.[1] ??
       String(value)
     );
-  if (column.date)
-    return new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" }).format(
-      new Date(String(value)),
-    );
+  if (column.key === "deathDate") return formatDeathDate(value as DeathDate) ?? "—";
+  if (column.date) return formatPartialDate(value as PartialDate) ?? "—";
   return String(value);
 };
 
@@ -99,15 +109,29 @@ export function MemberList({
   treeId,
   onSelectPerson,
   sidebarOpen,
+  kinshipOf,
 }: {
   treeId: string;
   onSelectPerson: (id: string) => void;
   sidebarOpen: boolean;
+  /** Cách "tôi" gọi từng người. Không truyền (chưa gắn hồ sơ) thì ẩn cột "Bạn gọi là". */
+  kinshipOf?: (personId: string) => string | null;
 }) {
-  const query = useQuery({
-    queryKey: ["tree-persons", treeId],
-    queryFn: () => getTreePersons(treeId),
-  });
+  const query = useTreePersons(treeId);
+  const draftChanges = draftChangesOf(query.data);
+  const draftProblems = useMemo(() => problemsById(draftChanges?.ops ?? []), [draftChanges]);
+  const columns = useMemo(
+    () => (kinshipOf ? allColumns : allColumns.filter((column) => column.key !== "kinship")),
+    [kinshipOf],
+  );
+  const memberRows = useMemo<MemberRow[]>(
+    () =>
+      (query.data?.persons ?? []).map((person) => ({
+        ...person,
+        kinship: kinshipOf?.(person.id) ?? null,
+      })),
+    [kinshipOf, query.data],
+  );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
@@ -146,7 +170,7 @@ export function MemberList({
       0,
     );
   const rows = useMemo(() => {
-    let result = [...(query.data?.persons ?? [])];
+    let result = [...memberRows];
     for (const column of columns) {
       const filter = filters[column.key];
       if (!filter) continue;
@@ -160,7 +184,7 @@ export function MemberList({
         if ((filter.mode ?? "contains") === "contains" && filter.text) {
           const searchText = normalizeSearch(filter.text);
           return (
-            normalizeSearch(raw).includes(searchText) ||
+            (!column.date && normalizeSearch(raw).includes(searchText)) ||
             normalizeSearch(format(raw, column)).includes(searchText)
           );
         }
@@ -172,15 +196,17 @@ export function MemberList({
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
       result.sort(
         (left, right) =>
-          String(valueOf(left, sorted.key) ?? "").localeCompare(
-            String(valueOf(right, sorted.key) ?? ""),
-            "vi",
-            { numeric: true },
-          ) * direction,
+          (sorted.date
+            ? comparePartialDates(solarDateOf(left, sorted.key), solarDateOf(right, sorted.key))
+            : String(valueOf(left, sorted.key) ?? "").localeCompare(
+                String(valueOf(right, sorted.key) ?? ""),
+                "vi",
+                { numeric: true },
+              )) * direction,
       );
     }
     return result;
-  }, [filters, query.data]);
+  }, [columns, filters, memberRows]);
 
   if (query.isLoading)
     return (
@@ -440,23 +466,30 @@ export function MemberList({
                     >
                       {column.key === "fullName" ? (
                         <span className="flex min-w-0 items-center gap-2">
-                          {person.avatarUrl ? (
-                            <img
-                              src={person.avatarUrl}
-                              alt=""
-                              className="size-8 shrink-0 rounded-full object-cover"
-                            />
-                          ) : (
-                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#dbe6e0] font-bold">
-                              {person.fullName[0]}
-                            </span>
-                          )}
+                          <Avatar
+                            name={person.fullName}
+                            src={person.avatarUrl}
+                            gender={person.gender}
+                            deceased={person.isDeceased}
+                            size="sm"
+                          />
                           <strong
-                            className="min-w-0 truncate"
-                            title={person.fullName}
+                            className={`min-w-0 truncate ${draftChanges?.persons[person.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b]" : ""}`}
+                            title={personLabel(person)}
                           >
+                            {person.code > 0 && (
+                              <small className="mr-1 font-normal text-ink-subtle">
+                                #{person.code}
+                              </small>
+                            )}
                             {person.fullName}
                           </strong>
+                          {draftChanges?.persons[person.id] && (
+                            <DraftBadge mark={draftChanges.persons[person.id]!.mark} />
+                          )}
+                          {draftProblems.get(person.id) && (
+                            <ProblemBadge problem={draftProblems.get(person.id)!} />
+                          )}
                         </span>
                       ) : (
                         <span

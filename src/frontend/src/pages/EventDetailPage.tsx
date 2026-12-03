@@ -24,10 +24,11 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
 import { useNotifications } from "../app/providers/NotificationProvider";
+import { AskAiButton } from "../features/chatbot/AskAiButton";
 import {
   addEventGuests,
   addEventMedia,
@@ -43,7 +44,15 @@ import {
   updateEvent,
   uploadEventFile,
 } from "../features/events/api";
-import { eventCategories } from "../features/events/constants";
+import {
+  categoryIcon,
+  categoryLabel,
+  eventCategories,
+} from "../features/events/constants";
+import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
+import { localDateTimeText } from "../features/ai-assist/assist-context";
+import { Avatar } from "../components/ui/Avatar";
+import { Select } from "../components/ui/Select";
 import { getTreeMembers } from "../features/sharing/api";
 import { getTreePersons } from "../features/family-tree/api";
 import { StyledCheckbox } from "../features/family-tree/ListFilterControls";
@@ -54,7 +63,6 @@ import {
   formFieldClass,
   formInputClass,
   formLabelClass,
-  formSelectClass,
   formTextareaClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
@@ -396,6 +404,8 @@ export function EventDetailPage() {
           inviteEmail: account?.email ?? null,
           avatarUrl: person.avatarUrl ?? account?.avatarUrl ?? null,
           fullName: person.fullName,
+          gender: person.gender,
+          isDeceased: person.isDeceased,
         };
       })
       .filter(
@@ -438,18 +448,18 @@ export function EventDetailPage() {
   const pageLoading = isCreating ? creationContext.isLoading : event.isLoading;
   const pageError = isCreating
     ? creationContext.isError ||
-      (creationContext.data != null && !creationContext.data.canManage)
+      (creationContext.data != null && !creationContext.data.canCreateEvent)
     : event.isError || !event.data;
 
   if (pageLoading)
     return (
-      <main className="min-h-[calc(100vh-4rem)] bg-surface-page p-6 text-ink-muted">
+      <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page p-6 text-ink-muted">
         Đang tải sự kiện…
       </main>
     );
   if (pageError)
     return (
-      <main className="min-h-[calc(100vh-4rem)] bg-surface-page p-6 text-ink">
+      <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page p-6 text-ink">
         <section className={`${surfaceCardClass} mx-auto max-w-3xl p-6`}>
           <h1 className="font-display text-xl">
             {isCreating
@@ -535,21 +545,26 @@ export function EventDetailPage() {
   };
 
   return (
-    <main className="min-h-[calc(100vh-4.5rem)] bg-surface-page px-4 py-6 text-ink md:px-8">
+    <main className="min-h-[calc(100vh-var(--app-header-h))] bg-surface-page px-4 py-6 text-ink md:px-8">
       <div className="mx-auto w-full">
         <PageBreadcrumbBar
           items={[
-            { label: "Trang chủ", to: "/" },
-            { label: "Danh sách gia phả", to: "/trees" },
-            { label: treeName, to: `/trees/${treeId}/tree` },
+            { label: treeName, to: `/trees/${treeId}/overview` },
             { label: "Dòng thời gian", to: `/trees/${treeId}/timeline` },
             { label: isCreating ? "Thêm sự kiện" : detail?.title ?? "Sự kiện" },
           ]}
-          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-[rgba(249,251,250,0.96)] px-5 md:-mx-8"
+          headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
         >
-          {canManage && (
+          {(canManage || (detail && !isCreating)) && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              {editing ? (
+              {!isCreating && !editing && detail && (
+                <AskAiButton
+                  treeId={treeId}
+                  about={{ kind: "event", id: detail.id }}
+                  subject={detail.title}
+                />
+              )}
+              {!canManage ? null : editing ? (
                 <>
                   <button
                     type="button"
@@ -784,26 +799,22 @@ export function EventDetailPage() {
                     </div>
                   </aside>
                   <div className="grid content-start gap-4">
-                    <label className={formLabelClass}>
+                    <div className={formLabelClass}>
                       Phân loại
-                      <select
-                        className={formSelectClass}
+                      <Select<EventCategory>
+                        label="Phân loại sự kiện"
                         disabled={!editing}
                         value={form.category}
-                        onChange={(input) =>
-                          setForm((current) => ({
-                            ...current,
-                            category: input.target.value as EventCategory,
-                          }))
+                        onChange={(category) =>
+                          setForm((current) => ({ ...current, category }))
                         }
-                      >
-                        {eventCategories.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        options={eventCategories.map(([value, label]) => ({
+                          value,
+                          label,
+                          icon: categoryIcon[value],
+                        }))}
+                      />
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <label className={`${formLabelClass} content-start`}>
                         Bắt đầu
@@ -872,7 +883,30 @@ export function EventDetailPage() {
                       />
                     </label>
                     <label className={formLabelClass}>
-                      Mô tả
+                      <span className="flex items-center justify-between gap-2">
+                        Mô tả
+                        <AiAssistButton
+                          field="eventDescription"
+                          disabled={!editing}
+                          value={form.description}
+                          onApply={(description) =>
+                            setForm((current) => ({ ...current, description: description.slice(0, 5000) }))
+                          }
+                          context={{
+                            title: form.title,
+                            category: categoryLabel[form.category],
+                            start: localDateTimeText(form.startAt),
+                            end: localDateTimeText(form.endAt),
+                            location: form.location,
+                          }}
+                          event={{
+                            treeId,
+                            ...(!isCreating && detail ? { eventId: detail.id } : {}),
+                            category: form.category,
+                            ...(form.startAt ? { startAt: form.startAt } : {}),
+                          }}
+                        />
+                      </span>
                       <textarea
                         className={`${formTextareaClass} min-h-28`}
                         disabled={!editing}
@@ -898,7 +932,13 @@ export function EventDetailPage() {
                 <div>
                   <h2 className="m-0 font-display text-lg">Ảnh & tài liệu</h2>
                   <p className="mt-1 mb-0 text-xs text-ink-subtle">
-                    Lưu trữ trên Cloudinary; nhấn vào tư liệu để xem.
+                    Nhấn vào tư liệu để xem. Tư liệu sự kiện cũng hiện trong{" "}
+                    <Link
+                      to={`/trees/${treeId}/archive?view=events&eventId=${detail.id}`}
+                    >
+                      kho lưu trữ
+                    </Link>
+                    .
                   </p>
                 </div>
                 {detail.canManage && (
@@ -1094,17 +1134,13 @@ export function EventDetailPage() {
                               }}
                               label={
                                 <span className="flex min-w-0 items-center gap-2">
-                                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold text-ink-soft">
-                                    {person.avatarUrl ? (
-                                      <img
-                                        src={person.avatarUrl}
-                                        alt=""
-                                        className="size-full object-cover"
-                                      />
-                                    ) : (
-                                      person.name.slice(0, 1).toUpperCase()
-                                    )}
-                                  </span>
+                                  <Avatar
+                                    name={person.fullName}
+                                    src={person.avatarUrl}
+                                    gender={person.gender}
+                                    deceased={person.isDeceased}
+                                    size="md"
+                                  />
                                   <span className="flex min-w-0 flex-col">
                                     <strong className="truncate">{person.name}</strong>
                                     <span className="truncate text-sm text-ink-subtle">
@@ -1143,17 +1179,7 @@ export function EventDetailPage() {
                           key={member.userId}
                           className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
                         >
-                          <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold text-ink-soft">
-                            {member.avatarUrl ? (
-                              <img
-                                src={member.avatarUrl}
-                                alt=""
-                                className="size-full object-cover"
-                              />
-                            ) : (
-                              member.name.slice(0, 1).toUpperCase()
-                            )}
-                          </span>
+                          <Avatar name={member.name} src={member.avatarUrl} size="md" />
                           <span className="flex min-w-0 flex-1 flex-col">
                             <strong className="truncate text-sm">{member.name}</strong>
                             <span className="truncate text-xs text-ink-subtle">
@@ -1203,19 +1229,7 @@ export function EventDetailPage() {
                         key={guest.id}
                         className="flex min-w-0 items-center gap-2 rounded-lg bg-[#f3f7f4] px-3 py-2"
                       >
-                        <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#d9e7e0] text-sm font-bold">
-                          {guest.avatarUrl ? (
-                            <img
-                              src={guest.avatarUrl}
-                              alt=""
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            (guest.name ?? guest.email)
-                              .slice(0, 1)
-                              .toUpperCase()
-                          )}
-                        </span>
+                        <Avatar name={guest.name ?? guest.email} src={guest.avatarUrl} size="md" />
                         <div className="min-w-0 flex-1">
                           <strong className="block truncate text-sm">
                             {guest.name ?? guest.email}

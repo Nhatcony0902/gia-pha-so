@@ -1,74 +1,58 @@
 import type {
-  ChatHistoryTurn,
+  ChatAbout,
+  ChatConversationDetail,
+  ChatFeedbackValue,
+  ChatFile,
   ChatImage,
-  ChatPersonRef,
   ChatStreamEvent,
 } from "@family-tree/shared-types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/api/client";
-import { streamChat } from "./api";
+import { getConversation, setChatFeedback, streamChat } from "./api";
+import { fromStored, withServerIds, type ChatMessage } from "./history";
 import type { PreparedImage } from "./image";
 
-export type ChatMessage = {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  status: "streaming" | "done" | "error" | "stopped";
-  /** Trạng thái tool đang chạy ("Đang xác định quan hệ…"). */
-  toolLabel?: string;
-  persons?: ChatPersonRef[];
-  /** Ảnh nhỏ (data URL) của ảnh người dùng gửi kèm câu hỏi. Ảnh đầy đủ không được lưu. */
-  image?: string;
-};
+export { activeChoices, type ChatMessage } from "./history";
 
-/** Ghi chú thay cho ảnh trong lịch sử gửi lên: lịch sử chỉ có chữ (ADR-0006). */
-export const IMAGE_HISTORY_NOTE = "[Kèm 1 ảnh]";
+/** Thứ gửi kèm câu hỏi: một ảnh, hoặc một tệp (PDF, Word, TXT). */
+export type ChatAttachment = PreparedImage | ChatImage | { file: ChatFile };
 
-const HISTORY_TURNS = 6;
-const storageKey = (treeId: string) => `chatbot:${treeId}`;
 const newId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random()}`;
 
-/** Hội thoại giữ trong sessionStorage theo gia phả: tải lại trang không mất, đóng tab thì xóa. */
-function loadMessages(treeId: string): ChatMessage[] {
+/**
+ * Ảnh nhỏ của ảnh đã gửi, theo id câu hỏi, giữ trong sessionStorage: máy chủ không lưu ảnh,
+ * nhưng tải lại trang trong cùng tab vẫn thấy ảnh mình vừa gửi. Chỉ giữ vài ảnh gần nhất.
+ */
+const THUMBNAILS_KEY = "chatbot:thumbnails";
+const MAX_THUMBNAILS = 20;
+
+function loadThumbnails(): Record<string, string> {
   try {
-    const raw = sessionStorage.getItem(storageKey(treeId));
-    const messages = raw ? (JSON.parse(raw) as ChatMessage[]) : [];
-    // câu trả lời đang stream dở lúc tải lại trang thì coi như đã dừng
-    return messages.map((m) =>
-      m.status === "streaming"
-        ? { ...m, status: "stopped", toolLabel: undefined }
-        : m,
-    );
+    return JSON.parse(sessionStorage.getItem(THUMBNAILS_KEY) ?? "{}") as Record<
+      string,
+      string
+    >;
   } catch {
-    return [];
+    return {};
   }
 }
 
-/** Các cặp hỏi – đáp đã hoàn tất gần nhất, gửi kèm để hiểu câu hỏi nối tiếp. */
-export function historyFrom(messages: ChatMessage[]): ChatHistoryTurn[] {
-  const turns: ChatHistoryTurn[] = [];
-  for (let i = 0; i + 1 < messages.length; i++) {
-    const question = messages[i]!;
-    const answer = messages[i + 1]!;
-    if (
-      question.role === "user" &&
-      answer.role === "assistant" &&
-      answer.status === "done"
-    )
-      turns.push(
-        {
-          role: "user",
-          text: question.image
-            ? `${IMAGE_HISTORY_NOTE} ${question.text}`
-            : question.text,
-        },
-        { role: "assistant", text: answer.text },
-      );
+function saveThumbnail(questionId: string, dataUrl: string) {
+  try {
+    const entries = Object.entries(loadThumbnails()).filter(
+      ([id]) => id !== questionId,
+    );
+    entries.push([questionId, dataUrl]);
+    sessionStorage.setItem(
+      THUMBNAILS_KEY,
+      JSON.stringify(Object.fromEntries(entries.slice(-MAX_THUMBNAILS))),
+    );
+  } catch {
+    // sessionStorage bị chặn hoặc đầy: chỉ mất ảnh nhỏ khi tải lại trang
   }
-  return turns.slice(-HISTORY_TURNS);
 }
 
 function thumbnailImage(dataUrl: string): ChatImage | null {
@@ -78,45 +62,120 @@ function thumbnailImage(dataUrl: string): ChatImage | null {
     : null;
 }
 
+const messagesOf = (detail: ChatConversationDetail) => {
+  const thumbnails = loadThumbnails();
+  return detail.messages.map((m) => fromStored(m, thumbnails[m.id]));
+};
+
+/**
+ * Hội thoại với chatbot, lưu trên máy chủ (Task 6). Trang quyết định mở cuộc nào (`open`);
+ * câu đầu tiên của cuộc mới thì máy chủ tạo cuộc trò chuyện. Ngữ cảnh do máy chủ tự lấy.
+ */
 export function useChat(treeId: string, onFinished?: () => void) {
-  const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    loadMessages(treeId),
-  );
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  /** Lần mở gần nhất: bấm liên tiếp hai cuộc thì bỏ kết quả của lần mở cũ. */
+  const openRequestRef = useRef(0);
+  /** Cuộc trò chuyện đang mở, đọc trong `send` mà không phải dựng lại hàm. */
+  const conversationRef = useRef<string | null>(null);
   /** Ảnh đầy đủ theo id câu hỏi, chỉ trong bộ nhớ, để "Hỏi lại" gửi lại được ảnh. */
   const imagesRef = useRef(new Map<string, ChatImage>());
+  /** Tệp gửi kèm theo id câu hỏi, chỉ trong bộ nhớ (tải lại trang thì mất), để "Hỏi lại" gửi lại được. */
+  const filesRef = useRef(new Map<string, ChatFile>());
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
-  // Rời trang thì hủy câu đang hỏi. Trang chat được mount lại khi đổi gia phả (key = treeId).
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  const openConversation = useCallback((id: string | null) => {
+    conversationRef.current = id;
+    setConversationId(id);
+  }, []);
 
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(storageKey(treeId), JSON.stringify(messages));
-    } catch {
-      // sessionStorage có thể bị chặn, hội thoại vẫn chạy bình thường
-    }
-  }, [messages, treeId]);
+  /**
+   * Mở một cuộc trò chuyện đã lưu. Đang trả lời thì không đổi (trả false). Lỗi (đã bị xóa, quá
+   * hạn) thì giữ nguyên màn hình hiện tại, ghi `loadError` và trả false.
+   */
+  const open = useCallback(
+    async (id: string) => {
+      if (controllerRef.current) return false;
+      const request = ++openRequestRef.current;
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const detail = await getConversation(treeId, id);
+        if (request !== openRequestRef.current || controllerRef.current)
+          return false;
+        imagesRef.current.clear();
+        filesRef.current.clear();
+        openConversation(detail.id);
+        setMessages(messagesOf(detail));
+        return true;
+      } catch (error) {
+        if (request === openRequestRef.current)
+          setLoadError(
+            error instanceof ApiError
+              ? error.message
+              : "Không tải được cuộc trò chuyện này. Bạn thử lại nhé.",
+          );
+        return false;
+      } finally {
+        if (request === openRequestRef.current) setLoading(false);
+      }
+    },
+    [treeId, openConversation],
+  );
+
+  /** 👍 / 👎 cho một câu trả lời (bấm lại thì bỏ). Đổi ngay trên màn hình, lỗi thì trả lại như cũ. */
+  const rate = useCallback(
+    async (messageId: string, value: ChatFeedbackValue | null) => {
+      const previous = messagesRef.current.find((m) => m.id === messageId)
+        ?.feedback;
+      const set = (feedback: ChatFeedbackValue | null | undefined) =>
+        setMessages((current) =>
+          current.map((m) => (m.id === messageId ? { ...m, feedback } : m)),
+        );
+      set(value);
+      try {
+        await setChatFeedback(treeId, messageId, value);
+      } catch (error) {
+        set(previous);
+        throw error;
+      }
+    },
+    [treeId],
+  );
+
+  // Phiên chat (ChatSession) sống suốt lúc xem một gia phả: đóng bong bóng hay rời trang Hỏi đáp AI
+  // thì câu đang hỏi vẫn chạy tiếp. Chỉ hủy khi phiên bị bỏ (đổi gia phả, đăng xuất).
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   const streaming = messages.some((m) => m.status === "streaming");
 
   const send = useCallback(
     async (
       rawQuestion: string,
-      prepared?: PreparedImage | ChatImage | null,
+      attachment?: ChatAttachment | null,
+      retryOf?: string,
+      /** Đang hỏi về một người/sự kiện (nút "Hỏi AI" trên trang đó). */
+      about?: ChatAbout | null,
     ) => {
       const question = rawQuestion.trim();
       if (!question || controllerRef.current) return;
-      const history = historyFrom(messagesRef.current);
-      const questionId = newId();
-      const answerId = newId();
+      // Id tạm, đổi thành id trên máy chủ khi có sự kiện `start`.
+      let questionId = newId();
+      let answerId = newId();
+      const file = attachment && "file" in attachment ? attachment.file : undefined;
+      const prepared: PreparedImage | ChatImage | null =
+        attachment && !("file" in attachment) ? attachment : null;
       const image: ChatImage | undefined = prepared
         ? { mimeType: prepared.mimeType, data: prepared.data }
         : undefined;
       if (image) imagesRef.current.set(questionId, image);
+      if (file) filesRef.current.set(questionId, file);
       const thumbnail =
-        prepared && "thumbnail" in prepared ? prepared.thumbnail : undefined;
+        prepared && "thumbnail" in prepared ? (prepared as PreparedImage).thumbnail : undefined;
       const update = (patch: (m: ChatMessage) => Partial<ChatMessage>) =>
         setMessages((current) =>
           current.map((m) => (m.id === answerId ? { ...m, ...patch(m) } : m)),
@@ -128,7 +187,10 @@ export function useChat(treeId: string, onFinished?: () => void) {
           role: "user",
           text: question,
           status: "done",
+          ...(image ? { hasImage: true } : {}),
           ...(thumbnail ? { image: thumbnail } : {}),
+          ...(file ? { fileName: file.name } : {}),
+          ...(about ? { about } : {}),
         },
         { id: answerId, role: "assistant", text: "", status: "streaming" },
       ]);
@@ -137,7 +199,28 @@ export function useChat(treeId: string, onFinished?: () => void) {
       controllerRef.current = controller;
       let finished = false;
       const onEvent = (event: ChatStreamEvent) => {
-        if (event.type === "tool") update(() => ({ toolLabel: event.label }));
+        if (event.type === "start") {
+          openConversation(event.conversationId);
+          const ids = {
+            [questionId]: event.questionId,
+            [answerId]: event.answerId,
+          };
+          setMessages((current) => withServerIds(current, ids));
+          const fullImage = imagesRef.current.get(questionId);
+          if (fullImage) {
+            imagesRef.current.delete(questionId);
+            imagesRef.current.set(event.questionId, fullImage);
+          }
+          if (thumbnail) saveThumbnail(event.questionId, thumbnail);
+          const sentFile = filesRef.current.get(questionId);
+          if (sentFile) {
+            filesRef.current.delete(questionId);
+            filesRef.current.set(event.questionId, sentFile);
+          }
+          questionId = event.questionId;
+          answerId = event.answerId;
+        } else if (event.type === "tool")
+          update(() => ({ toolLabel: event.label }));
         else if (event.type === "delta")
           update((m) => ({ text: m.text + event.text, toolLabel: undefined }));
         else if (event.type === "discard") update(() => ({ text: "" }));
@@ -146,8 +229,10 @@ export function useChat(treeId: string, onFinished?: () => void) {
           update(() => ({
             text: event.answer,
             persons: event.persons,
+            ...(event.choices?.length ? { choices: event.choices } : {}),
             status: "done",
             toolLabel: undefined,
+            feedback: null,
           }));
         } else if (event.type === "error") {
           finished = true;
@@ -159,9 +244,17 @@ export function useChat(treeId: string, onFinished?: () => void) {
         }
       };
       try {
+        const current = conversationRef.current;
         await streamChat(
           treeId,
-          { question, history, ...(image ? { image } : {}) },
+          {
+            question,
+            ...(current ? { conversationId: current } : {}),
+            ...(retryOf ? { retryOf } : {}),
+            ...(image ? { image } : {}),
+            ...(file ? { file } : {}),
+            ...(about ? { about } : {}),
+          },
           onEvent,
           controller.signal,
         );
@@ -192,24 +285,44 @@ export function useChat(treeId: string, onFinished?: () => void) {
         onFinished?.();
       }
     },
-    [treeId, onFinished],
+    [treeId, onFinished, openConversation],
   );
 
   const stop = useCallback(() => controllerRef.current?.abort(), []);
 
+  /** Bắt đầu cuộc trò chuyện mới. Cuộc cũ vẫn được lưu trên máy chủ. */
   const reset = useCallback(() => {
     controllerRef.current?.abort();
+    openRequestRef.current++;
+    setLoading(false);
     imagesRef.current.clear();
+    filesRef.current.clear();
+    openConversation(null);
+    setLoadError(null);
     setMessages([]);
-  }, []);
+  }, [openConversation]);
 
-  /** Hỏi lại câu của một câu trả lời lỗi/đã dừng: bỏ cặp đó rồi gửi lại. */
+  /**
+   * Hỏi lại câu của một câu trả lời lỗi/đã dừng: bỏ cặp đó rồi gửi lại. Máy chủ cũng xóa cặp cũ
+   * (retryOf), nên lịch sử không có hai câu giống nhau. Trả "file-missing" (không gửi) khi câu hỏi
+   * có tệp mà tab không còn giữ tệp (đã tải lại trang): hỏi lại không có tệp sẽ ra câu trả lời khác.
+   */
   const retry = useCallback(
-    (answerId: string) => {
+    (answerId: string): "sent" | "file-missing" | "not-found" => {
       const list = messagesRef.current;
       const index = list.findIndex((m) => m.id === answerId);
       const question = list[index - 1];
-      if (index < 1 || question?.role !== "user") return;
+      if (index < 1 || question?.role !== "user") return "not-found";
+      const file = question.fileName ? filesRef.current.get(question.id) : undefined;
+      if (question.fileName && !file) return "file-missing";
+      if (file) {
+        const remaining = list.filter((_, i) => i !== index && i !== index - 1);
+        messagesRef.current = remaining;
+        setMessages(remaining);
+        filesRef.current.delete(question.id);
+        void send(question.text, { file }, question.id, question.about);
+        return "sent";
+      }
       const remaining = list.filter((_, i) => i !== index && i !== index - 1);
       messagesRef.current = remaining;
       setMessages(remaining);
@@ -220,11 +333,30 @@ export function useChat(treeId: string, onFinished?: () => void) {
       imagesRef.current.delete(question.id);
       void send(
         question.text,
-        image ? { ...image, thumbnail: question.image! } : null,
+        image
+          ? question.image
+            ? { ...image, thumbnail: question.image }
+            : image
+          : null,
+        question.id,
+        question.about,
       );
+      return "sent";
     },
     [send],
   );
 
-  return { messages, streaming, send, stop, reset, retry };
+  return {
+    conversationId,
+    messages,
+    loading,
+    loadError,
+    streaming,
+    open,
+    send,
+    stop,
+    reset,
+    retry,
+    rate,
+  };
 }

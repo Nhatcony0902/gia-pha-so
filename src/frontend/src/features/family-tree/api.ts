@@ -4,24 +4,22 @@ import type {
   PersonSidebarDetail,
   PersonListResponse,
   PersonUpdateInput,
-  PersonImage,
   CloudinarySignature,
   FamilyTreeInput,
   FamilyTreeSummary,
-  FamilyTreeUpdateInput,
   PersonCreateInput,
   PersonLinkCandidatesResponse,
   PrimitiveRelationship,
   RelationshipInput,
   RelationshipUpdateInput,
+  TreeImportRequest,
+  TreeImportResponse,
 } from "@family-tree/shared-types";
 import { apiDelete, apiGet, apiPatch, apiPost } from "../../lib/api/client";
 
 export const getTrees = () => apiGet<FamilyTreeListResponse>("/trees");
 export const createTree = (body: FamilyTreeInput) =>
   apiPost<FamilyTreeSummary>("/trees", body);
-export const updateTree = (treeId: string, body: FamilyTreeUpdateInput) =>
-  apiPatch<FamilyTreeSummary>(`/trees/${treeId}`, body);
 export const deleteTree = (treeId: string) =>
   apiDelete<{ success: true }>(`/trees/${treeId}`);
 export const getTreeGraph = (treeId: string) =>
@@ -32,6 +30,9 @@ export const getTreePersons = (treeId: string) =>
   apiGet<PersonListResponse>(`/trees/${treeId}/persons`);
 export const createPerson = (treeId: string, body: PersonCreateInput) =>
   apiPost<PersonSidebarDetail>(`/trees/${treeId}/persons`, body);
+/** Lưu người đọc được từ ảnh, PDF: tất cả hoặc không gì. */
+export const importToTree = (treeId: string, body: TreeImportRequest) =>
+  apiPost<TreeImportResponse>(`/trees/${treeId}/import`, body);
 export const getPersonLinkCandidates = (treeId: string) =>
   apiGet<PersonLinkCandidatesResponse>(
     `/trees/${treeId}/person-link-candidates`,
@@ -65,20 +66,7 @@ export const getUploadSignature = (treeId: string, personId: string) =>
   apiPost<CloudinarySignature>(
     `/trees/${treeId}/persons/${personId}/uploads/signature`,
   );
-export const addPersonImage = (
-  treeId: string,
-  personId: string,
-  body: Omit<PersonImage, "id">,
-) => apiPost<PersonImage>(`/trees/${treeId}/persons/${personId}/images`, body);
-export const deletePersonImage = (
-  treeId: string,
-  personId: string,
-  imageId: string,
-) =>
-  apiDelete<{ success: true }>(
-    `/trees/${treeId}/persons/${personId}/images/${imageId}`,
-  );
-
+/** Tải ảnh đại diện của hồ sơ. Ảnh, tài liệu khác của hồ sơ dùng `uploadAssetFile`. */
 export async function uploadPersonImage(
   treeId: string,
   personId: string,

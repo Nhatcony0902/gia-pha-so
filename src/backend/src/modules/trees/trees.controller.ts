@@ -12,16 +12,8 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
-import { TreesService } from "./trees.service.js";
-import {
-  AddPersonImageDto,
-  CreatePersonDto,
-  CreateTreeDto,
-  CreateRelationshipDto,
-  UpdatePersonDto,
-  UpdateTreeDto,
-  UpdateRelationshipDto,
-} from "./trees.dto.js";
+import { draftRequired, TreesService } from "./trees.service.js";
+import { CreateTreeDto, UpdatePersonDto, UpdateTreeDto } from "./trees.dto.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
@@ -60,6 +52,14 @@ export class TreesController {
     return this.trees.deleteTree(treeId, request.user.userId);
   }
 
+  @Post(":treeId/uploads/signature")
+  coverSignature(
+    @Param("treeId") treeId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.trees.treeCoverSignature(treeId, request.user.userId);
+  }
+
   @Get(":treeId/graph")
   graph(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {
     return this.trees.graph(treeId, request.user.userId);
@@ -73,13 +73,19 @@ export class TreesController {
     return this.trees.persons(treeId, request.user.userId);
   }
 
+  /*
+   * Thêm, sửa, xóa người và quan hệ, nhập từ tài liệu: mọi thay đổi cây đi qua bản nháp
+   * (`/trees/:treeId/draft/...`), xuất bản hoặc được trưởng họ duyệt mới ghi vào cây. Các route
+   * ghi thẳng dưới đây chỉ còn báo DRAFT_REQUIRED (trừ sửa hồ sơ của chính mình).
+   */
   @Post(":treeId/persons")
-  createPerson(
-    @Param("treeId") treeId: string,
-    @Body() body: CreatePersonDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.createPerson(treeId, request.user.userId, body);
+  createPerson() {
+    throw draftRequired();
+  }
+
+  @Post(":treeId/import")
+  importPeople() {
+    throw draftRequired();
   }
 
   @Get(":treeId/person-link-candidates")
@@ -100,38 +106,42 @@ export class TreesController {
   }
 
   @Post(":treeId/relationships")
-  createRelationship(
-    @Param("treeId") treeId: string,
-    @Body() body: CreateRelationshipDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.createRelationship(treeId, request.user.userId, body);
+  createRelationship() {
+    throw draftRequired();
   }
 
   @Patch(":treeId/relationships/:relationshipId")
-  updateRelationship(
+  updateRelationship() {
+    throw draftRequired();
+  }
+
+  @Get(":treeId/relationships/:relationshipId/deletion-impact")
+  relationshipDeletionImpact(
     @Param("treeId") treeId: string,
     @Param("relationshipId") relationshipId: string,
-    @Body() body: UpdateRelationshipDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.updateRelationship(
+    return this.trees.relationshipDeletionImpact(
       treeId,
       relationshipId,
       request.user.userId,
-      body,
     );
   }
 
   @Delete(":treeId/relationships/:relationshipId")
-  deleteRelationship(
+  deleteRelationship() {
+    throw draftRequired();
+  }
+
+  @Get(":treeId/persons/:personId/deletion-impact")
+  personDeletionImpact(
     @Param("treeId") treeId: string,
-    @Param("relationshipId") relationshipId: string,
+    @Param("personId") personId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.deleteRelationship(
+    return this.trees.personDeletionImpact(
       treeId,
-      relationshipId,
+      personId,
       request.user.userId,
     );
   }
@@ -145,6 +155,7 @@ export class TreesController {
     return this.trees.person(treeId, personId, request.user.userId);
   }
 
+  /** Chỉ sửa hồ sơ của chính mình (lưu vào trang cá nhân). Hồ sơ khác: qua bản nháp. */
   @Patch(":treeId/persons/:personId")
   updatePerson(
     @Param("treeId") treeId: string,
@@ -152,48 +163,15 @@ export class TreesController {
     @Body() body: UpdatePersonDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.updatePerson(treeId, personId, request.user.userId, body);
+    return this.trees.updateOwnPerson(treeId, personId, request.user.userId, body);
   }
 
   @Delete(":treeId/persons/:personId")
-  deletePerson(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.deletePerson(treeId, personId, request.user.userId);
+  deletePerson() {
+    throw draftRequired();
   }
 
-  @Post(":treeId/persons/:personId/images")
-  addImage(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Body() body: AddPersonImageDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.addPersonImage(
-      treeId,
-      personId,
-      request.user.userId,
-      body,
-    );
-  }
-
-  @Delete(":treeId/persons/:personId/images/:imageId")
-  deleteImage(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Param("imageId") imageId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.deletePersonImage(
-      treeId,
-      personId,
-      imageId,
-      request.user.userId,
-    );
-  }
-
+  /** Chữ ký tải ảnh đại diện. Ảnh, file trong hồ sơ: `/trees/:treeId/persons/:personId/assets`. */
   @Post(":treeId/persons/:personId/uploads/signature")
   uploadSignature(
     @Param("treeId") treeId: string,

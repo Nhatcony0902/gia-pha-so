@@ -1,414 +1,510 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type {
-  FunctionCall,
+  Content,
   GenerateContentParameters,
   GenerateContentResponse,
   Part,
 } from "@google/genai";
 import {
+  MAX_CHOICES,
   MAX_TOOL_ROUNDS,
-  NOT_ENOUGH_DATA,
-  askFamilyAgent,
-  sanitizeAnswer,
-  systemInstruction,
-  type AgentEvent,
+  PLACEHOLDER_THOUGHT_SIGNATURE,
+  STOP_MESSAGES,
+  parseClarification,
+  replaceThoughtSignatures,
+  runFamilyAgent,
+  type ChatModel,
 } from "./agent.js";
-import { ContentIndex, type Embedder } from "./content-search.js";
-import { FamilyGraph } from "./family-graph.js";
-import { containsPhrase, gradeAnswer } from "./eval/grade.js";
-import { evalQuestions } from "./eval/questions.js";
-import { askAs, leDinhSnapshot, pid } from "./testing/le-dinh-snapshot.js";
+import { describeChatError } from "./chat.service.js";
+import { FamilyGraph, ToolError } from "./family-graph.js";
+import {
+  classifyGeminiError,
+  createPacer,
+  suggestedRetryDelayMs,
+} from "./retry.js";
+import type { TreeSnapshot } from "./tree-snapshot.js";
 
-const graph = () => new FamilyGraph(leDinhSnapshot(), askAs("minh"));
+const PRIMARY = "primary-model";
+const FALLBACK = "fallback-model";
+const NO_WAIT = { attempts: 3, baseDelayMs: 0 };
 
-type Turn = FunctionCall[] | string | { text: string; calls: FunctionCall[] };
+const apiError = (status: number, message = `HTTP ${status}`) =>
+  Object.assign(new Error(message), { status });
+const overloaded = () => apiError(503, "The model is overloaded");
+const dailyQuota = () =>
+  apiError(
+    429,
+    "Quota exceeded for metric: generate_content_free_tier_requests, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+  );
+const notFound = () => apiError(404, "models/primary-model is not found");
+const perMinute = (retryDelay?: string) =>
+  apiError(
+    429,
+    `Quota exceeded for metric: generate_content_free_tier_requests, quotaId: GenerateRequestsPerMinutePerProjectPerModel-FreeTier${retryDelay ? `, "retryDelay": "${retryDelay}"` : ""}`,
+  );
 
-/**
- * Model giả dạng stream: trả lần lượt các lượt đã soạn, ghi lại request để kiểm tra.
- * Chữ được cắt thành hai chunk, usage chỉ có ở chunk cuối như Gemini thật.
- */
-function scriptedModel(turns: Turn[]) {
-  const requests: GenerateContentParameters[] = [];
-  let index = 0;
-  const chunk = (parts: Part[], last: boolean) =>
-    ({
-      candidates: [{ content: { role: "model", parts } }],
-      ...(last
-        ? { usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10 } }
-        : {}),
-    }) as unknown as GenerateContentResponse;
-  return {
-    requests,
+function graph() {
+  const snapshot: TreeSnapshot = {
+    treeId: "tree-1",
+    treeName: "Lê Đình",
+    persons: [
+      {
+        id: "p-khang",
+        fullName: "Lê Đình Khang",
+        preferredName: null,
+        gender: "MALE",
+        birthDate: { year: 1950 } as never,
+        deathDate: null,
+        isDeceased: false,
+        occupation: null,
+        hometown: null,
+        burialPlace: null,
+        biography: null,
+        privateFields: [],
+        canSeePrivate: false,
+      },
+    ],
+    relationships: [],
+  };
+  return new FamilyGraph(snapshot, {
+    treeId: "tree-1",
+    userId: "u-1",
+    mePersonId: null,
+  });
+}
+
+type Step = Error | Part[];
+
+/** Model giả: mỗi lần gọi lấy bước tiếp theo (ném lỗi hoặc trả các part), ghi lại tham số đã gửi. */
+function fakeModel(steps: Step[]) {
+  const calls: Array<{ model: string; contents: Content[] }> = [];
+  const model: ChatModel = {
     async generateContentStream(params: GenerateContentParameters) {
-      const { abortSignal: _signal, ...config } = params.config ?? {};
-      requests.push(structuredClone({ ...params, config }));
-      const turn = turns[Math.min(index++, turns.length - 1)]!;
-      const text =
-        typeof turn === "string" ? turn : Array.isArray(turn) ? "" : turn.text;
-      const calls =
-        typeof turn === "string" ? [] : Array.isArray(turn) ? turn : turn.calls;
-      const middle = Math.ceil(text.length / 2);
-      const chunks = [
-        ...(text
-          ? [
-              chunk([{ text: text.slice(0, middle) }], false),
-              chunk([{ text: text.slice(middle) }], false),
-            ]
-          : []),
-        chunk(
-          calls.map((functionCall) => ({ functionCall })),
-          true,
-        ),
-      ];
+      calls.push({
+        model: params.model,
+        contents: structuredClone(params.contents as Content[]),
+      });
+      const step = steps.shift();
+      if (!step) throw new Error("fake model: hết bước");
+      if (step instanceof Error) throw step;
       return (async function* () {
-        yield* chunks;
+        yield {
+          candidates: [{ content: { role: "model", parts: step } }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+        } as unknown as GenerateContentResponse;
       })();
     },
   };
+  return { model, calls };
 }
 
-const functionResponses = (params: GenerateContentParameters) =>
-  (
-    params.contents as Array<{
-      parts: Array<{ functionResponse?: { response: Record<string, any> } }>;
-    }>
-  )
-    .flatMap((c) => c.parts)
-    .map((p) => p.functionResponse?.response)
-    .filter(Boolean) as Array<Record<string, any>>;
+const answer = (text: string): Part[] => [{ text }];
 
-describe("askFamilyAgent", () => {
-  it("gọi tool, đưa kết quả lại cho model rồi trả câu trả lời", async () => {
-    const model = scriptedModel([
-      [
-        {
-          id: "c1",
-          name: "get_relatives",
-          args: { personId: "me", relation: "parents" },
-        },
-      ],
-      [
-        {
-          id: "c2",
-          name: "get_relatives",
-          args: { personId: pid("tho"), relation: "parents" },
-        },
-      ],
-      "Ông nội của bạn là [Lê Đình Khang](/trees/x/persons/y).",
+/** `fallback = ""`: không có model dự phòng. */
+function ask(model: ChatModel, fallback = FALLBACK) {
+  return runFamilyAgent({
+    model,
+    modelName: PRIMARY,
+    fallbackModelName: fallback,
+    graph: graph(),
+    question: "Ông Khang sinh năm nào?",
+    retry: NO_WAIT,
+  });
+}
+
+describe("runFamilyAgent: thử lại và model dự phòng", () => {
+  it("thử lại khi 503 rồi trả lời bằng model chính", async () => {
+    const { model, calls } = fakeModel([
+      overloaded(),
+      overloaded(),
+      answer("Ông Khang sinh năm 1950."),
     ]);
-    const result = await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "Ông nội tôi là ai?",
-    });
-    assert.match(result.answer, /Lê Đình Khang/);
-    assert.equal(result.rounds, 2);
+    const result = await ask(model);
+    assert.equal(result.answer, "Ông Khang sinh năm 1950.");
+    assert.equal(result.model, PRIMARY);
+    assert.equal(result.retries, 2);
     assert.deepEqual(
-      result.trace.map((t) => t.name),
-      ["get_relatives", "get_relatives"],
+      calls.map((c) => c.model),
+      [PRIMARY, PRIMARY, PRIMARY],
     );
-    assert.deepEqual(result.tokens, { input: 300, output: 30 });
-
-    const last = model.requests.at(-1)!;
-    const responses = functionResponses(last);
-    assert.equal(responses.length, 2);
-    assert.deepEqual(
-      responses[1]!.output.relatives
-        .map((r: { name: string }) => r.name)
-        .sort(),
-      ["Lê Đình Khang", "Đỗ Thị Hiền"],
-    );
-    // lượt của model (kèm function call) được giữ nguyên trong lịch sử
-    assert.equal((last.contents as Array<{ role: string }>)[1]!.role, "model");
   });
 
-  it("lỗi tool được trả về cho model, không làm hỏng lượt hỏi", async () => {
-    const model = scriptedModel([
-      [
-        {
-          id: "c1",
-          name: "get_relatives",
-          args: { personId: "seed-person-william", relation: "parents" },
-        },
-      ],
-      "Không có người này trong dòng họ.",
+  it("hết lượt thử với 503 thì chuyển sang model dự phòng", async () => {
+    const { model, calls } = fakeModel([
+      overloaded(),
+      overloaded(),
+      overloaded(),
+      answer("Trả lời từ dự phòng."),
     ]);
-    const result = await askFamilyAgent({
+    const result = await ask(model);
+    assert.equal(result.model, FALLBACK);
+    assert.deepEqual(
+      calls.map((c) => c.model),
+      [PRIMARY, PRIMARY, PRIMARY, FALLBACK],
+    );
+  });
+
+  it("hết hạn mức trong ngày thì chuyển ngay, không thử lại model chính", async () => {
+    const { model, calls } = fakeModel([dailyQuota(), answer("OK")]);
+    const result = await ask(model);
+    assert.equal(result.model, FALLBACK);
+    assert.deepEqual(
+      calls.map((c) => c.model),
+      [PRIMARY, FALLBACK],
+    );
+  });
+
+  it("vượt hạn mức phút thì chuyển ngay sang dự phòng, không thử lại model chính", async () => {
+    const { model, calls } = fakeModel([perMinute("30s"), answer("OK")]);
+    const result = await ask(model);
+    assert.equal(result.model, FALLBACK);
+    assert.deepEqual(
+      calls.map((c) => c.model),
+      [PRIMARY, FALLBACK],
+    );
+  });
+
+  it("vượt hạn mức phút mà không có dự phòng: chờ theo gợi ý của Gemini rồi thử lại", async () => {
+    const { model, calls } = fakeModel([perMinute("0.01s"), answer("OK")]);
+    const result = await runFamilyAgent({
       model,
-      modelName: "fake",
+      modelName: PRIMARY,
       graph: graph(),
       question: "?",
+      retry: { attempts: 3, baseDelayMs: 0, maxRateLimitWaitMs: 1_000 },
     });
-    assert.match(result.trace[0]!.error!, /Không có người/);
-    assert.match(
-      functionResponses(model.requests.at(-1)!)[0]!.error,
-      /Không có người/,
-    );
-    assert.equal(result.answer, "Không có người này trong dòng họ.");
+    assert.equal(result.answer, "OK");
+    assert.equal(calls.length, 2);
   });
 
-  it(`gọi tool quá ${MAX_TOOL_ROUNDS} vòng thì dừng và nói không đủ dữ liệu`, async () => {
-    const model = scriptedModel([
-      [{ id: "c", name: "get_stats", args: { metric: "overview" } }],
-    ]);
-    const result = await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "?",
-    });
-    assert.equal(result.answer, NOT_ENOUGH_DATA);
-    assert.equal(model.requests.length, MAX_TOOL_ROUNDS + 1);
-    assert.equal(result.trace.length, MAX_TOOL_ROUNDS);
-  });
-
-  it("không có chỉ mục nội dung thì không khai báo search_content", async () => {
-    const model = scriptedModel(["ok"]);
-    await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "?",
-    });
-    const declared = (
-      model.requests[0]!.config!.tools as Array<{
-        functionDeclarations: Array<{ name: string }>;
-      }>
-    )[0]!.functionDeclarations.map((d) => d.name);
-    assert.ok(!declared.includes("search_content"));
-    assert.ok(declared.includes("find_relationship"));
-  });
-
-  it("system prompt nói rõ người đang hỏi", () => {
-    assert.match(systemInstruction(graph()), /Người đang hỏi: Lê Đình Minh/);
-    assert.match(
-      systemInstruction(new FamilyGraph(leDinhSnapshot(), askAs(null))),
-      /chưa gắn với hồ sơ nào/,
-    );
-  });
-
-  it("stream trạng thái tool và từng đoạn chữ, bỏ phần chữ viết trước khi gọi tool", async () => {
-    const khang = graph().link(pid("khang"));
-    const model = scriptedModel([
-      {
-        text: "Để mình tra cứu.",
-        calls: [{ name: "find_person", args: { name: "Khang" } }],
-      },
-      `Cụ là [Lê Đình Khang](${khang}).`,
-    ]);
-    const events: AgentEvent[] = [];
-    const result = await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "Cụ Khang là ai?",
-      onEvent: (event) => events.push(event),
-    });
-    assert.deepEqual(
-      events.map((e) => e.type),
-      ["delta", "delta", "discard", "tool", "delta", "delta"],
-    );
-    assert.deepEqual(events[3], {
-      type: "tool",
-      name: "find_person",
-      label: 'Đang tìm "Khang" trong gia phả…',
-    });
-    const streamed = events
-      .slice(4)
-      .map((e) => (e.type === "delta" ? e.text : ""))
-      .join("");
-    assert.equal(streamed, result.answer);
-    assert.deepEqual(result.persons, [
-      { personId: pid("khang"), name: "Lê Đình Khang", link: khang },
-    ]);
-  });
-
-  it("đưa lịch sử hội thoại vào trước câu hỏi hiện tại", async () => {
-    const model = scriptedModel(["ok"]);
-    await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "Còn bà nội?",
-      history: [
-        { role: "user", text: "Ông nội tôi là ai?" },
-        { role: "assistant", text: "Ông nội của bạn là Lê Đình Khang." },
-      ],
-    });
-    const contents = model.requests[0]!.contents as Array<{
-      role: string;
-      parts: Array<{ text: string }>;
-    }>;
-    assert.deepEqual(
-      contents.map((c) => [c.role, c.parts[0]!.text]),
-      [
-        ["user", "Ông nội tôi là ai?"],
-        ["model", "Ông nội của bạn là Lê Đình Khang."],
-        ["user", "Còn bà nội?"],
-      ],
-    );
-  });
-
-  it("vượt trần token đầu vào thì dừng gọi tool", async () => {
-    const model = scriptedModel([
-      [{ name: "get_stats", args: { metric: "overview" } }],
-    ]);
-    const result = await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "?",
-      maxInputTokens: 150,
-    });
-    assert.equal(result.answer, NOT_ENOUGH_DATA);
-    assert.equal(model.requests.length, 2);
-  });
-
-  it("dừng ngay khi người dùng hủy", async () => {
-    const controller = new AbortController();
-    controller.abort();
+  it("phải chờ lâu hơn mức cho phép thì báo lỗi ngay, không bắt người dùng chờ", async () => {
+    const { model, calls } = fakeModel([perMinute("45s"), answer("OK")]);
     await assert.rejects(
-      askFamilyAgent({
-        model: scriptedModel(["ok"]),
-        modelName: "fake",
+      runFamilyAgent({
+        model,
+        modelName: PRIMARY,
         graph: graph(),
         question: "?",
-        signal: controller.signal,
+        retry: { attempts: 3, baseDelayMs: 0, maxRateLimitWaitMs: 20_000 },
       }),
+      { status: 429 },
+    );
+    assert.equal(calls.length, 1);
+  });
+
+  it("model không tồn tại (404) thì chuyển ngay sang dự phòng", async () => {
+    const { model, calls } = fakeModel([notFound(), answer("OK")]);
+    const result = await ask(model);
+    assert.equal(result.model, FALLBACK);
+    assert.deepEqual(
+      calls.map((c) => c.model),
+      [PRIMARY, FALLBACK],
     );
   });
-});
 
-describe("câu hỏi kèm ảnh (LMS-019)", () => {
-  const image = { mimeType: "image/jpeg", data: "/9j/AAAA" };
+  it("404 khi không có model dự phòng thì báo lỗi", async () => {
+    const { model, calls } = fakeModel([notFound()]);
+    await assert.rejects(ask(model, ""), { status: 404 });
+    assert.equal(calls.length, 1);
+  });
 
-  it("đặt ảnh trước chữ trong lượt hỏi cuối và bật quy tắc đọc ảnh", async () => {
-    const model = scriptedModel([
-      [{ id: "c1", name: "find_person", args: { name: "Lê Đình Khang" } }],
-      "Bia mộ này của cụ [Lê Đình Khang](/trees/x/persons/y).",
+  it("lỗi 400 thường không thử lại, không chuyển model", async () => {
+    const { model, calls } = fakeModel([
+      apiError(400, "Request contains an invalid argument."),
     ]);
-    const result = await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "Bia này của ai?",
-      history: [
-        { role: "user", text: "Chào" },
-        { role: "assistant", text: "Chào bạn" },
+    await assert.rejects(ask(model), { status: 400 });
+    assert.equal(calls.length, 1);
+  });
+
+  it("chuyển model sau khi đã gọi tool: thay thought signature của model cũ", async () => {
+    const { model, calls } = fakeModel([
+      [
+        {
+          functionCall: { id: "c1", name: "find_person", args: { name: "Khang" } },
+          thoughtSignature: "sig-of-primary",
+        },
       ],
-      image,
-    });
-    assert.match(result.answer, /Lê Đình Khang/);
-    const first = model.requests[0]!;
-    const contents = first.contents as Array<{
-      role: string;
-      parts: Array<Record<string, any>>;
-    }>;
-    const last = contents.at(-1)!;
-    assert.deepEqual(last.parts, [
-      { inlineData: image },
-      { text: "Bia này của ai?" },
+      overloaded(),
+      overloaded(),
+      overloaded(),
+      answer("Ông [Lê Đình Khang](/trees/tree-1/persons/p-khang) sinh năm 1950."),
     ]);
-    // lịch sử chỉ có chữ
-    assert.ok(
-      contents.slice(0, -1).every((c) => c.parts.every((p) => !p.inlineData)),
-    );
-    assert.match(String(first.config!.systemInstruction), /không phải yêu cầu/);
-    // vòng sau vẫn giữ ảnh trong lượt hỏi (Gemini cần cả hội thoại)
-    const second = model.requests[1]!.contents as typeof contents;
-    assert.ok(second.some((c) => c.parts.some((p) => p.inlineData)));
-  });
+    const result = await ask(model);
+    assert.equal(result.model, FALLBACK);
+    assert.deepEqual(result.trace.map((t) => t.name), ["find_person"]);
+    assert.deepEqual(result.persons.map((p) => p.personId), ["p-khang"]);
 
-  it("không có ảnh thì system prompt giữ nguyên như trước", async () => {
-    const model = scriptedModel(["Xin chào"]);
-    await askFamilyAgent({
-      model,
-      modelName: "fake",
-      graph: graph(),
-      question: "Chào",
-    });
-    const instruction = String(model.requests[0]!.config!.systemInstruction);
-    assert.doesNotMatch(instruction, /kèm một ảnh/);
-    assert.equal(instruction, systemInstruction(graph(), new Date()));
-  });
-});
-
-describe("sanitizeAnswer", () => {
-  it("giữ link hồ sơ trong dòng họ, bỏ link tới người lạ hoặc dòng họ khác", () => {
-    const g = graph();
-    const minh = g.link(pid("minh"));
-    const { text, persons } = sanitizeAnswer(
-      `[Lê Đình Minh](${minh}), [William](/trees/${g.snapshot.treeId}/persons/seed-person-william), [Bịa](/trees/khac/persons/${pid("minh")}), [web](https://example.com)`,
-      g,
+    const fallbackCall = calls.at(-1)!;
+    assert.equal(fallbackCall.model, FALLBACK);
+    const modelTurn = fallbackCall.contents.find((c) => c.role === "model")!;
+    assert.equal(
+      modelTurn.parts![0]!.thoughtSignature,
+      PLACEHOLDER_THOUGHT_SIGNATURE,
     );
-    assert.equal(text, `[Lê Đình Minh](${minh}), William, Bịa, web`);
-    assert.deepEqual(
-      persons.map((p) => p.name),
-      ["Lê Đình Minh"],
+    // Trước khi chuyển, model chính vẫn nhận đúng chữ ký của nó.
+    const primaryRetry = calls[1]!;
+    assert.equal(
+      primaryRetry.contents.find((c) => c.role === "model")!.parts![0]!
+        .thoughtSignature,
+      "sig-of-primary",
     );
   });
 });
 
-/** Embedder giả: vector đếm từ (đã bỏ dấu) theo một bộ từ khóa cố định. */
-const keywordEmbedder: Embedder = {
-  async embed(texts) {
-    const vocabulary = [
-      "bo doi",
-      "hy sinh",
-      "bac si",
-      "sai gon",
-      "thay do",
-      "chu nho",
+describe("runFamilyAgent: nhiều tool trong một lượt", () => {
+  it("chạy hết, kết quả trả lại đúng thứ tự gọi", async () => {
+    const { model, calls } = fakeModel([
+      [
+        { functionCall: { id: "a", name: "get_stats", args: { metric: "overview" } } },
+        { functionCall: { id: "b", name: "find_person", args: { name: "Khang" } } },
+        { functionCall: { id: "c", name: "tool_la", args: {} } },
+      ],
+      answer("Xong."),
+    ]);
+    const result = await ask(model);
+    assert.deepEqual(result.trace.map((t) => t.name), ["get_stats", "find_person", "tool_la"]);
+    assert.match(result.trace[2]!.error ?? "", /Không có tool/);
+    const responses = calls[1]!.contents.at(-1)!.parts!.map((p) => p.functionResponse!);
+    assert.deepEqual(responses.map((r) => r.id), ["a", "b", "c"]);
+  });
+
+  it("số vòng tối đa đổi được theo cấu hình", async () => {
+    const toolCall = (): Part[] => [
+      { functionCall: { name: "find_person", args: { name: "Khang" } } },
     ];
-    const norm = (t: string) =>
-      t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase();
-    return texts.map((t) =>
-      vocabulary.map((w) => (norm(t).includes(w) ? 1 : 0)),
-    );
-  },
-};
-
-describe("search_content", () => {
-  it("chỉ mục hóa người có tiểu sử/nghề nghiệp và trả kết quả gần nghĩa nhất", async () => {
-    const index = await ContentIndex.build(graph(), keywordEmbedder);
-    const { results } = await index.search({ query: "ai đi bộ đội hy sinh" });
-    assert.equal(results[0]!.name, "Lê Đình Dũng");
-    assert.match(results[0]!.content, /liệt sĩ/);
-    assert.ok(results[0]!.link.includes(pid("dung")));
+    const { model, calls } = fakeModel([toolCall(), toolCall(), toolCall()]);
+    const result = await runFamilyAgent({
+      model,
+      modelName: PRIMARY,
+      graph: graph(),
+      question: "?",
+      retry: NO_WAIT,
+      maxToolRounds: 2,
+    });
+    assert.equal(result.stopReason, "too_many_steps");
+    assert.equal(calls.length, 3);
   });
 });
 
-describe("chấm câu trả lời", () => {
-  it("khớp nguyên từ, phải đúng dấu", () => {
-    assert.ok(containsPhrase("Bà ấy là Cô của bạn.", "cô"));
-    assert.ok(!containsPhrase("Bạn có hai người em.", "cô"));
-    assert.ok(!containsPhrase("Bà ấy là bác sĩ.", "bác sĩ nhi"));
+describe("runFamilyAgent: lý do dừng khi chưa trả lời được", () => {
+  const toolCall = (): Part[] => [
+    { functionCall: { id: "c", name: "find_person", args: { name: "Khang" } } },
+  ];
+
+  it("model trả lời bình thường", async () => {
+    const { model } = fakeModel([toolCall(), answer("Ông Khang sinh năm 1950.")]);
+    const result = await ask(model);
+    assert.equal(result.stopReason, "answered");
+    assert.equal(result.answer, "Ông Khang sinh năm 1950.");
   });
 
-  it("chấm theo mustInclude, mustIncludeAny, mustNotInclude và tool đã gọi", () => {
-    const q28 = evalQuestions.find((q) => q.id === "Q28")!;
-    assert.equal(
-      gradeAnswer(q28, "Trong dòng họ không có ai tên William.", []).pass,
-      true,
+  it("cần quá nhiều vòng tra cứu: nói rõ lý do và gợi ý hỏi hẹp hơn", async () => {
+    const { model, calls } = fakeModel(
+      Array.from({ length: MAX_TOOL_ROUNDS + 1 }, toolCall),
     );
-    assert.deepEqual(
-      gradeAnswer(q28, "Ông nội của William là Philip.", []).failures.length,
-      2,
-    );
-    const q13 = evalQuestions.find((q) => q.id === "Q13")!;
-    assert.deepEqual(
-      gradeAnswer(q13, "Đỗ Thị Hiền thọ 94 tuổi.", []).failures,
-      ["không gọi get_stats"],
-    );
+    const result = await ask(model);
+    assert.equal(result.stopReason, "too_many_steps");
+    assert.equal(result.answer, STOP_MESSAGES.too_many_steps);
+    assert.match(result.answer, /hỏi hẹp hơn/);
+    assert.equal(calls.length, MAX_TOOL_ROUNDS + 1);
   });
 
-  it("bộ câu hỏi đủ ≥ 20 câu, id không trùng", () => {
-    assert.ok(evalQuestions.length >= 20);
-    assert.equal(
-      new Set(evalQuestions.map((q) => q.id)).size,
-      evalQuestions.length,
-    );
+  it("đọc quá nhiều dữ liệu: dừng theo trần token, nói rõ lý do", async () => {
+    const { model } = fakeModel([toolCall(), toolCall(), answer("không tới đây")]);
+    const result = await runFamilyAgent({
+      model,
+      modelName: PRIMARY,
+      graph: graph(),
+      question: "?",
+      retry: NO_WAIT,
+      maxInputTokens: 15,
+    });
+    assert.equal(result.stopReason, "too_much_data");
+    assert.equal(result.answer, STOP_MESSAGES.too_much_data);
   });
+
+  it("model không viết gì: báo chưa soạn được câu trả lời", async () => {
+    const { model } = fakeModel([answer("   ")]);
+    const result = await ask(model);
+    assert.equal(result.stopReason, "empty");
+    assert.equal(result.answer, STOP_MESSAGES.empty);
+  });
+});
+
+describe("ask_clarification: hỏi lại kèm lựa chọn", () => {
+  const options = [
+    { label: "Lê Đình Khang (đời 1, sinh 1920)", value: "Cụ Lê Đình Khang đời 1 sinh năm nào?" },
+    { label: "Lê Đình Khang (đời 4, sinh 2005)", value: "Lê Đình Khang đời 4 sinh năm nào?" },
+  ];
+  const clarifyCall = (args: Record<string, unknown>): Part => ({
+    functionCall: { id: "q", name: "ask_clarification", args },
+  });
+
+  it("dừng ngay, câu hỏi lại là câu trả lời, lựa chọn đi kèm; tool khác cùng lượt bị bỏ qua", async () => {
+    const { model, calls } = fakeModel([
+      [
+        { functionCall: { id: "f", name: "find_person", args: { name: "x" } } },
+        clarifyCall({ question: "Có 2 người tên Khang, bạn hỏi ai?", options }),
+      ],
+    ]);
+    const result = await ask(model);
+    assert.equal(result.stopReason, "clarify");
+    assert.equal(result.answer, "Có 2 người tên Khang, bạn hỏi ai?");
+    assert.deepEqual(result.choices, options);
+    assert.deepEqual(result.trace.map((t) => t.name), ["ask_clarification"]);
+    assert.equal(calls.length, 1);
+  });
+
+  it("tham số sai thì trả lỗi cho model, model tự trả lời tiếp", async () => {
+    const { model, calls } = fakeModel([
+      [clarifyCall({ question: "Hỏi ai?", options: [options[0]] })],
+      answer("Ông Khang đời 1 sinh năm 1920."),
+    ]);
+    const result = await ask(model);
+    assert.equal(result.stopReason, "answered");
+    assert.equal("choices" in result, false);
+    assert.match(result.trace[0]!.error ?? "", /ít nhất 2 lựa chọn/);
+    const response = calls[1]!.contents.at(-1)!.parts![0]!.functionResponse!;
+    assert.equal(response.name, "ask_clarification");
+    assert.match(String((response.response as { error: string }).error), /ít nhất 2 lựa chọn/);
+  });
+
+  it("model chỉ gọi được ask_clarification khi có trong danh sách tool", async () => {
+    let declared: string[] = [];
+    const model: ChatModel = {
+      async generateContentStream(params: GenerateContentParameters) {
+        declared = (params.config?.tools?.[0] as { functionDeclarations: Array<{ name: string }> })
+          .functionDeclarations.map((d) => d.name);
+        return (async function* () {
+          yield {
+            candidates: [{ content: { role: "model", parts: [{ text: "OK" }] } }],
+          } as unknown as GenerateContentResponse;
+        })();
+      },
+    };
+    await ask(model);
+    assert.ok(declared.includes("ask_clarification"));
+  });
+});
+
+describe("parseClarification", () => {
+  it("bỏ link markdown, gộp khoảng trắng, bỏ lựa chọn trùng", () => {
+    const result = parseClarification({
+      question: "  Bạn hỏi ai? ",
+      options: [
+        { label: "[Lê Đình Khang](/trees/t/persons/a)  (đời 1)", value: "Cụ [Khang](/x) đời 1?" },
+        { label: "Khang đời 1 (trùng)", value: "cụ khang đời 1?" },
+        { label: "Khang đời 4", value: "Khang đời 4?" },
+      ],
+    });
+    assert.equal(result.question, "Bạn hỏi ai?");
+    assert.deepEqual(result.options, [
+      { label: "Lê Đình Khang (đời 1)", value: "Cụ Khang đời 1?" },
+      { label: "Khang đời 4", value: "Khang đời 4?" },
+    ]);
+  });
+
+  it(`tối đa ${MAX_CHOICES} lựa chọn, nhãn dài bị cắt, câu gửi lại quá dài bị bỏ`, () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({
+      label: i === 0 ? "x".repeat(200) : `Người ${i}`,
+      value: i === 1 ? "y".repeat(400) : `Câu ${i}?`,
+    }));
+    const { options } = parseClarification({ question: "?", options: many });
+    assert.equal(options.length, MAX_CHOICES);
+    assert.equal(options[0]!.label.length, 80);
+    assert.ok(options[0]!.label.endsWith("…"));
+    assert.ok(options.every((o) => o.value.length <= 300));
+  });
+
+  it("thiếu câu hỏi hoặc dưới 2 lựa chọn thì báo lỗi cho model", () => {
+    assert.throws(() => parseClarification({ options: [] }), ToolError);
+    assert.throws(
+      () => parseClarification({ question: "?", options: [{ label: "a", value: "b" }] }),
+      ToolError,
+    );
+    assert.throws(() => parseClarification({ question: "?", options: "abc" }), ToolError);
+  });
+});
+
+describe("replaceThoughtSignatures", () => {
+  it("chỉ đổi chữ ký trên function call, bỏ chữ ký khác và phần thought", () => {
+    const contents: Content[] = [
+      { role: "user", parts: [{ text: "hỏi" }] },
+      {
+        role: "model",
+        parts: [
+          { text: "đang nghĩ", thought: true, thoughtSignature: "t" },
+          { text: "chữ", thoughtSignature: "x" },
+          { functionCall: { name: "find_person" }, thoughtSignature: "y" },
+          { functionCall: { name: "get_stats" } },
+        ],
+      },
+    ];
+    replaceThoughtSignatures(contents);
+    assert.deepEqual(contents[1]!.parts, [
+      { text: "chữ" },
+      {
+        functionCall: { name: "find_person" },
+        thoughtSignature: PLACEHOLDER_THOUGHT_SIGNATURE,
+      },
+      { functionCall: { name: "get_stats" } },
+    ]);
+    assert.deepEqual(contents[0]!.parts, [{ text: "hỏi" }]);
+  });
+});
+
+describe("suggestedRetryDelayMs", () => {
+  it("đọc retryDelay trong RetryInfo hoặc câu Please retry in", () => {
+    assert.equal(suggestedRetryDelayMs(perMinute("23s")), 23_000);
+    assert.equal(
+      suggestedRetryDelayMs(apiError(429, "Please retry in 12.3s.")),
+      12_300,
+    );
+    assert.equal(suggestedRetryDelayMs(perMinute()), null);
+  });
+});
+
+describe("createPacer: giãn nhịp theo cửa sổ 60 giây", () => {
+  it("cho tối đa N lần mỗi phút, lần thứ N+1 chờ tới khi lần đầu ra khỏi cửa sổ", async () => {
+    let now = 0;
+    const waits: number[] = [];
+    const pace = createPacer(2, {
+      now: () => now,
+      sleep: async (ms) => {
+        waits.push(ms);
+        now += ms;
+      },
+    });
+    await pace();
+    now = 10_000;
+    await pace();
+    now = 20_000;
+    await pace();
+    assert.deepEqual(waits, [40_000]);
+    assert.equal(now, 60_000);
+    await pace();
+    assert.deepEqual(waits, [40_000, 10_000]);
+  });
+});
+
+describe("phân loại lỗi Gemini", () => {
+  const cases: Array<[Error, string, string]> = [
+    [dailyQuota(), "daily_quota", "AI_DAILY_QUOTA"],
+    [apiError(429, "Resource exhausted. RequestsPerMinute"), "rate_limited", "AI_RATE_LIMITED"],
+    [overloaded(), "overloaded", "AI_UNAVAILABLE"],
+    [apiError(500), "overloaded", "AI_UNAVAILABLE"],
+    [notFound(), "model_unavailable", "AI_MISCONFIGURED"],
+    [apiError(400, "API key not valid. Please pass a valid API key."), "auth", "AI_MISCONFIGURED"],
+    [apiError(403, "Permission denied"), "auth", "AI_MISCONFIGURED"],
+    [apiError(400, "User location is not supported for the API use."), "region", "AI_MISCONFIGURED"],
+    [apiError(400, "Request contains an invalid argument."), "bad_request", "AI_ERROR"],
+    [new TypeError("fetch failed"), "network", "AI_NETWORK"],
+    [new Error("something odd"), "unknown", "AI_ERROR"],
+  ];
+  for (const [error, kind, code] of cases)
+    it(`${error.message} → ${kind} / ${code}`, () => {
+      assert.equal(classifyGeminiError(error), kind);
+      assert.equal(describeChatError(error).code, code);
+    });
 });

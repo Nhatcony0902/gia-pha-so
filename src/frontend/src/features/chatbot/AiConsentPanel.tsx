@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   AiSettings,
   UpdateAiSettingsRequest,
@@ -14,22 +14,24 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import { updateAiSettings } from "./api";
 
 /**
- * Đồng ý dùng AI cho gia phả (LMS-023, ADR-0008). Chưa bật thì chatbot không gửi gì sang Gemini.
- * Admin thấy nút bật kèm giải thích dữ liệu nào được gửi; thành viên khác chỉ thấy lời nhắn.
+ * Đồng ý dùng AI cho gia phả (LMS-023, ADR-0008). Chưa bật thì chatbot, AI viết giúp, tóm tắt
+ * nhánh và đọc ảnh gia phả không gửi gì sang Gemini. Trưởng họ thấy nút bật kèm giải thích dữ
+ * liệu nào được gửi; thành viên khác chỉ thấy lời nhắn.
  */
 
-export function useAiSettings(treeId: string, onChanged: () => void) {
+export function useAiSettings(treeId: string) {
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateAiSettingsRequest) =>
-      updateAiSettings(treeId, body),
-    onSuccess: onChanged,
+    mutationFn: (body: UpdateAiSettingsRequest) => updateAiSettings(treeId, body),
+    // Mọi màn hình chat của gia phả (trang Hỏi đáp AI, bong bóng chat) đọc lại trạng thái.
+    onSuccess: () => client.invalidateQueries({ queryKey: ["chat-context", treeId] }),
   });
 }
 
-export const errorText = (error: unknown) =>
+const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Không lưu được cài đặt AI";
 
-export function LivingDetailsOption({
+function LivingDetailsOption({
   checked,
   onChange,
   disabled,
@@ -40,10 +42,7 @@ export function LivingDetailsOption({
 }) {
   const id = useId();
   return (
-    <label
-      htmlFor={id}
-      className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-soft"
-    >
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-soft">
       <input
         id={id}
         type="checkbox"
@@ -53,10 +52,9 @@ export function LivingDetailsOption({
         className="mt-1 size-4 shrink-0 accent-[#b7832f]"
       />
       <span>
-        Cho AI xem cả nghề nghiệp, nơi ở, tiểu sử và ngày sinh đầy đủ của{" "}
-        <strong>người còn sống</strong>. Chỉ chọn khi các thành viên đã đồng ý.
-        Không chọn thì AI chỉ biết tên, giới tính, năm sinh, quê quán và quan hệ
-        của họ.
+        Cho AI xem cả nghề nghiệp, chức danh, nơi sinh, liên hệ, tiểu sử và ngày sinh đầy đủ của{" "}
+        <strong>người còn sống</strong>. Chỉ chọn khi các thành viên đã đồng ý. Không chọn thì AI
+        chỉ biết tên, giới tính, năm sinh, quê quán và quan hệ của họ.
       </span>
     </label>
   );
@@ -65,38 +63,31 @@ export function LivingDetailsOption({
 export function AiConsentPanel({
   treeId,
   settings,
-  onChanged,
-  embedded = false,
+  compact = false,
 }: {
   treeId: string;
   settings: AiSettings;
-  onChanged: () => void;
-  /** Đặt trong trang Quản trị: tiêu đề cấp thấp hơn, không có viền thẻ riêng. */
-  embedded?: boolean;
+  /** Bong bóng chat: khung hẹp, chữ nhỏ hơn. */
+  compact?: boolean;
 }) {
   const [shareLiving, setShareLiving] = useState(settings.shareLivingDetails);
-  const Heading = embedded ? "h3" : "h1";
-  const save = useAiSettings(treeId, onChanged);
+  const save = useAiSettings(treeId);
 
   return (
     <section
-      className={
-        embedded
-          ? "grid gap-4 text-left"
-          : "mx-auto grid w-full max-w-xl gap-4 rounded-2xl border border-border-default bg-surface p-5 text-left sm:p-6"
-      }
+      className={`mx-auto grid w-full max-w-xl gap-4 rounded-2xl border border-border-default bg-surface text-left ${compact ? "p-4" : "p-5 sm:p-6"}`}
     >
       <div className="flex items-start gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#f6ead3] text-accent-deep">
           <ShieldCheck size={22} />
         </span>
         <div className="grid gap-1">
-          <Heading className="m-0 font-display text-xl font-semibold text-ink">
+          <h2 className={`m-0 font-display font-semibold text-ink ${compact ? "text-lg" : "text-xl"}`}>
             Trợ lý AI chưa được bật
-          </Heading>
+          </h2>
           <p className="m-0 text-sm text-ink-muted">
-            Trợ lý AI chạy trên dịch vụ Gemini của Google, nên phải gửi dữ liệu
-            gia phả ra ngoài. Trưởng họ (Admin) cần đồng ý trước.
+            Trợ lý AI chạy trên dịch vụ Gemini của Google, nên phải gửi dữ liệu gia phả ra ngoài.
+            Trưởng họ cần đồng ý trước.
           </p>
         </div>
       </div>
@@ -104,30 +95,19 @@ export function AiConsentPanel({
       {settings.canManage ? (
         <>
           <div className="grid gap-1.5 text-sm text-ink-soft">
-            <p className="m-0 font-bold text-ink">
-              Khi bật, mỗi câu hỏi có thể gửi sang Gemini:
-            </p>
+            <p className="m-0 font-bold text-ink">Khi bật, mỗi lần dùng AI có thể gửi sang Gemini:</p>
             <ul className="m-0 grid list-disc gap-1 pl-5">
               <li>Tên, giới tính, đời, quan hệ cha mẹ – con – vợ chồng.</li>
-              <li>
-                Năm sinh, năm mất, quê quán; tiểu sử và nơi an táng của người đã
-                mất.
-              </li>
-              <li>
-                Hồ sơ của chính người đang hỏi; câu hỏi và ảnh họ tự gửi kèm.
-              </li>
+              <li>Năm sinh, năm mất, quê quán; hồ sơ của người đã mất (tiểu sử, nơi an táng…).</li>
+              <li>Sự kiện, thông tin dòng họ, tên và mô tả tư liệu trong kho (không gửi tệp ảnh, video).</li>
+              <li>Hồ sơ của chính người đang dùng; câu hỏi, ảnh và tệp họ tự gửi kèm.</li>
             </ul>
             <p className="m-0">
-              Không gửi số điện thoại, email, địa chỉ, nhóm máu, giấy tờ tùy
-              thân. Admin tắt được bất cứ lúc nào, khi tắt máy chủ xóa luôn dữ
-              liệu tìm kiếm đã tạo cho AI.
+              Trường được đặt Riêng tư chỉ gửi khi người đang dùng được xem trường đó. Trưởng họ tắt
+              được bất cứ lúc nào, khi tắt máy chủ xóa luôn dữ liệu tìm kiếm đã tạo cho AI.
             </p>
           </div>
-          <LivingDetailsOption
-            checked={shareLiving}
-            onChange={setShareLiving}
-            disabled={save.isPending}
-          />
+          <LivingDetailsOption checked={shareLiving} onChange={setShareLiving} disabled={save.isPending} />
           {save.isError && (
             <p role="alert" className="m-0 text-sm text-[#a33d32]">
               {errorText(save.error)}
@@ -137,20 +117,16 @@ export function AiConsentPanel({
             type="button"
             className={primaryButtonClass}
             disabled={save.isPending}
-            onClick={() =>
-              save.mutate({ enabled: true, shareLivingDetails: shareLiving })
-            }
+            onClick={() => save.mutate({ enabled: true, shareLivingDetails: shareLiving })}
           >
-            {save.isPending && (
-              <LoaderCircle size={16} className="animate-spin" />
-            )}
+            {save.isPending && <LoaderCircle size={16} className="animate-spin" />}
             Đồng ý và bật trợ lý AI
           </button>
         </>
       ) : (
         <p className="m-0 rounded-lg border border-[#c4d6cd] bg-[#f1f7f4] px-3 py-2 text-sm text-ink-soft">
-          Admin của gia phả chưa bật trợ lý AI. Bạn nhờ trưởng họ vào trang này
-          để xem dữ liệu nào được gửi đi và bật nếu đồng ý.
+          Trưởng họ chưa bật trợ lý AI cho gia phả này. Bạn nhờ trưởng họ mở trang Hỏi đáp AI để xem
+          dữ liệu nào được gửi đi và bật nếu đồng ý.
         </p>
       )}
     </section>
@@ -158,23 +134,11 @@ export function AiConsentPanel({
 }
 
 const formatDay = (iso: string) =>
-  new Date(iso).toLocaleDateString("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  new Date(iso).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-/** Dòng trạng thái riêng tư dưới ô hỏi. Admin mở ra để đổi tùy chọn hoặc tắt AI. */
-export function AiPrivacyNote({
-  treeId,
-  settings,
-  onChanged,
-}: {
-  treeId: string;
-  settings: AiSettings;
-  onChanged: () => void;
-}) {
-  const save = useAiSettings(treeId, onChanged);
+/** Dòng trạng thái riêng tư dưới ô hỏi. Trưởng họ mở ra để đổi tùy chọn hoặc tắt AI. */
+export function AiPrivacyNote({ treeId, settings }: { treeId: string; settings: AiSettings }) {
+  const save = useAiSettings(treeId);
   const notice = useNotifications();
   const summary = settings.shareLivingDetails
     ? "AI xem được chi tiết người còn sống"
@@ -197,9 +161,7 @@ export function AiPrivacyNote({
         <LivingDetailsOption
           checked={settings.shareLivingDetails}
           disabled={save.isPending}
-          onChange={(value) =>
-            save.mutate({ enabled: true, shareLivingDetails: value })
-          }
+          onChange={(value) => save.mutate({ enabled: true, shareLivingDetails: value })}
         />
         {save.isError && (
           <p role="alert" className="m-0 text-sm text-[#a33d32]">
@@ -215,7 +177,7 @@ export function AiPrivacyNote({
               if (
                 await notice.confirm(
                   "Tắt trợ lý AI?",
-                  "Mọi người, kể cả bạn, sẽ không hỏi được nữa cho tới khi bật lại. Dữ liệu tìm kiếm đã tạo cho AI bị xóa.",
+                  "Mọi người, kể cả bạn, sẽ không dùng được AI trong gia phả này cho tới khi bật lại. Dữ liệu tìm kiếm đã tạo cho AI bị xóa.",
                 )
               )
                 save.mutate({ enabled: false });

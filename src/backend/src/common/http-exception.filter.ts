@@ -90,6 +90,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ...(messages.length > 1
           ? { details: messages.map((message) => ({ field: "", message })) }
           : {}),
+        // Vi phạm quy tắc gia phả (RULE_VIOLATION, RULE_WARNINGS).
+        ...(Array.isArray(value.violations) ? { violations: value.violations } : {}),
       },
     });
   }

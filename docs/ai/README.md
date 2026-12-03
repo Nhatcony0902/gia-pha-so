@@ -57,15 +57,19 @@ Web (ChatPage) ──POST /api/trees/:treeId/chat {question, history}──▶ C
 
 ## Đồng ý và riêng tư (LMS-023, ADR-0008)
 
-- Gia phả **mặc định tắt AI**. Admin bật trên trang Hỏi đáp AI sau khi đọc dữ liệu nào được gửi sang Gemini (`PUT /api/trees/:treeId/chat/settings`). Chưa bật thì `POST /chat` trả `403 AI_CONSENT_REQUIRED` trước khi tải dữ liệu, không trừ hạn mức. Seed bật sẵn cho hai gia phả mẫu.
+- Gia phả **mặc định tắt AI**. Trưởng họ (`OWNER`) bật trên trang Hỏi đáp AI hoặc bong bóng chat sau khi đọc dữ liệu nào được gửi sang Gemini (`PUT /api/trees/:treeId/chat/settings`). Chưa bật thì `POST /chat`, AI viết giúp (khi đọc dữ liệu gia phả), tóm tắt nhánh và đọc ảnh gia phả trả `403 AI_CONSENT_REQUIRED` trước khi tải dữ liệu, không trừ hạn mức. Seed bật sẵn cho hai gia phả mẫu.
 - Mặc định **ẩn chi tiết người còn sống** (`aiShareLivingDetails = false`): `snapshotForAi()` trong `ai-privacy.ts` bỏ nghề nghiệp, nơi ở, tiểu sử và rút ngày sinh về năm, **trước khi** dựng `FamilyGraph`. Mọi tool, kết quả `search_content` và văn bản đem embed chỉ thấy bản đã ẩn. Hồ sơ của chính người hỏi và người đã mất giữ nguyên.
 - Người bị ẩn có `detailsHidden: true` trong kết quả tool. Khi có người bị ẩn, system prompt thêm `PRIVACY_RULES` để model nói "được ẩn theo cài đặt riêng tư" thay vì "gia phả chưa có".
 - Không bao giờ gửi điện thoại, email, địa chỉ, nhóm máu, mã định danh, ghi chú: `tree-snapshot.ts` không đọc các trường này.
-- Admin tắt AI thì xóa `PersonEmbedding` của mọi người trong gia phả.
+- Trưởng họ tắt AI thì xóa `PersonEmbedding` của mọi người trong gia phả.
 - `ai:chat`, `ai:eval` dùng cùng luật: gia phả chưa bật thì báo lỗi, chưa chia sẻ thì ẩn như server.
 - Nơi sinh, chức danh, học vấn (thêm vào snapshot cho tiểu sử AI) cũng bị ẩn với người còn sống.
 
 ## AI viết tiểu sử (LMS-015)
+
+> **Từ 02/12 (gộp extended-features):** tiểu sử dùng luồng **AI viết giúp** (`POST /api/ai/assist`, `assist.service.ts`) thay cho endpoint `biography/draft` riêng bên dưới. Ô tiểu sử khi sửa hồ sơ có nút **AI viết giúp**: soạn từ dữ liệu gia phả (văn xuôi) hoặc **Soạn mục phả ký** (`style: "PHA_KY"`, `PHA_KY_SPEC` trong `assist.ts`), viết lại, rút gọn, sửa chính tả. Ai sửa được hồ sơ (chính chủ, trưởng họ, người quản lý nhánh) thì dùng được. Kết quả trả `warnings` (`biography-check.ts`, cùng cách dò năm/tên của `checkDraft` cũ, so với dữ liệu gia phả + thông tin trên trang + nội dung hiện có) và `detailsHidden`. Dùng bản AI (trừ sửa chính tả) rồi lưu thì gửi `biographyAiGenerated: true` qua bản nháp như mọi trường hồ sơ: nhãn **"AI tạo"** chỉ hiện khi bản nháp được xuất bản/duyệt. Người sửa được hồ sơ bấm **Xác nhận đã kiểm tra** (cũng qua bản nháp, trừ hồ sơ của chính mình). Lượt dùng tính chung hạn mức hỏi AI. `ai:biography-eval` chưa chuyển sang luồng mới.
+>
+> Phần dưới mô tả bản trên dev (trước khi gộp), giữ để tham khảo kết quả đánh giá.
 
 - Trang hồ sơ, mục "Tiểu sử và ghi chú": Admin bấm **AI viết tiểu sử**, chọn *Tiểu sử* (văn xuôi 1–3 đoạn) hoặc *Phả ký* (đoạn ngắn theo lối gia phả: tên gọi khác, đời, con thứ mấy của ai, sinh mất, an táng, vợ chồng, các con). Bản nháp hiện trong ô sửa được; bấm **Lưu vào hồ sơ** mới ghi (qua `PATCH` person). Đang ở chế độ chỉnh sửa hồ sơ thì ẩn nút.
 - `POST /api/trees/:treeId/persons/:personId/biography/draft` (`biography.service.ts`): cùng cổng đồng ý và `snapshotForAi` như chat. Model nhận **một bộ dữ kiện JSON** dựng từ `FamilyGraph` (`biographyFacts`), không có tool. Ngày đã định dạng sẵn theo độ chính xác ("năm 1908", "ngày 12 tháng 3 năm 1905"); prompt cấm tự đổi âm lịch, tính ngày giỗ, suy diễn hoàn cảnh.

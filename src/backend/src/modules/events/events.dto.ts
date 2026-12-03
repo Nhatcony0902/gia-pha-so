@@ -1,10 +1,11 @@
-import { EventCategory, EventMediaType } from "@prisma/client";
+import { EventCategory } from "@prisma/client";
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   IsNotEmpty,
@@ -44,7 +45,7 @@ export class AddEventGuestsDto {
 export class AddEventMediaDto {
   @IsUrl({ require_protocol: true }) url!: string;
   @IsString() @IsNotEmpty() publicId!: string;
-  @IsEnum(EventMediaType) type!: EventMediaType;
+  @IsIn(["IMAGE", "DOCUMENT"]) type!: "IMAGE" | "DOCUMENT";
   @IsString() @IsNotEmpty() @MaxLength(500) originalName!: string;
   @IsOptional() @IsString() @MaxLength(200) mimeType?: string | null;
   @IsOptional() @IsString() @MaxLength(50) format?: string | null;

@@ -18,11 +18,24 @@ import { TreesPage } from "../pages/TreesPage";
 import { FamilyTreePage } from "../pages/FamilyTreePage";
 import { PersonDetailPage } from "../pages/PersonDetailPage";
 import { TimelinePage } from "../pages/TimelinePage";
-import { HomePage } from "../pages/HomePage";
-import { InvitePage } from "../pages/InvitePage";
+import { InvitationPage } from "../pages/InvitationPage";
+import { ProfilePage } from "../pages/ProfilePage";
+import { KinshipSettingsPage } from "../pages/KinshipSettingsPage";
+import { PermissionsPage } from "../pages/PermissionsPage";
+import { TreeRulesPage } from "../pages/TreeRulesPage";
+import { TreeHistoryPage } from "../pages/TreeHistoryPage";
+import { ChangeRequestsPage } from "../pages/ChangeRequestsPage";
+import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
-import { AdminPage } from "../pages/AdminPage";
+import { BookPage } from "../pages/BookPage";
+import { TreeOverviewPage } from "../pages/TreeOverviewPage";
+import { ArchivePage } from "../pages/ArchivePage";
+import { AdminRoute } from "./AdminRoute";
+import { AdminDashboardPage } from "../pages/AdminDashboardPage";
+import { AdminUsersPage } from "../pages/AdminUsersPage";
+import { AdminTreesPage } from "../pages/AdminTreesPage";
+import { AdminAuditLogsPage } from "../pages/AdminAuditLogsPage";
 
 function LegacyTreeRedirect() {
   const { treeId } = useParams();
@@ -34,7 +47,9 @@ function LegacyTreeRedirect() {
       ? "members"
       : legacyTab === "relationships"
         ? "relationships"
-        : "tree";
+        : legacyTab === "tree" || params.has("person")
+          ? "tree"
+          : "overview";
   params.delete("tab");
   const remainingSearch = params.toString();
   return (
@@ -43,6 +58,12 @@ function LegacyTreeRedirect() {
       replace
     />
   );
+}
+
+/** Danh sách gia phả nay là trang chủ. Giữ query (ví dụ ?create=1). */
+function LegacyTreeListRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/${search}`} replace />;
 }
 
 export function App() {
@@ -56,22 +77,90 @@ export function App() {
             <AuthProvider>
               <Routes>
                 <Route element={<AppLayout />}>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/invite/:token" element={<InvitePage />} />
                   <Route
-                    path="/trees"
+                    path="/"
                     element={
                       <ProtectedRoute>
                         <TreesPage />
                       </ProtectedRoute>
                     }
                   />
+                  <Route path="/auth" element={<AuthPage />} />
+                  <Route
+                    path="/public/trees/:treeId"
+                    element={<PublicTreePage />}
+                  />
+                  <Route
+                    path="/invitations/:invitationId"
+                    element={
+                      <ProtectedRoute>
+                        <InvitationPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/profile"
+                    element={
+                      <ProtectedRoute>
+                        <ProfilePage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/settings/kinship"
+                    element={
+                      <ProtectedRoute>
+                        <KinshipSettingsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/permissions"
+                    element={
+                      <ProtectedRoute>
+                        <PermissionsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/rules"
+                    element={
+                      <ProtectedRoute>
+                        <TreeRulesPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/history"
+                    element={
+                      <ProtectedRoute>
+                        <TreeHistoryPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/change-requests"
+                    element={
+                      <ProtectedRoute>
+                        <ChangeRequestsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  {/* Đường dẫn cũ của danh sách gia phả (link trong email, thông báo). */}
+                  <Route path="/trees" element={<LegacyTreeListRedirect />} />
                   <Route
                     path="/trees/:treeId"
                     element={
                       <ProtectedRoute>
                         <LegacyTreeRedirect />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/overview"
+                    element={
+                      <ProtectedRoute>
+                        <TreeOverviewPage />
                       </ProtectedRoute>
                     }
                   />
@@ -116,10 +205,18 @@ export function App() {
                     }
                   />
                   <Route
-                    path="/trees/:treeId/admin"
+                    path="/trees/:treeId/book"
                     element={
                       <ProtectedRoute>
-                        <AdminPage />
+                        <BookPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/trees/:treeId/archive"
+                    element={
+                      <ProtectedRoute>
+                        <ArchivePage />
                       </ProtectedRoute>
                     }
                   />
@@ -137,6 +234,39 @@ export function App() {
                       <ProtectedRoute>
                         <EventDetailPage />
                       </ProtectedRoute>
+                    }
+                  />
+                  {/* Quản trị hệ thống: chỉ SystemRole ADMIN, người khác thấy 404. */}
+                  <Route
+                    path="/admin"
+                    element={
+                      <AdminRoute>
+                        <AdminDashboardPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/users"
+                    element={
+                      <AdminRoute>
+                        <AdminUsersPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/trees"
+                    element={
+                      <AdminRoute>
+                        <AdminTreesPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin/audit-logs"
+                    element={
+                      <AdminRoute>
+                        <AdminAuditLogsPage />
+                      </AdminRoute>
                     }
                   />
                   <Route path="*" element={<NotFoundPage />} />

@@ -1,12 +1,19 @@
 import { Module } from "@nestjs/common";
-import { BiographyController } from "./biography.controller.js";
-import { BiographyService } from "./biography.service.js";
+import { KinshipModule } from "../kinship/kinship.module.js";
+import { AssistController } from "./assist.controller.js";
+import { AssistService } from "./assist.service.js";
 import { ChatController } from "./chat.controller.js";
+import { ChatStore } from "./chat-store.js";
 import { ChatService } from "./chat.service.js";
+import { ExtractService } from "./extract.service.js";
 
-/** Chatbot gia phả (LMS-016, ADR-0004) và AI viết tiểu sử (LMS-015). LLM + embedding: Gemini (ADR-0005). */
+/**
+ * Chatbot gia phả (LMS-016, ADR-0004), AI viết giúp (Task 15–18) và đọc ảnh, PDF gia phả (Task 21).
+ * LLM + embedding: Gemini (ADR-0005).
+ */
 @Module({
-  controllers: [ChatController, BiographyController],
-  providers: [ChatService, BiographyService],
+  imports: [KinshipModule],
+  controllers: [ChatController, AssistController],
+  providers: [ChatService, ChatStore, AssistService, ExtractService],
 })
 export class AiModule {}

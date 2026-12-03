@@ -8,17 +8,13 @@ export type BreadcrumbItem = {
 
 export function Breadcrumbs({
   items,
-  light = false,
   className = "",
 }: {
   items: BreadcrumbItem[];
-  light?: boolean;
   className?: string;
 }) {
-  const linkClass = light
-    ? "text-content-secondary hover:text-white"
-    : "text-[#63756d] hover:text-ink-strong";
-  const currentClass = light ? "text-white" : "text-ink";
+  const linkClass = "text-[#63756d] hover:text-ink-strong";
+  const currentClass = "text-ink";
 
   return (
     <nav
@@ -32,16 +28,15 @@ export function Breadcrumbs({
             {index > 0 && (
               <ChevronRight
                 size={15}
-                className={
-                  light ? "shrink-0 text-outline" : "shrink-0 text-[#9aa9a2]"
-                }
+                className="shrink-0 text-[#9aa9a2]"
                 aria-hidden="true"
               />
             )}
             {!current && item.to ? (
               <Link
                 to={item.to}
-                className={`shrink-0 whitespace-nowrap font-medium no-underline transition-colors ${linkClass}`}
+                title={item.label}
+                className={`min-w-0 max-w-[45%] truncate font-medium no-underline transition-colors ${linkClass}`}
               >
                 {item.label}
               </Link>

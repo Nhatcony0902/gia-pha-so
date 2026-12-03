@@ -1,4 +1,11 @@
+import {
+  directRoleTerm,
+  type KinshipGender,
+  type MarriageStatusValue,
+} from "@family-tree/shared-types/kinship";
+import { comparePartialDates } from "@family-tree/shared-types/person";
 import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
+import { noData, paginate } from "./tool-result.js";
 
 /**
  * Các tool có cấu trúc của chatbot (ADR-0004). Hàm thuần trên FamilyGraph, test được không cần LLM.
@@ -24,7 +31,15 @@ const HONORIFICS = new Set([
   "do",
 ]);
 
-export function findPerson(graph: FamilyGraph, args: { name: string }) {
+/** Số người find_person trả mỗi lần; còn nữa thì model gọi lại với offset. */
+export const FIND_PERSON_LIMIT = 10;
+/** Số người trong một bảng xếp hạng của get_stats. */
+export const RANKING_LIMIT = 5;
+
+export function findPerson(
+  graph: FamilyGraph,
+  args: { name: string; offset?: number },
+) {
   const tokens = normalizeText(args.name ?? "")
     .split(" ")
     .filter(Boolean);
@@ -43,7 +58,7 @@ export function findPerson(graph: FamilyGraph, args: { name: string }) {
     .map((person) => ({
       person,
       score: Math.max(
-        ...[person.fullName, person.preferredName ?? "", ...person.aliases]
+        ...[person.fullName, person.preferredName ?? ""]
           .filter(Boolean)
           .map(score),
       ),
@@ -53,23 +68,27 @@ export function findPerson(graph: FamilyGraph, args: { name: string }) {
       (a, b) =>
         b.score - a.score ||
         graph.generation(a.person.id) - graph.generation(b.person.id),
-    )
-    .slice(0, 10);
+    );
 
-  if (!matches.length)
-    return {
-      matches: [],
-      note: `Không có ai tên "${args.name}" trong dòng họ này.`,
-    };
-  return {
-    matches: matches.map(({ person }) => ({
+  const page = paginate(matches, args.offset, FIND_PERSON_LIMIT);
+  const result = {
+    ...page,
+    items: page.items.map(({ person }) => ({
       ...graph.summary(person),
-      aliases: person.aliases,
+      preferredName: person.preferredName,
       occupation: person.occupation,
     })),
-    ...(matches.length > 1
+  };
+  if (!page.total)
+    return {
+      ...result,
+      ...noData(`Không có ai tên "${args.name}" trong dòng họ này.`),
+    };
+  return {
+    ...result,
+    ...(page.total > 1
       ? {
-          note: "Có nhiều người khớp tên. Nếu câu hỏi không đủ để phân biệt, hãy hỏi lại người dùng.",
+          note: `Có ${page.total} người khớp tên.${page.truncated ? ` Mới trả ${page.returned} người, gọi lại với offset ${page.nextOffset} để lấy tiếp.` : ""} Nếu câu hỏi không đủ để phân biệt, gọi ask_clarification để hỏi lại người dùng.`,
         }
       : {}),
   };
@@ -81,10 +100,10 @@ type Relation = (typeof RELATIONS)[number];
 const kindLabel = (kind: string | null) =>
   kind === "ADOPTIVE" ? "con nuôi" : "con ruột";
 const marriageLabel: Record<string, string> = {
+  UNMARRIED: "chưa kết hôn (là bạn đời, sống chung hoặc có con chung)",
   MARRIED: "đang là vợ chồng",
   DIVORCED: "đã ly hôn",
   SEPARATED: "đã ly thân",
-  WIDOWED: "đến khi một người mất",
 };
 
 export function getRelatives(
@@ -95,12 +114,16 @@ export function getRelatives(
     throw new ToolError(`relation phải là một trong: ${RELATIONS.join(", ")}`);
   const person = graph.person(args.personId);
   const id = person.id;
-  const byBirth = <T extends { born: string | null }>(items: T[]) =>
+  // Theo ngày sinh, người chưa rõ ngày sinh xếp sau.
+  const byBirth = <T extends { personId: string }>(items: T[]) =>
     [...items].sort((a, b) =>
-      (a.born ?? "9999").localeCompare(b.born ?? "9999"),
+      comparePartialDates(
+        graph.person(a.personId).birthDate,
+        graph.person(b.personId).birthDate,
+      ),
     );
 
-  let relatives: Array<Record<string, unknown> & { born: string | null }>;
+  let relatives: Array<Record<string, unknown> & { personId: string }>;
   if (args.relation === "parents")
     relatives = graph.parentsOf(id).map((edge) => ({
       ...graph.summary(graph.person(edge.personId)),
@@ -168,7 +191,9 @@ export function getRelatives(
     person: graph.summary(person),
     relation: args.relation,
     relatives,
-    ...(relatives.length ? {} : { note: "Không có dữ liệu cho quan hệ này." }),
+    ...(relatives.length
+      ? {}
+      : noData("Gia phả chưa ghi người nào cho quan hệ này.")),
   };
 }
 
@@ -239,11 +264,22 @@ function shortestPath(
   return steps;
 }
 
-const stepLabel = (via: Step["via"], gender: string) => {
-  if (via === "parent") return gender === "FEMALE" ? "mẹ" : "cha";
-  if (via === "child") return gender === "FEMALE" ? "con gái" : "con trai";
-  return gender === "FEMALE" ? "vợ" : "chồng";
-};
+/**
+ * "mẹ", "con trai", "chồng"… theo bộ xưng hô của người hỏi. Cặp chưa kết hôn gọi là "bạn đời".
+ */
+const stepLabel = (
+  graph: FamilyGraph,
+  via: Step["via"],
+  gender: KinshipGender,
+  marriageStatus: MarriageStatusValue | null = null,
+) =>
+  via === "spouse" && marriageStatus === "UNMARRIED"
+    ? "bạn đời"
+    : directRoleTerm(
+        graph.context.kinship ?? {},
+        via === "parent" ? "PARENT" : via === "child" ? "CHILD" : "SPOUSE",
+        gender,
+      );
 
 export function findRelationship(
   graph: FamilyGraph,
@@ -263,11 +299,16 @@ export function findRelationship(
       note: "Không tìm thấy đường quan hệ nào giữa hai người trong dòng họ.",
     };
 
-  let previousName = from.fullName;
+  let previous = from;
   const path = steps.map((step) => {
     const person = graph.person(step.id);
-    const line = `${person.fullName} là ${stepLabel(step.via, person.gender)} của ${previousName}`;
-    previousName = person.fullName;
+    const status =
+      step.via === "spouse"
+        ? (graph.spousesOf(previous.id).find((s) => s.personId === person.id)
+            ?.status ?? null)
+        : null;
+    const line = `${person.fullName} là ${stepLabel(graph, step.via, person.gender, status)} của ${previous.fullName}`;
+    previous = person;
     return line;
   });
 
@@ -310,13 +351,25 @@ export function findRelationship(
       halfSiblings: sharedParents.length === 1,
     };
   }
+  const firstCallsSecond = graph.kinshipCall(from.id, to.id);
+  const secondCallsFirst = graph.kinshipCall(to.id, from.id);
   return {
     from: graph.summary(from),
     to: graph.summary(to),
     related: true,
     path,
     analysis,
-    note: "Chưa có quy tắc xưng hô tất định (LMS-007). Suy ra cách gọi từ path và analysis theo quy tắc trong hướng dẫn.",
+    kinship:
+      firstCallsSecond || secondCallsFirst
+        ? {
+            firstPersonCallsSecond: firstCallsSecond,
+            secondPersonCallsFirst: secondCallsFirst,
+          }
+        : null,
+    note:
+      firstCallsSecond || secondCallsFirst
+        ? 'kinship là cách xưng hô đã tính sẵn theo bộ xưng hô của người hỏi. Dùng đúng các từ này, không tự suy ra từ khác. Từ có dấu "/" nghĩa là chưa đủ dữ liệu (ví dụ thiếu ngày sinh) để chọn một.'
+        : "Không xác định được cách xưng hô cho quan hệ này. Chỉ mô tả quan hệ theo path, không tự đặt từ xưng hô.",
   };
 }
 
@@ -338,7 +391,24 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
   const deceasedWithAge = persons
     .filter((p) => p.isDeceased && graph.age(p) !== null)
     .map((p) => ({ person: p, age: graph.age(p)! }));
-  const top = <T>(items: T[]) => items.slice(0, 5);
+  /** Bảng xếp hạng: chỉ trả vài người đầu, kèm tổng số đã xếp hạng để không cắt âm thầm. */
+  const ranked = <T, R>(items: T[], view: (item: T) => R) => {
+    const page = paginate(items, 0, RANKING_LIMIT);
+    return {
+      ranking: page.items.map(view),
+      total: page.total,
+      returned: page.returned,
+      truncated: page.truncated,
+    };
+  };
+  /** Người thiếu ngày sinh / ngày mất không xếp hạng được: báo rõ để model nói kết quả chưa đủ. */
+  const missing = (count: number, what: string) =>
+    count
+      ? {
+          missingData: count,
+          note: `${count} người thiếu ${what} nên không có trong kết quả này.`,
+        }
+      : { missingData: 0 };
 
   switch (args.metric) {
     case "overview": {
@@ -368,22 +438,24 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
     case "longest_lived":
       return {
         metric: args.metric,
-        ranking: top(deceasedWithAge.sort((a, b) => b.age - a.age)).map(
+        ...ranked(
+          deceasedWithAge.sort((a, b) => b.age - a.age),
           ({ person }) => graph.summary(person),
         ),
-        missingData: persons.filter(
-          (p) => p.isDeceased && graph.age(p) === null,
-        ).length,
+        ...missing(
+          persons.filter((p) => p.isDeceased && graph.age(p) === null).length,
+          "năm sinh hoặc năm mất",
+        ),
       };
     case "oldest_living":
     case "youngest_living": {
       const known = living.filter((p) => p.birthDate);
-      known.sort((a, b) => a.birthDate!.getTime() - b.birthDate!.getTime());
+      known.sort((a, b) => comparePartialDates(a.birthDate, b.birthDate));
       if (args.metric === "youngest_living") known.reverse();
       return {
         metric: args.metric,
-        ranking: top(known).map((p) => graph.summary(p)),
-        missingData: living.length - known.length,
+        ...ranked(known, (p) => graph.summary(p)),
+        ...missing(living.length - known.length, "ngày sinh"),
       };
     }
     case "most_children": {
@@ -400,7 +472,7 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
         .sort((a, b) => b.total - a.total);
       return {
         metric: args.metric,
-        ranking: top(counts).map((c) => ({
+        ...ranked(counts, (c) => ({
           ...graph.summary(c.person),
           children: c.total,
           adoptedChildren: c.adopted,
@@ -415,9 +487,13 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
           ? Math.round((total / deceasedWithAge.length) * 10) / 10
           : null,
         basedOn: deceasedWithAge.length,
-        missingData: persons.filter(
-          (p) => p.isDeceased && graph.age(p) === null,
-        ).length,
+        ...missing(
+          persons.filter((p) => p.isDeceased && graph.age(p) === null).length,
+          "năm sinh hoặc năm mất",
+        ),
+        ...(deceasedWithAge.length
+          ? {}
+          : noData("Chưa có người đã mất nào đủ năm sinh và năm mất để tính.")),
       };
     }
   }

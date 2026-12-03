@@ -13,8 +13,11 @@ export const CHAT_IMAGE_MAX_BYTES = 1_572_864;
 /** Độ dài base64 tương ứng, dùng để chặn sớm ở DTO. */
 export const CHAT_IMAGE_MAX_BASE64_LENGTH =
   Math.ceil(CHAT_IMAGE_MAX_BYTES / 3) * 4;
-/** Giới hạn body JSON của route chat: ảnh base64 + câu hỏi + lịch sử. Express mặc định chỉ 100 KB. */
-export const CHAT_BODY_LIMIT = "3mb";
+/**
+ * Giới hạn body JSON của route chat: ảnh hoặc tệp PDF base64 (tối đa 5 MB, tức khoảng 6,7 MB base64)
+ * kèm câu hỏi. Express mặc định chỉ 100 KB.
+ */
+export const CHAT_BODY_LIMIT = "8mb";
 
 const invalid = (message: string) =>
   new BadRequestException({ code: "INVALID_IMAGE", message });

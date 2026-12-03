@@ -7,13 +7,14 @@
     "dev": "tsx watch src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:db": "node --env-file=.env --import tsx --test \"src/**/*.db.test.ts\"",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev --skip-seed",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "ai:chat": "tsx src/modules/ai/cli/chat.ts",
     "ai:eval": "tsx src/modules/ai/cli/eval.ts",
-    "ai:biography-eval": "tsx src/modules/ai/cli/biography-eval.ts"
+    "ai:models": "tsx src/modules/ai/cli/models.ts"
   },
   "dependencies": {
     "@family-tree/shared-types": "*",
@@ -35,6 +36,7 @@
     "nodemailer": "^10.1.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "pdfkit": "^0.17.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
@@ -43,6 +45,7 @@
     "@types/node": "^22.13.4",
     "@types/nodemailer": "^8.0.2",
     "@types/passport-jwt": "^4.0.1",
+    "@types/pdfkit": "^0.17.7",
     "prisma": "^6.4.1",
     "tsx": "^4.19.3"
   }

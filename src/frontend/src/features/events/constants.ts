@@ -1,4 +1,14 @@
 import type { EventCategory } from "@family-tree/shared-types";
+import {
+  Cake,
+  CalendarDays,
+  Flame,
+  Heart,
+  Landmark,
+  MessagesSquare,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 
 export const categoryLabel: Record<EventCategory | "BIRTH" | "DEATH", string> =
   {
@@ -16,6 +26,16 @@ export const categoryLabel: Record<EventCategory | "BIRTH" | "DEATH", string> =
 export const eventCategories = Object.entries(categoryLabel).filter(
   ([key]) => key !== "BIRTH" && key !== "DEATH",
 ) as Array<[EventCategory, string]>;
+
+export const categoryIcon: Record<EventCategory, LucideIcon> = {
+  DEATH_ANNIVERSARY: Flame,
+  REUNION: Users,
+  CEREMONY: Landmark,
+  WEDDING: Heart,
+  BIRTHDAY: Cake,
+  MEETING: MessagesSquare,
+  OTHER: CalendarDays,
+};
 
 export const categoryTone: Record<EventCategory | "BIRTH" | "DEATH", string> = {
   DEATH_ANNIVERSARY: "#8b665e",

@@ -1,9 +1,12 @@
 import type {
+  DraftChanges,
   PersonNode,
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
 import { Columns3, FilterX, ListFilter, Pencil, Trash2 } from "lucide-react";
+import { DraftBadge } from "../drafts/DraftBadge";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { PageHeading } from "../../components/PageHeader";
 import {
@@ -16,6 +19,8 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
+import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
+import { useKinshipTerms, type KinshipTerms } from "../kinship/useKinship";
 
 type Row = {
   relationship: PrimitiveRelationship;
@@ -25,8 +30,6 @@ type Row = {
   status: string;
   birthOrder: number | null;
   marriageOrder: number | null;
-  startedAt: string | null;
-  endedAt: string | null;
   first?: PersonNode;
   second?: PersonNode;
 };
@@ -35,65 +38,46 @@ type Column = {
   key: Key;
   label: string;
   default?: boolean;
-  date?: boolean;
   enumValues?: Array<[string, string]>;
 };
 type Filter = ColumnFilter;
 
-const columns: Column[] = [
-  {
-    key: "type",
-    label: "Loại quan hệ",
-    default: true,
-    enumValues: [
-      ["Bố/mẹ – con", "Bố/mẹ – con"],
-      ["Vợ chồng", "Vợ chồng"],
-    ],
-  },
-  { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
-  { key: "secondPerson", label: "Thành viên thứ hai", default: true },
-  {
-    key: "status",
-    label: "Trạng thái",
-    default: true,
-    enumValues: [
-      ["Bố/mẹ ruột", "Bố/mẹ ruột"],
-      ["Bố/mẹ nuôi", "Bố/mẹ nuôi"],
-      ["Kết hôn", "Kết hôn"],
-      ["Ly hôn", "Ly hôn"],
-      ["Ly thân", "Ly thân"],
-      ["Góa", "Góa"],
-    ],
-  },
-  { key: "birthOrder", label: "Thứ tự sinh" },
-  { key: "marriageOrder", label: "Lần kết hôn" },
-  { key: "startedAt", label: "Ngày bắt đầu", date: true, default: true },
-  { key: "endedAt", label: "Ngày kết thúc", date: true, default: true },
-];
+/** Cột của bảng. Tên loại quan hệ và trạng thái đi theo bộ xưng hô của người xem. */
+function relationshipColumns(terms: KinshipTerms): Column[] {
+  const parent = capitalize(terms.parentWord);
+  const types = [terms.typeLabel("PARENT_CHILD"), terms.typeLabel("SPOUSE")];
+  return [
+    {
+      key: "type",
+      label: "Loại quan hệ",
+      default: true,
+      enumValues: types.map((value) => [value, value]),
+    },
+    { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
+    { key: "secondPerson", label: "Thành viên thứ hai", default: true },
+    {
+      key: "status",
+      label: "Trạng thái",
+      default: true,
+      enumValues: [
+        `${parent} ruột`,
+        `${parent} nuôi`,
+        ...Object.values(marriageStatusLabel),
+      ].map((value) => [value, value]),
+    },
+    { key: "birthOrder", label: "Con thứ", default: true },
+    { key: "marriageOrder", label: "Lần kết hôn", default: true },
+  ];
+}
 
-const statusLabel = (relationship: PrimitiveRelationship) => {
+const statusLabel = (relationship: PrimitiveRelationship, terms: KinshipTerms) => {
   if (relationship.type === "PARENT_CHILD")
-    return relationship.parentKind === "ADOPTIVE"
-      ? "Bố/mẹ nuôi"
-      : "Bố/mẹ ruột";
-  switch (relationship.marriageStatus) {
-    case "DIVORCED":
-      return "Ly hôn";
-    case "SEPARATED":
-      return "Ly thân";
-    case "WIDOWED":
-      return "Góa";
-    default:
-      return "Kết hôn";
-  }
+    return `${capitalize(terms.parentWord)} ${relationship.parentKind === "ADOPTIVE" ? "nuôi" : "ruột"}`;
+  return marriageStatusLabel[relationship.marriageStatus ?? "MARRIED"];
 };
 const valueOf = (row: Row, key: Key) => row[key];
 const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
-  if (column.date)
-    return new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" }).format(
-      new Date(String(value)),
-    );
   return String(value);
 };
 const normalizeSearch = (value: unknown) =>
@@ -133,19 +117,20 @@ function PersonCell({
       onClick={() => onSelect(person.id)}
       className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-1 text-left text-ink-strong hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus"
     >
-      {person.avatarUrl ? (
-        <img
-          src={person.avatarUrl}
-          alt=""
-          className="size-9 shrink-0 rounded-full object-cover"
-        />
-      ) : (
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#dbe6e0] font-bold">
-          {person.fullName[0]}
-        </span>
-      )}
+      <Avatar
+        name={person.fullName}
+        src={person.avatarUrl}
+        gender={person.gender}
+        deceased={person.isDeceased}
+        size="md"
+      />
       <span className="min-w-0">
-        <strong className="block truncate">{person.fullName}</strong>
+        <strong className="block truncate">
+          <small className="mr-1 font-normal text-ink-subtle">
+            #{person.code}
+          </small>
+          {person.fullName}
+        </strong>
         {role && <small className="block text-ink-subtle">{role}</small>}
       </span>
     </button>
@@ -161,7 +146,11 @@ export function RelationshipList({
   onEdit,
   onDelete,
   readOnly = false,
+  canEdit,
+  draftChanges = null,
 }: {
+  /** Đang xem bản nháp: đánh dấu quan hệ Mới / Đã sửa / Sẽ xóa. */
+  draftChanges?: DraftChanges | null;
   persons: PersonNode[];
   relationships: PrimitiveRelationship[];
   deletingId?: string;
@@ -170,7 +159,11 @@ export function RelationshipList({
   onEdit: (relationship: PrimitiveRelationship) => void;
   onDelete: (relationship: PrimitiveRelationship) => void;
   readOnly?: boolean;
+  /** Quan hệ nào người xem sửa được. Không truyền: sửa được tất cả. */
+  canEdit?: (relationship: PrimitiveRelationship) => boolean;
 }) {
+  const terms = useKinshipTerms();
+  const columns = useMemo(() => relationshipColumns(terms), [terms]);
   const people = useMemo(
     () => new Map(persons.map((person) => [person.id, person])),
     [persons],
@@ -179,21 +172,18 @@ export function RelationshipList({
     () =>
       relationships.map((relationship) => ({
         relationship,
-        type:
-          relationship.type === "PARENT_CHILD" ? "Bố/mẹ – con" : "Vợ chồng",
+        type: terms.typeLabel(relationship.type),
         firstPerson:
           people.get(relationship.fromPersonId)?.fullName ?? "Không tìm thấy",
         secondPerson:
           people.get(relationship.toPersonId)?.fullName ?? "Không tìm thấy",
-        status: statusLabel(relationship),
+        status: statusLabel(relationship, terms),
         birthOrder: relationship.birthOrder,
         marriageOrder: relationship.marriageOrder,
-        startedAt: relationship.startedAt,
-        endedAt: relationship.endedAt,
         first: people.get(relationship.fromPersonId),
         second: people.get(relationship.toPersonId),
       })),
-    [people, relationships],
+    [people, relationships, terms],
   );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
@@ -256,7 +246,7 @@ export function RelationshipList({
       );
     }
     return result;
-  }, [filters, sourceRows]);
+  }, [columns, filters, sourceRows]);
   const tableWidth =
     64 +
     activeColumns.reduce(
@@ -468,19 +458,24 @@ export function RelationshipList({
                   className="border-t border-[#e0e7e3] hover:bg-[#edf4f0]"
                 >
                   <td className="px-4 py-3 text-center tabular-nums text-ink-subtle">
-                    {index + 1}
+                    <span className="grid justify-items-center gap-1">
+                      {index + 1}
+                      {draftChanges?.relationships[row.relationship.id] && (
+                        <DraftBadge mark={draftChanges.relationships[row.relationship.id]!.mark} />
+                      )}
+                    </span>
                   </td>
                   {activeColumns.map((column) => (
                     <td
                       key={column.key}
-                      className="min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3"
+                      className={`min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3 ${draftChanges?.relationships[row.relationship.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b] opacity-70" : draftChanges?.relationships[row.relationship.id]?.fields.includes(column.key === "status" ? "marriageStatus" : column.key) ? "bg-[#fff6e6]" : ""}`}
                     >
                       {column.key === "firstPerson" ? (
                         <PersonCell
                           person={row.first}
                           role={
                             row.relationship.type === "PARENT_CHILD"
-                              ? "Bố/mẹ"
+                              ? terms.Role("PARENT", row.first?.gender ?? "UNKNOWN")
                               : undefined
                           }
                           onSelect={onSelectPerson}
@@ -490,7 +485,7 @@ export function RelationshipList({
                           person={row.second}
                           role={
                             row.relationship.type === "PARENT_CHILD"
-                              ? "Con"
+                              ? terms.Role("CHILD", row.second?.gender ?? "UNKNOWN")
                               : undefined
                           }
                           onSelect={onSelectPerson}
@@ -502,7 +497,12 @@ export function RelationshipList({
                       )}
                     </td>
                   ))}
-                  {!readOnly && (
+                  {!readOnly && !(canEdit?.(row.relationship) ?? true) && (
+                    <td className="border-l border-[#edf1ef] px-4 py-3 text-right text-xs text-ink-subtle">
+                      Ngoài phạm vi
+                    </td>
+                  )}
+                  {!readOnly && (canEdit?.(row.relationship) ?? true) && (
                     <td className="border-l border-[#edf1ef] px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <button

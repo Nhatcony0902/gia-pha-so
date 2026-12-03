@@ -1,15 +1,22 @@
-import type { ApiErrorResponse, AuthResponse } from "@family-tree/shared-types";
+import type {
+  ApiErrorResponse,
+  AuthResponse,
+  RuleViolationView,
+} from "@family-tree/shared-types";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
 let accessToken: string | null = null;
 let refreshPromise: Promise<AuthResponse> | null = null;
-let sessionExpiredHandler: (() => void) | null = null;
+/** Nhận mã lỗi của lần làm mới phiên thất bại, ví dụ ACCOUNT_SUSPENDED khi tài khoản bị khóa. */
+let sessionExpiredHandler: ((code?: string) => void) | null = null;
 
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** Vi phạm quy tắc gia phả (mã RULE_VIOLATION hoặc RULE_WARNINGS). */
+    public readonly violations: RuleViolationView[] = [],
   ) {
     super(message);
   }
@@ -18,7 +25,9 @@ export class ApiError extends Error {
 export function setAccessToken(token: string | null) {
   accessToken = token;
 }
-export function setSessionExpiredHandler(handler: (() => void) | null) {
+export function setSessionExpiredHandler(
+  handler: ((code?: string) => void) | null,
+) {
   sessionExpiredHandler = handler;
 }
 
@@ -31,6 +40,7 @@ async function parse<T>(response: Response): Promise<T> {
       response.status,
       error?.code ?? `HTTP_${response.status}`,
       error?.message ?? "Không thể kết nối máy chủ",
+      error?.violations ?? [],
     );
   }
   return body as T;
@@ -75,7 +85,9 @@ export async function authorizedFetch(
   canRetry = true,
 ): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("Content-Type", "application/json");
+  // FormData tự đặt multipart kèm boundary, không được ghi đè.
+  if (init.body && !(init.body instanceof FormData))
+    headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const response = await fetch(`${apiUrl}${path}`, {
     ...init,
@@ -86,13 +98,17 @@ export async function authorizedFetch(
     try {
       await refreshAccessToken();
       return authorizedFetch(path, init, false);
-    } catch {
+    } catch (error) {
       setAccessToken(null);
-      sessionExpiredHandler?.();
+      sessionExpiredHandler?.(error instanceof ApiError ? error.code : undefined);
     }
   }
   return response;
 }
+
+/** Quản trị viên đang tạm khóa gia phả (403 TREE_SUSPENDED). */
+export const isTreeSuspended = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "TREE_SUSPENDED";
 
 /** Đọc lỗi API (JSON `{ error }`) thành ApiError. */
 export async function errorFromResponse(response: Response) {
@@ -103,6 +119,7 @@ export async function errorFromResponse(response: Response) {
     response.status,
     body?.error?.code ?? `HTTP_${response.status}`,
     body?.error?.message ?? "Không thể kết nối máy chủ",
+    body?.error?.violations ?? [],
   );
 }
 
@@ -127,4 +144,8 @@ export function apiPatch<T>(path: string, body: unknown): Promise<T> {
 }
 export function apiDelete<T>(path: string): Promise<T> {
   return apiRequest<T>(path, { method: "DELETE" });
+}
+/** Gửi multipart (tải tệp lên máy chủ). */
+export function apiUpload<T>(path: string, body: FormData): Promise<T> {
+  return apiRequest<T>(path, { method: "POST", body });
 }
