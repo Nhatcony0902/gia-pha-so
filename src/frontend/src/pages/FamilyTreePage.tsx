@@ -376,7 +376,8 @@ export function FamilyTreePage({
         requiresApproval={permissions.requiresApproval}
         onSelect={(id) => selectPerson(id)}
       />
-      <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
+      {/* row-start-3: DraftBar trả null khi không có bản nháp; không ghim hàng thì khung này rơi vào hàng auto và cao 0. */}
+      <div className="relative row-start-3 grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
         {activeTab === "tree" ? (
           <section
             className={`relative min-h-0 min-w-0 transition-[margin-right] duration-250 ${selectedOpen ? "min-[801px]:mr-92" : ""}`}
