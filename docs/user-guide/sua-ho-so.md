@@ -7,9 +7,10 @@ page: /trees/{treeId}/members
 ---
 ## Ai sửa được hồ sơ
 
-- **Trưởng họ** sửa được mọi hồ sơ.
-- Người **quản lý nhánh** sửa được hồ sơ trong nhánh của mình.
-- Người đã **liên kết tài khoản** với một hồ sơ sửa được hồ sơ của chính mình.
+- Hồ sơ **đã liên kết với một tài khoản**: chỉ chính người đó sửa được, kể cả trưởng họ cũng không sửa được. Người đó sửa ở trang hồ sơ hoặc ở **Thông tin cá nhân**.
+- Hồ sơ **chưa liên kết tài khoản** (người đã mất, trẻ nhỏ, người chưa được mời…): **trưởng họ** sửa được, và người **quản lý nhánh** sửa được nếu hồ sơ thuộc nhánh của mình.
+
+Không thấy nút **Chỉnh sửa** nghĩa là bạn không có quyền sửa hồ sơ đó. Hồ sơ đã liên kết thì nhờ chính người đó sửa; hồ sơ chưa liên kết thì nhờ trưởng họ hoặc người quản lý nhánh.
 
 ## Sửa hồ sơ
 

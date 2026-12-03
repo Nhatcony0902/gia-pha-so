@@ -10,7 +10,7 @@ Mở **Phân quyền** ở thanh bên trái. Trang này chỉ hiện với **tr�
 ## Các mức quyền
 
 - **Trưởng họ**: mọi quyền trong gia phả.
-- **Quản lý nhánh**: thêm, sửa, xóa người trong nhánh được giao (một người và toàn bộ con cháu của họ), mời người vào nhánh và giao tiếp quyền trong nhánh đó.
+- **Quản lý nhánh**: trong nhánh được giao (một người và toàn bộ con cháu của họ) thì thêm người, nối quan hệ, sửa và xóa hồ sơ chưa liên kết tài khoản, mời người vào nhánh và giao tiếp quyền trong nhánh đó. Hồ sơ đã liên kết tài khoản chỉ chính người đó sửa được.
 - **Chỉ xem**: xem gia phả, sửa được hồ sơ của chính mình nếu đã liên kết.
 
 Ngoài ra có các quyền riêng: **Được tạo sự kiện**, đóng góp **Kho** lưu trữ, và chế độ **Thay đổi phải được trưởng họ duyệt**.
