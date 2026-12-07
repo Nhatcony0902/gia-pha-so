@@ -29,7 +29,7 @@ export const meViewer = (userId: string): AssetViewer => ({
 export const assetInclude = (treeId: string | null) =>
   ({
     uploadedBy: { select: { id: true, name: true } },
-    event: { select: { id: true, title: true } },
+    event: { select: { id: true, title: true, createdById: true } },
     people: { select: { personId: true } },
     events: { select: { event: { select: { id: true, title: true } } } },
     albums: treeId
@@ -52,7 +52,7 @@ export type AssetRow = Prisma.AssetGetPayload<{
 type AssetCore = Pick<
   AssetRow,
   "source" | "uploadedById" | "ownerUserId" | "personId"
->;
+> & { event?: { createdById: string | null } | null };
 
 /** Chủ hồ sơ chứa tư liệu: chính tài khoản (trang cá nhân) hoặc người sửa được hồ sơ người đó. */
 export function isProfileOwner(asset: AssetCore, viewer: AssetViewer) {
@@ -66,16 +66,21 @@ export function isProfileOwner(asset: AssetCore, viewer: AssetViewer) {
  * - Chủ hồ sơ: sửa, xóa, ẩn/hiện tư liệu trong hồ sơ của mình.
  * - OWNER: sửa, xóa mọi tư liệu của kho và sự kiện; xóa được cả tư liệu hồ sơ đang hiện trong gia
  *   phả, nhưng không sửa và không ẩn/hiện thay chủ hồ sơ.
+ * - Người tạo sự kiện: xóa mọi tư liệu của sự kiện đó (khách mời đã nhận lời cũng tải lên được).
  * - Gắn người, sự kiện: chỉ tư liệu của kho, người tải lên hoặc OWNER.
  */
 export function assetPermissions(asset: AssetCore, viewer: AssetViewer) {
   const mine = asset.uploadedById === viewer.userId;
   const profileOwner = isProfileOwner(asset, viewer);
   const owner = viewer.treeId !== null && viewer.isOwner;
+  const eventCreator =
+    viewer.treeId !== null &&
+    asset.source === "EVENT" &&
+    asset.event?.createdById === viewer.userId;
   const canEdit = mine || profileOwner || (owner && asset.source !== "PROFILE");
   return {
     canEdit,
-    canDelete: canEdit || owner,
+    canDelete: canEdit || owner || eventCreator,
     canChangeVisibility: profileOwner,
     canTag: asset.source === "ARCHIVE" && (mine || owner),
   };
@@ -175,7 +180,7 @@ export async function assetViews(
             }
           : null,
       uploadedBy: row.uploadedBy,
-      event: row.event,
+      event: row.event ? { id: row.event.id, title: row.event.title } : null,
       person: ownerPersonId ? (names.get(ownerPersonId) ?? null) : null,
       people: row.people
         .map((tag) => names.get(tag.personId))

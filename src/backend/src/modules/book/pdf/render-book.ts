@@ -19,6 +19,7 @@ import {
   type ChartLayout,
   type ChartMetrics,
   type ChartPlan,
+  type PlacedBlock,
 } from "../chart-layout.js";
 import {
   ordinalWord,
@@ -35,7 +36,14 @@ import {
   isCertainlyBefore,
   parentSetKey,
 } from "@family-tree/shared-types/person";
-import { COLORS, FONT, MARGIN, PAPER_SIZES, PdfWriter } from "./writer.js";
+import {
+  COLORS,
+  FONT,
+  LINE_GAP,
+  MARGIN,
+  PAPER_SIZES,
+  PdfWriter,
+} from "./writer.js";
 
 /** Thông tin chung của dòng họ (trang tổng quan gia phả). */
 export type BookTreeInfo = {
@@ -66,6 +74,9 @@ export type BookRenderInput = {
   kinship?: KinshipOverrides;
 };
 
+/** Nhánh còn con cháu ở đời cuối: đường bị cắt dài `stub` sau cạnh ô, rồi ghi chú "Xem tiếp ở Hình N". */
+const NOTE = { stub: 14, width: 84, fontSize: 7 };
+
 /** Cỡ ô và khoảng cách của sơ đồ. Ô như nhau ở hai hướng, chỉ khoảng cách khác. */
 const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
   vertical: {
@@ -75,7 +86,8 @@ const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
     coupleGap: 8,
     siblingGap: 14,
     generationGap: 30,
-    minScale: 0.6,
+    continuationStub: NOTE.stub,
+    noteSpace: NOTE.stub + 2 + NOTE.fontSize + 6,
   },
   horizontal: {
     direction: "horizontal",
@@ -84,7 +96,8 @@ const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
     coupleGap: 8,
     siblingGap: 10,
     generationGap: 34,
-    minScale: 0.6,
+    continuationStub: NOTE.stub,
+    noteSpace: NOTE.stub + 3 + NOTE.width,
   },
 };
 const CHART = CHART_BY_DIRECTION.vertical;
@@ -103,7 +116,7 @@ type Figure = {
   caption: string;
 };
 
-/** Ngày giờ xuất theo giờ Việt Nam: "26/11/2026 lúc 14:05". */
+/** Ngày giờ xuất theo giờ Việt Nam, dạng hh:mm dd/mm/yyyy: "14:05 26/11/2026". */
 export function exportedLabel(date: Date) {
   const parts = new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -116,7 +129,7 @@ export function exportedLabel(date: Date) {
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("day")}/${part("month")}/${part("year")} lúc ${part("hour")}:${part("minute")}`;
+  return `${part("hour")}:${part("minute")} ${part("day")}/${part("month")}/${part("year")}`;
 }
 
 const join = (
@@ -177,8 +190,9 @@ class BookRenderer {
     return this.model.isLiving(person);
   }
 
+  /** Mã trong sách, của người trong họ ("2.1") hoặc dâu/rể ("2.1-1"). */
   private code(id: string) {
-    return this.model.memberById.get(id)?.code ?? null;
+    return this.model.codeOf(id);
   }
 
   private withCode(person: BookPerson) {
@@ -229,14 +243,6 @@ class BookRenderer {
     return `${birth ?? "?"} – ${death ?? "?"}`;
   }
 
-  private rangeLabel() {
-    const range = this.model.generationRange();
-    return join([
-      range ? `Từ đời ${range.from} đến đời ${range.to}` : null,
-      `${this.model.members.length} người có hồ sơ`,
-    ]);
-  }
-
   render() {
     this.cover();
     const tocPages = this.reserveToc();
@@ -250,7 +256,7 @@ class BookRenderer {
       if (section === "index") this.index();
     }
     this.w.renderToc(2, tocPages);
-    this.w.decoratePages(this.bookTitle, `Xuất ngày ${this.exported}`);
+    this.w.decoratePages(this.bookTitle, `Ngày xuất: ${this.exported}`);
     return this.w;
   }
 
@@ -314,9 +320,6 @@ class BookRenderer {
       .lineWidth(1)
       .strokeColor(COLORS.accent)
       .stroke();
-    y += 22;
-    doc.font(FONT.regular).fontSize(11.5).fillColor(COLORS.inkSoft);
-    doc.text(this.rangeLabel(), left, y, { width: textWidth, align: "center" });
     doc.font(FONT.bold).fontSize(11).fillColor(COLORS.ink);
     doc.text(`Ngày xuất: ${this.exported}`, left, height - 104, {
       width: textWidth,
@@ -336,7 +339,7 @@ class BookRenderer {
       : 0;
     const lines =
       6 + this.input.sections.length + generations + this.figures.length;
-    const perPage = Math.floor((this.doc.page.height - 160) / 19);
+    const perPage = Math.floor((this.doc.page.height - 160) / 21);
     const pages = Math.max(1, Math.ceil(lines / perPage));
     for (let i = 0; i < pages; i++) this.w.portraitPage();
     return pages;
@@ -368,7 +371,7 @@ class BookRenderer {
     this.doc.y += 10;
     this.w.muted(
       "Mỗi người trong dòng họ có một mã số dạng đời.thứ tự, ví dụ 2.1 là người đầu tiên của đời thứ hai. " +
-        `${capitalize(kinshipTerm(this.kinship, "WIFE"))} hoặc ${kinshipTerm(this.kinship, "HUSBAND")} không có mã riêng, thông tin được ghi trong hồ sơ của người trong họ. ` +
+        `${capitalize(kinshipTerm(this.kinship, "WIFE"))} hoặc ${kinshipTerm(this.kinship, "HUSBAND")} lấy vào họ có mã theo người trong họ kèm thứ tự, ví dụ 2.1-1 là ${this.spousesWord} thứ nhất của 2.1. Thông tin của họ được ghi trong hồ sơ của người trong họ. ` +
         "Gia phả có thể đã được bổ sung sau ngày xuất, hãy so ngày xuất để biết bản nào mới hơn.",
     );
   }
@@ -423,22 +426,17 @@ class BookRenderer {
       this.model.root.id,
       this.familyOf,
       this.input.maxGenerations,
-      area,
-      this.chartMetrics,
     );
     return plans.map((plan, index) => {
       const root = this.model.memberById.get(plan.rootId)!;
       const to = root.generation + plan.depth - 1;
       const who = `${this.honorific(root.person)}${root.person.fullName} (${root.code})`;
-      const part = plan.part
-        ? `, phần ${plan.part.index}/${plan.part.total}`
-        : "";
       return {
         number: index + 1,
         plan,
         layout: layoutChart(plan, this.familyOf, area, this.chartMetrics),
-        heading: `Đời ${root.generation}–${to}: ${who}${part}`,
-        caption: `Hình ${index + 1}. Sơ đồ đời ${root.generation}–${to} từ ${who}${part}`,
+        heading: `Đời ${root.generation}–${to}: ${who}`,
+        caption: `Hình ${index + 1}. Sơ đồ đời ${root.generation}–${to} từ ${who}`,
       };
     });
   }
@@ -483,17 +481,36 @@ class BookRenderer {
     };
     swatch("Nam", COLORS.male, COLORS.surface);
     swatch("Nữ", COLORS.female, COLORS.surface);
-    swatch(capitalize(this.spousesWord), COLORS.unknown, COLORS.surfaceSoft);
-    doc.y = y + 22;
+    swatch("Chưa rõ giới tính", COLORS.unknown, COLORS.surface);
+    doc.y = y + 24;
     const horizontal = this.horizontalCharts;
-    this.w.paragraphs(
-      `Mỗi sơ đồ vẽ tối đa ${this.input.maxGenerations} đời và nằm trên một trang riêng. ` +
-        (horizontal
-          ? `Các đời xếp từ trái sang phải, anh chị em xếp từ trên xuống theo thứ tự anh trước em sau, ${this.spousesWord} đặt ngay dưới người trong họ. `
-          : "") +
-        `Người ở ${horizontal ? "cột" : "hàng"} cuối còn con cháu có ghi "xem h.N": con cháu của họ được vẽ tiếp ở hình N, bắt đầu từ chính người đó. ` +
-        `Người có nhiều ${this.spousesWord} thì con của từng người được nối ${horizontal ? "sang" : "xuống"} từ ô của người ${this.spousesWord} đó.`,
-    );
+    const spouses = this.spousesWord;
+    const n = this.input.maxGenerations;
+    const from = this.model.memberById.get(this.model.root.id)!.generation;
+    const firstTo = from + this.figures[0]!.plan.depth - 1;
+    const range = (start: number) => `${start}–${start + n - 1}`;
+    this.w.heading("Cách đọc sơ đồ");
+    this.w.bullets([
+      `Mỗi sơ đồ nằm trên một trang riêng và vẽ tối đa ${n} đời.`,
+      horizontal
+        ? "Các đời xếp từ trái sang phải. Anh chị em xếp từ trên xuống, anh trước em sau."
+        : "Các đời xếp từ trên xuống. Anh chị em xếp từ trái sang phải, anh trước em sau.",
+      `${capitalize(spouses)} đứng ngay ${horizontal ? "bên dưới" : "bên phải"} người trong họ.`,
+      "Mỗi ô ghi mã số, họ tên và năm sinh – năm mất. Mã số có dạng đời.thứ tự, ví dụ 2.1 là người đầu tiên của đời thứ hai.",
+      `${capitalize(spouses)} lấy vào họ có mã theo người trong họ kèm thứ tự: 2.1-1 là ${spouses} thứ nhất của 2.1, 2.1-2 là ${spouses} thứ hai.`,
+      "Vạch màu ở cạnh trái ô cho biết giới tính: xanh là nam, hồng là nữ, xám là chưa rõ.",
+      `Con chung của hai vợ chồng được nối ${horizontal ? "sang" : "xuống"} từ đường nối hai người. Người có nhiều ${spouses}: con với ${spouses} nào thì nối từ đoạn đường dẫn tới ô của ${spouses} đó.`,
+    ]);
+    this.w.heading("Thứ tự các sơ đồ");
+    this.w.bullets([
+      `Hình 1 vẽ đầy đủ đời ${from}–${firstTo}, bắt đầu từ tổ tiên đời đầu.`,
+      ...(this.figures.length > 1
+        ? [
+            `Mỗi người ở ${horizontal ? "cột" : "hàng"} cuối của một sơ đồ mà còn con cháu là một nhánh. Từ người đó (hoặc từ đường nối vợ chồng) có một đường ngắn ${horizontal ? "sang phải" : "đi xuống"}, kèm ghi chú "Xem tiếp ở Hình N": con cháu của nhánh này được vẽ tiếp ở Hình N, bắt đầu từ chính người đó.`,
+            `Các sơ đồ sau xếp lần lượt theo từng nhánh, anh trước em sau: đời ${range(firstTo)} của nhánh thứ nhất, đời ${range(firstTo)} của nhánh thứ hai…, hết các nhánh đó mới tới các sơ đồ đời ${range(firstTo + n - 1)}.`,
+          ]
+        : []),
+    ]);
     doc.y += 4;
     this.w.labeled("Số sơ đồ", String(this.figures.length));
   }
@@ -531,13 +548,15 @@ class BookRenderer {
       }
     }
     for (const block of layout.blocks) {
+      const elsewhere = block.continuation
+        ? this.expandedIn.get(block.id)
+        : undefined;
+      if (block.continuation && elsewhere !== undefined)
+        this.continuation(block.continuation, elsewhere, horizontal);
+    }
+    for (const block of layout.blocks) {
       const member = this.model.memberById.get(block.id)!;
-      const expanded = layout.links.some((link) => link.parentId === block.id);
-      const elsewhere =
-        member.childIds.length > 0 && !expanded
-          ? this.expandedIn.get(block.id)
-          : undefined;
-      this.memberBox(member, block.x, block.y, elsewhere, horizontal);
+      this.memberBox(member, block.x, block.y);
       const partners = this.model.partners(block.id);
       block.partners.forEach((placed, index) => {
         const partner = partners.find((p) => p.person.id === placed.id)!;
@@ -602,14 +621,7 @@ class BookRenderer {
     });
   }
 
-  private memberBox(
-    member: BookMember,
-    x: number,
-    y: number,
-    continuesIn: number | undefined,
-    horizontal: boolean,
-  ) {
-    const { doc } = this;
+  private memberBox(member: BookMember, x: number, y: number) {
     this.box(member.person, x, y, COLORS.surface);
     this.boxText(
       member.person,
@@ -617,26 +629,41 @@ class BookRenderer {
       x,
       y,
     );
-    if (continuesIn === undefined) return;
-    doc.font(FONT.bold).fontSize(6.4).fillColor(COLORS.accentDeep);
-    doc.text(`Con cháu: xem h.${continuesIn}`, x + 8, y + 42, {
-      width: CHART.boxWidth - 12,
-      height: 9,
-      ellipsis: true,
-    });
-    // Đoạn chấm chỉ về phía con cháu: xuống dưới khi dọc, sang phải khi ngang.
-    const [fromX, fromY, toX, toY] = horizontal
-      ? [x + CHART.boxWidth, y + CHART.boxHeight / 2, x + CHART.boxWidth + 7, y + CHART.boxHeight / 2]
-      : [x + CHART.boxWidth / 2, y + CHART.boxHeight, x + CHART.boxWidth / 2, y + CHART.boxHeight + 7];
+  }
+
+  /**
+   * Nhánh còn con cháu ở đời cuối: đường nối về phía đời con (từ giữa đường vợ chồng, như khi có
+   * con) dừng giữa chừng, ghi chú "Xem tiếp ở Hình N" ở đầu đường: bên dưới khi dọc, bên phải
+   * khi ngang.
+   */
+  private continuation(
+    continuation: NonNullable<PlacedBlock["continuation"]>,
+    figureNumber: number,
+    horizontal: boolean,
+  ) {
+    const { doc } = this;
     doc.save();
-    doc
-      .moveTo(fromX, fromY)
-      .lineTo(toX, toY)
-      .lineWidth(0.9)
-      .dash(1.5, { space: 1.5 })
-      .strokeColor(COLORS.accentDeep)
-      .stroke();
+    doc.lineWidth(0.9).strokeColor(COLORS.line).undash();
+    for (const { from, to } of continuation.lines)
+      doc.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke();
     doc.restore();
+    const { x, y } = continuation.label;
+    const note = `Xem tiếp ở Hình ${figureNumber}`;
+    doc.font(FONT.bold).fontSize(NOTE.fontSize).fillColor(COLORS.accentDeep);
+    // Có `height` để PDFKit không tự sang trang khi toạ độ (chưa thu nhỏ) vượt cỡ trang.
+    if (horizontal)
+      doc.text(note, x + 3, y - NOTE.fontSize * 0.7, {
+        width: NOTE.width,
+        height: NOTE.fontSize + 4,
+        ellipsis: true,
+      });
+    else
+      doc.text(note, x - NOTE.width / 2, y + 2, {
+        width: NOTE.width,
+        height: NOTE.fontSize + 4,
+        align: "center",
+        ellipsis: true,
+      });
   }
 
   private partnerBox(
@@ -647,7 +674,8 @@ class BookRenderer {
     y: number,
   ) {
     const { person, status } = partner;
-    this.box(person, x, y, COLORS.surfaceSoft);
+    // Cùng màu nền với người trong họ; chỉ vạch màu bên trái theo giới tính.
+    this.box(person, x, y, COLORS.surface);
     const word =
       status === "CO_PARENT"
         ? "Có con chung"
@@ -661,8 +689,8 @@ class BookRenderer {
     this.boxText(
       person,
       {
-        text: join([word, note, this.code(person.id)], " · "),
-        color: COLORS.inkSoft,
+        text: join([this.code(person.id), word, note], " · "),
+        color: COLORS.accentDeep,
         font: FONT.italic,
       },
       x,
@@ -701,7 +729,8 @@ class BookRenderer {
     if (!parents.length)
       return member.generation === 1 ? "Tổ tiên đời đầu của dòng họ." : null;
     const main =
-      parents.find(({ person: p }) => this.code(p.id)) ?? parents[0]!;
+      parents.find(({ person: p }) => this.model.memberById.has(p.id)) ??
+      parents[0]!;
     // Thứ tự con tính trong cùng cặp cha mẹ (con với mỗi vợ/chồng đánh số từ 1).
     const parentsKey = (id: string) =>
       parentSetKey(this.model.graph.parentsOf(id).map((edge) => edge.personId));
@@ -842,7 +871,7 @@ class BookRenderer {
         .font(FONT.italic)
         .fontSize(9.8)
         .fillColor(COLORS.muted)
-        .text(relation, x, doc.y + 1, { width, lineGap: 1 });
+        .text(relation, x, doc.y + 1, { width, lineGap: LINE_GAP.field });
     doc.y += 3;
     const field = (label: string, value: string | null | undefined) => {
       if (value?.trim()) this.w.labeled(label, value.trim(), x, width);
@@ -868,7 +897,7 @@ class BookRenderer {
         .font(FONT.bold)
         .fontSize(10)
         .fillColor(COLORS.inkSoft)
-        .text("Con:", x, doc.y, { width, lineGap: 1.5 });
+        .text("Con:", x, doc.y, { width, lineGap: LINE_GAP.field });
       for (const line of children)
         doc
           .font(FONT.regular)
@@ -876,7 +905,7 @@ class BookRenderer {
           .fillColor(COLORS.ink)
           .text(`– ${line}`, x + 10, doc.y, {
             width: width - 10,
-            lineGap: 1.5,
+            lineGap: LINE_GAP.field,
           });
     }
     if (person.biography?.trim()) {
@@ -893,7 +922,7 @@ class BookRenderer {
         .text(person.biography.trim(), x, doc.y + 1, {
           width,
           align: "justify",
-          lineGap: 2,
+          lineGap: LINE_GAP.body,
         });
     }
     if (
@@ -1046,7 +1075,7 @@ class BookRenderer {
     const { doc } = this;
     const gap = 24;
     const columnWidth = (this.w.contentWidth - gap) / 2;
-    const lineGap = 3.5;
+    const lineGap = 5;
     let column = 0;
     let top = doc.y;
     let y = top;

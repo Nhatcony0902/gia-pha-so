@@ -173,6 +173,8 @@ export interface TreePermissions {
   mappedHerePersonIds: string[];
   /** Người gốc của các nhánh người xem giao được cho tài khoản khác. */
   delegablePersonIds: string[];
+  /** Người gốc của các nhánh người xem được giao quản lý (trưởng họ: rỗng, vì quản lý cả cây). */
+  branchRootIds: string[];
 }
 
 export interface FamilyTreeListResponse {
@@ -447,8 +449,123 @@ export interface TimelineEntry {
   imageUrl: string | null;
   startAt: string;
   endAt: string | null;
+  /** Id của sự kiện (cả ngày sinh, ngày mất): trang chi tiết, cảm xúc, bình luận, tư liệu. */
   eventId: string | null;
+  /** Ngày sinh, ngày mất: người có ngày đó. */
   personId: string | null;
+  /** Sự kiện: người tạo. Null với ngày sinh, ngày mất. */
+  createdBy: { id: string; name: string; avatarUrl: string | null } | null;
+  /** Sự kiện: số người được mời và số người đã nhận lời. */
+  invitedCount: number;
+  acceptedCount: number;
+  /** Sự kiện: vài người đã nhận lời (có tài khoản), theo thứ tự nhận lời. */
+  participants: TimelinePerson[];
+  /** Sự kiện: tổng số tư liệu (ảnh, video, tài liệu, liên kết). */
+  mediaCount: number;
+  /** Sự kiện: số ảnh, video xem trước được (công khai) và vài cái mới nhất (ảnh thu nhỏ). */
+  visualCount: number;
+  mediaPreview: Array<{ id: string; url: string; kind: "IMAGE" | "VIDEO" }>;
+  /** Sự kiện: tư liệu còn lại (tài liệu, liên kết, file riêng tư), vài cái mới nhất. */
+  filePreview: TimelineFile[];
+  /** Sự kiện: cảm xúc và số bình luận. */
+  reactions: ReactionSummary;
+  commentCount: number;
+  /** Sự kiện: lời mời của người đang xem, null nếu không được mời. */
+  myInvitationStatus: "PENDING" | "ACCEPTED" | "DECLINED" | null;
+  /** Ngày sinh, ngày mất: giới tính và đã mất, để vẽ ảnh đại diện mặc định. */
+  personGender: Gender | null;
+  personDeceased: boolean;
+}
+
+export interface TimelinePerson {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface TimelineFile {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  format: string | null;
+  bytes: number | null;
+  isPrivate: boolean;
+}
+
+export type ReactionType = "LIKE" | "LOVE" | "CARE" | "HAHA" | "WOW" | "SAD";
+
+export interface ReactionSummary {
+  /** Số lượt theo từng loại (chỉ có các loại có người chọn). */
+  counts: Partial<Record<ReactionType, number>>;
+  total: number;
+  /** Cảm xúc của người đang xem. */
+  mine: ReactionType | null;
+}
+
+export interface ReactionInput {
+  type: ReactionType;
+}
+
+/** Danh sách người đã bày tỏ cảm xúc (mới nhất trước). */
+export interface ReactionListResponse {
+  reactions: Array<{ user: TimelinePerson; type: ReactionType; createdAt: string }>;
+}
+
+/** Ảnh, video, tệp đính kèm bình luận. */
+export interface EventCommentAttachment {
+  id: string;
+  kind: "IMAGE" | "VIDEO" | "DOCUMENT";
+  url: string;
+  /** Ảnh thu nhỏ (ảnh, khung đầu video). */
+  thumbnailUrl: string | null;
+  name: string;
+  format: string | null;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+}
+
+/** Tệp đã tải lên Cloudinary bằng chữ ký của bình luận, gửi kèm khi đăng bình luận. */
+export interface EventCommentAttachmentInput {
+  kind: EventCommentAttachment["kind"];
+  url: string;
+  publicId: string;
+  name: string;
+  mimeType?: string | null;
+  format?: string | null;
+  bytes?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface EventComment {
+  id: string;
+  attachments: EventCommentAttachment[];
+  /** Bình luận gốc khi đây là trả lời (chỉ một cấp). */
+  parentId: string | null;
+  /** Có thể chứa người được gắn tên dạng `@[Tên](userId)`. */
+  content: string;
+  /** Null khi tài khoản tác giả đã bị xóa. */
+  author: TimelinePerson | null;
+  createdAt: string;
+  reactions: ReactionSummary;
+  /** Tác giả, người tạo sự kiện hoặc trưởng họ. */
+  canDelete: boolean;
+}
+
+export interface EventCommentsResponse {
+  comments: EventComment[];
+  /** Thành viên có tài khoản trong gia phả: gắn tên được trong bình luận. */
+  mentionable: TimelinePerson[];
+}
+
+export interface EventCommentInput {
+  /** Có thể để trống khi có tệp đính kèm. */
+  content: string;
+  /** Tối đa 10 tệp. */
+  attachments?: EventCommentAttachmentInput[];
+  /** Trả lời bình luận này. Trả lời một phản hồi thì máy chủ gắn vào bình luận gốc. */
+  parentId?: string | null;
 }
 
 export interface TimelineResponse {
@@ -463,8 +580,10 @@ export interface FamilyEventInput {
   category: EventCategory;
   description?: string | null;
   location?: string | null;
+  /** Ghim địa điểm trên bản đồ. Null để bỏ ghim. */
+  locationPoint?: GeoPoint | null;
   startAt: string;
-  endAt?: string | null;
+  endAt: string;
 }
 
 export type FamilyEventUpdateInput = Partial<FamilyEventInput>;
@@ -500,15 +619,31 @@ export interface FamilyEventDetail {
   treeId: string;
   treeName: string;
   title: string;
-  category: EventCategory;
+  category: EventCategory | "BIRTH" | "DEATH";
   description: string | null;
   location: string | null;
+  locationPoint: GeoPoint | null;
   coverUrl: string | null;
   startAt: string;
+  /** Null với sự kiện cũ tạo trước khi thời gian kết thúc là bắt buộc. */
   endAt: string | null;
   createdAt: string;
   updatedAt: string;
-  createdBy: { id: string; name: string; email: string };
+  /** Null với sự kiện ngày sinh, ngày mất (không có người tổ chức). */
+  createdBy: { id: string; name: string; email: string } | null;
+  /** Sự kiện ngày sinh, ngày mất tự tạo từ hồ sơ: chỉ xem, tiêu đề và thời gian theo hồ sơ. */
+  milestone: {
+    kind: "BIRTH" | "DEATH";
+    person: {
+      id: string;
+      fullName: string;
+      avatarUrl: string | null;
+      gender: Gender;
+      isDeceased: boolean;
+    };
+  } | null;
+  reactions: ReactionSummary;
+  commentCount: number;
   guests: EventGuest[];
   media: EventMedia[];
   /** Người tạo sự kiện hoặc OWNER. */
@@ -959,12 +1094,13 @@ export interface BookOverview {
   canManage: boolean;
   /** Tổ tiên đời đầu, người bắt đầu cuốn gia phả. */
   defaultRoot: { personId: string; name: string } | null;
+  /** Số đời của gia phả, tính từ tổ tiên đời đầu (0 nếu chưa có ai). */
+  generationCount: number;
   /** Các phần có dữ liệu để in. */
   availableSections: BookSection[];
   files: BookFile[];
   limits: {
     maxPersons: number;
-    maxPhotos: number;
     minGenerations: number;
     maxGenerations: number;
     nameMaxLength: number;
@@ -1514,8 +1650,6 @@ export interface ChatConversationSummary {
 /** `GET /trees/{treeId}/chat/conversations`: mới nhất trước. */
 export interface ChatConversationListResponse {
   conversations: ChatConversationSummary[];
-  /** Số ngày giữ cuộc trò chuyện kể từ lần dùng cuối. */
-  retentionDays: number;
 }
 
 /** `GET /trees/{treeId}/chat/conversations/{id}`. */

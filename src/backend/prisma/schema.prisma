@@ -8,42 +8,45 @@ datasource db {
 }
 
 model User {
-  id                  String               @id @default(cuid())
-  email               String               @unique
+  id                  String                 @id @default(cuid())
+  email               String                 @unique
   name                String
   passwordHash        String?
-  googleSubject       String?              @unique
+  googleSubject       String?                @unique
   emailVerifiedAt     DateTime?
   avatarUrl           String?
   /// Vai trò toàn hệ thống, tách khỏi vai trò trong gia phả (TreeRole). ADMIN chỉ tạo qua seed.
-  systemRole          SystemRole           @default(USER)
+  systemRole          SystemRole             @default(USER)
   /// SUSPENDED: quản trị viên tạm khóa, không đăng nhập và không gọi API được. Mở khóa được.
-  status              AccountStatus        @default(ACTIVE)
+  status              AccountStatus          @default(ACTIVE)
   suspendedAt         DateTime?
   suspendedReason     String?
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
   refreshSessions     RefreshSession[]
   resetTokens         PasswordResetToken[]
   familyTrees         FamilyTree[]
   memberships         Membership[]
   invitations         Invitation[]
-  createdEvents       FamilyEvent[]        @relation("EventCreator")
+  createdEvents       FamilyEvent[]          @relation("EventCreator")
   eventGuests         EventGuest[]
+  eventReactions      EventReaction[]
+  eventComments       EventComment[]         @relation("EventCommentAuthor")
+  commentReactions    EventCommentReaction[]
   notifications       Notification[]
   bookFiles           FamilyBookFile[]
-  grantsGiven         TreeGrant[]          @relation("GrantGrantedBy")
-  auditLogs           AuditLog[]           @relation("AuditActor")
+  grantsGiven         TreeGrant[]            @relation("GrantGrantedBy")
+  auditLogs           AuditLog[]             @relation("AuditActor")
   profile             UserProfile?
-  ownedAssets         Asset[]              @relation("AssetOwner")
-  uploadedAssets      Asset[]              @relation("AssetUploader")
+  ownedAssets         Asset[]                @relation("AssetOwner")
+  uploadedAssets      Asset[]                @relation("AssetUploader")
   albums              Album[]
   /// Bộ xưng hô có sẵn đang dùng (BO_ME, BA_MA), khi không chọn bộ tự tạo.
-  kinshipPreset       String               @default("BO_ME")
+  kinshipPreset       String                 @default("BO_ME")
   /// Bộ xưng hô tự tạo đang dùng. Có giá trị thì được ưu tiên hơn kinshipPreset.
   activeKinshipRuleId String?
-  activeKinshipRule   KinshipRule?         @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
-  kinshipRules        KinshipRule[]        @relation("KinshipRuleOwner")
+  activeKinshipRule   KinshipRule?           @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
+  kinshipRules        KinshipRule[]          @relation("KinshipRuleOwner")
   /// Cài đặt sơ đồ gia phả (trường trên thẻ, cỡ thẻ, kiểu sơ đồ, bảng màu). Null là dùng mặc định.
   /// Cấu trúc: DiagramPreferences trong @family-tree/shared-types/diagram.
   diagramPreferences  Json?
@@ -54,11 +57,11 @@ model User {
   passwordChangedAt   DateTime?
   chatConversations   ChatConversation[]
   chatUsage           ChatUsage[]
-  changeSets          ChangeSet[]          @relation("ChangeSetAuthor")
-  decidedChangeSets   ChangeSet[]          @relation("ChangeSetDecider")
-  treeChanges         TreeChange[]         @relation("TreeChangeActor")
-  approvedTreeChanges TreeChange[]         @relation("TreeChangeApprover")
-  accessRequests      AccessRequest[]      @relation("AccessRequestRequester")
+  changeSets          ChangeSet[]            @relation("ChangeSetAuthor")
+  decidedChangeSets   ChangeSet[]            @relation("ChangeSetDecider")
+  treeChanges         TreeChange[]           @relation("TreeChangeActor")
+  approvedTreeChanges TreeChange[]           @relation("TreeChangeApprover")
+  accessRequests      AccessRequest[]        @relation("AccessRequestRequester")
 }
 
 /// Vai trò hệ thống. Không kế thừa quyền nào trong gia phả: ADMIN chỉ xem siêu dữ liệu.
@@ -97,7 +100,7 @@ enum ChatFeedback {
 
 /// Một cuộc trò chuyện với chatbot trong một gia phả (Task 6). Chỉ chính tài khoản đó đọc được,
 /// kể cả chủ dòng họ cũng không. Không còn là thành viên thì không mở được (API kiểm membership).
-/// Xóa sau AI_CHAT_RETENTION_DAYS ngày không dùng (mặc định 90).
+/// Giữ đến khi chính người dùng xóa.
 model ChatConversation {
   id        String        @id @default(cuid())
   treeId    String
@@ -411,30 +414,131 @@ model AlbumAsset {
 }
 
 model FamilyEvent {
-  id              String        @id @default(cuid())
+  id              String          @id @default(cuid())
   treeId          String
   title           String
   category        EventCategory
   description     String?
+  /// Địa điểm dạng chữ.
   location        String?
+  /// Vị trí địa điểm trên bản đồ. Có cả hai hoặc không có cái nào.
+  latitude        Float?
+  longitude       Float?
   coverUrl        String?
   coverPublicId   String?
   startAt         DateTime
+  /// Bắt buộc với sự kiện tạo hoặc sửa từ nay; sự kiện cũ có thể chưa có.
   endAt           DateTime?
-  createdById     String
+  /// Null với sự kiện ngày sinh, ngày mất (tự tạo từ hồ sơ, không có người tổ chức).
+  createdById     String?
+  /// Sự kiện ngày sinh, ngày mất của người này trong gia phả. Tiêu đề, thời gian, địa điểm luôn
+  /// lấy lại từ hồ sơ (xem events/milestones.ts); các cột ở đây chỉ là bản sao để sắp xếp.
+  personId        String?
+  milestone       MilestoneKind?
   notifiedAt      DateTime?
   endedNotifiedAt DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  tree            FamilyTree    @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  createdBy       User          @relation("EventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  tree            FamilyTree      @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  createdBy       User?           @relation("EventCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  person          Person?         @relation(fields: [personId], references: [id], onDelete: Cascade)
   guests          EventGuest[]
   media           Asset[]
   taggedAssets    AssetEvent[]
+  reactions       EventReaction[]
+  comments        EventComment[]
 
+  @@unique([treeId, personId, milestone])
   @@index([treeId, startAt])
   @@index([notifiedAt, startAt])
   @@index([endedNotifiedAt, endAt])
+}
+
+/// Sự kiện tự tạo từ hồ sơ: ngày sinh, ngày mất.
+enum MilestoneKind {
+  BIRTH
+  DEATH
+}
+
+/// Cảm xúc trên bài sự kiện của dòng thời gian và trên bình luận.
+enum ReactionType {
+  LIKE
+  LOVE
+  CARE
+  HAHA
+  WOW
+  SAD
+}
+
+/// Cảm xúc của một thành viên với một sự kiện: mỗi người một cảm xúc, chọn lại thì đổi loại.
+model EventReaction {
+  eventId   String
+  userId    String
+  type      ReactionType
+  createdAt DateTime     @default(now())
+  event     FamilyEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, userId])
+  @@index([userId])
+}
+
+/// Bình luận trên sự kiện. Người được gắn tên lưu ngay trong nội dung dạng `@[Tên](userId)`.
+model EventComment {
+  id          String                   @id @default(cuid())
+  eventId     String
+  /// Null khi tài khoản tác giả đã bị xóa.
+  authorId    String?
+  /// Bình luận gốc khi đây là trả lời. Chỉ một cấp: trả lời một phản hồi cũng gắn vào bình luận gốc.
+  parentId    String?
+  content     String
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  event       FamilyEvent              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  author      User?                    @relation("EventCommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  parent      EventComment?            @relation("EventCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     EventComment[]           @relation("EventCommentReplies")
+  reactions   EventCommentReaction[]
+  attachments EventCommentAttachment[]
+
+  @@index([eventId, createdAt])
+  @@index([authorId])
+  @@index([parentId])
+}
+
+/// Ảnh, video, tệp đính kèm bình luận. File ở Cloudinary (công khai), thư mục
+/// family-tree/{treeId}/events/{eventId}/comments; không phải tư liệu của sự kiện hay kho.
+model EventCommentAttachment {
+  id           String       @id @default(cuid())
+  commentId    String
+  kind         AssetKind
+  url          String
+  publicId     String       @unique
+  /// image | video | raw trên Cloudinary, để xóa đúng loại.
+  resourceType String?
+  name         String
+  mimeType     String?
+  format       String?
+  bytes        Int?
+  width        Int?
+  height       Int?
+  sortOrder    Int          @default(0)
+  createdAt    DateTime     @default(now())
+  comment      EventComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([commentId, sortOrder])
+}
+
+model EventCommentReaction {
+  commentId String
+  userId    String
+  type      ReactionType
+  createdAt DateTime     @default(now())
+  comment   EventComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
 }
 
 model EventGuest {
@@ -619,7 +723,7 @@ model AuditLog {
 /// mọi thành viên xem được. Lịch sử phân quyền nằm ở AuditLog. Tên người làm và nhãn đối tượng
 /// lưu sẵn vì tài khoản hay người có thể bị xóa sau này. Không lưu giá trị trường Riêng tư.
 model TreeChange {
-  id             String      @id @default(cuid())
+  id             String     @id @default(cuid())
   treeId         String
   /// Các thay đổi ghi cùng một lần (một lần xuất bản, một lần duyệt) có cùng batchId.
   batchId        String
@@ -642,10 +746,10 @@ model TreeChange {
   after          Json?
   details        Json?
   note           String?
-  createdAt      DateTime    @default(now())
-  tree           FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  actor          User?       @relation("TreeChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
-  approvedBy     User?       @relation("TreeChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime   @default(now())
+  tree           FamilyTree @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  actor          User?      @relation("TreeChangeActor", fields: [actorId], references: [id], onDelete: SetNull)
+  approvedBy     User?      @relation("TreeChangeApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@index([treeId, createdAt])
   @@index([treeId, batchId])
@@ -778,6 +882,7 @@ model Person {
   memberships       Membership[]
   invitations       Invitation[]
   embedding         PersonEmbedding?
+  milestoneEvents   FamilyEvent[]
 
   @@index([fullName])
 }

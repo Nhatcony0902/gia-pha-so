@@ -29,13 +29,15 @@ import {
   Trash2,
   UserRound,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { DateBadge } from "../components/ui/DateBadge";
+import { EmptyList } from "../components/ui/EmptyList";
+import { MetaRow } from "../components/ui/MetaRow";
 import {
   categoryIcon,
   categoryLabel,
@@ -87,9 +89,6 @@ const dateTimeFormat = new Intl.DateTimeFormat("vi-VN", {
   hour: "2-digit",
   minute: "2-digit",
 });
-const dayFormat = new Intl.DateTimeFormat("vi-VN", { day: "2-digit" });
-/** "Th 12": ngắn để vừa ô ngày (Intl cho "Tháng 12", quá dài). */
-const monthLabel = (date: Date) => `Th ${date.getMonth() + 1}`;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
@@ -180,56 +179,6 @@ function ClampedParagraphs({ text }: { text: string }) {
           {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
         </button>
       )}
-    </div>
-  );
-}
-
-/** Thẻ danh sách trống: biểu tượng mờ và một dòng chữ. */
-function EmptyList({ Icon, children }: { Icon: LucideIcon; children: ReactNode }) {
-  return (
-    <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
-      <Icon size={24} className="text-neutral-600" />
-      <p className={hintClass}>{children}</p>
-    </div>
-  );
-}
-
-/** Ô ngày kiểu tờ lịch: ngày to, tháng nhỏ. */
-function DateBadge({ date, tone }: { date: Date; tone: string }) {
-  return (
-    <span
-      className="grid w-11 shrink-0 justify-items-center overflow-hidden rounded-lg border bg-white leading-none"
-      style={{ borderColor: `${tone}40` }}
-    >
-      <span
-        className="w-full py-0.5 text-center text-[0.62rem] font-bold text-white"
-        style={{ background: tone }}
-      >
-        {monthLabel(date)}
-      </span>
-      <span className="py-1 font-display text-base font-semibold text-ink">
-        {dayFormat.format(date)}
-      </span>
-    </span>
-  );
-}
-
-function MetaRow({
-  Icon,
-  label,
-  children,
-}: {
-  Icon: LucideIcon;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Icon size={15} className="shrink-0 text-ink-subtle" />
-      <dt className="text-ink-subtle">{label}</dt>
-      <dd className="m-0 ml-auto min-w-0 truncate text-right font-semibold text-ink-strong">
-        {children}
-      </dd>
     </div>
   );
 }

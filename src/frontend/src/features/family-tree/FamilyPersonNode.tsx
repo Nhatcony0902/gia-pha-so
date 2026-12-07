@@ -55,7 +55,7 @@ const horizontalHandles = {
   pairEnd: Position.Bottom,
 };
 
-function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyFlowNode>) {
+function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
   const { preferences, details, showKinship, interactive, horizontal } = useDiagramContext();
   const handles = horizontal ? horizontalHandles : verticalHandles;
   const fields = new Set(preferences.fields);
@@ -91,7 +91,10 @@ function FamilyPersonNodeView({ data: person, width, height }: NodeProps<FamilyF
   return (
     <article
       className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-neutral-200 text-neutral-900" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : removed ? "opacity-60" : ""}`}
-      style={{ width, minHeight: height }}
+      // Lấp đầy khung node (React Flow đặt cỡ khung theo cỡ thẻ của đời trong bố cục), không theo
+      // cỡ đã đo lần trước: mọi thẻ cùng đời luôn cao bằng nhau, nên điểm nối vợ chồng (giữa cạnh
+      // thẻ) thẳng hàng và đường vợ chồng không bị chéo.
+      style={{ width: "100%", minHeight: "100%" }}
       aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
     >
       {(mark || person.draftProblem) && (

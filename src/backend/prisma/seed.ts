@@ -8,6 +8,7 @@ import { seedArchiveAndProfiles } from "./seed-data/archive-profiles.js";
 import { SAMPLE_PASSWORD, SEED_PASSWORD, type SeedEnv } from "./seed-data/helpers.js";
 import { seedLargeTree } from "./seed-data/large-tree.js";
 import { enrichLeDinhFamily, enrichRoyalFamily } from "./seed-data/legacy-enrichment.js";
+import { seedLeDinhContent } from "./seed-data/le-dinh-content.js";
 import { seedLeDinhFamily } from "./seed-data/le-dinh-family.js";
 import { seedSampleTrees } from "./seed-data/sample-trees.js";
 import { seedScenarioTrees } from "./seed-data/scenario-trees.js";
@@ -86,6 +87,7 @@ async function main() {
   await step("Cây lớn họ Hoàng", () => seedLargeTree(env));
   await step("Sự kiện, tư liệu, album, sách", () => seedContent(env));
   await step("Sự kiện và cuốn gia phả bổ sung", () => seedEventsAndBooks(env));
+  await step("Họ Lê Đình: sự kiện, bình luận, cảm xúc, kho lưu trữ", () => seedLeDinhContent(env));
   await step("Kho lưu trữ và tư liệu hồ sơ bổ sung", () => seedArchiveAndProfiles(env));
   await step("Lời mời, yêu cầu duyệt, bản nháp, lịch sử", () => seedWorkflows(env));
   await step("Thông báo, email, nhật ký, xưng hô, chatbot", () => seedSystem(env));

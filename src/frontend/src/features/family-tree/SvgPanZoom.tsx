@@ -1,4 +1,4 @@
-import { Maximize, Minus, Plus } from "lucide-react";
+import { Focus, LocateFixed, Maximize, Minus, Plus } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -9,7 +9,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { ChartExportMode, DiagramArea } from "./chart-types";
+import {
+  focusControlTitle,
+  type ChartExportMode,
+  type DiagramArea,
+  type FocusControl,
+} from "./chart-types";
 
 export type PanZoomHandle = {
   /** Đưa điểm (x, y) của nội dung vào giữa khung nhìn. */
@@ -22,7 +27,7 @@ const MIN_SCALE = 0.1;
 const MAX_SCALE = 4;
 const clampScale = (k: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, k));
 const controlClass =
-  "grid size-8 cursor-pointer place-items-center border-b border-neutral-400 bg-white text-ink-soft last:border-b-0 hover:bg-surface-hover";
+  "grid size-8 cursor-pointer place-items-center border-r border-neutral-400 bg-white text-ink-soft last:border-r-0 hover:bg-surface-hover";
 
 /**
  * Khung SVG kéo để di chuyển, cuộn chuột để phóng to/thu nhỏ. Nội dung vẽ quanh gốc tọa độ
@@ -35,8 +40,12 @@ export const SvgPanZoom = forwardRef<
     children: ReactNode;
     label: string;
     overlay?: ReactNode;
+    /** Nút "Định vị thẻ của tôi" cạnh nút vừa khung (chỉ khi tài khoản đã gắn với một người). */
+    onLocateMe?: (() => void) | undefined;
+    /** Nút "Tập trung" cuối cụm nút. */
+    focusControl?: FocusControl | undefined;
   }
->(function SvgPanZoom({ bounds, children, label, overlay }, ref) {
+>(function SvgPanZoom({ bounds, children, label, overlay, onLocateMe, focusControl }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [transform, setTransform] = useState<Transform | null>(null);
@@ -155,7 +164,7 @@ export const SvgPanZoom = forwardRef<
         )}
       </svg>
       {overlay}
-      <div className="absolute bottom-[0.8rem] left-[0.8rem] z-10 grid overflow-hidden rounded-lg border border-neutral-550 shadow-sm">
+      <div className="absolute bottom-[0.8rem] left-[0.8rem] z-10 flex overflow-hidden rounded-lg border border-neutral-550 shadow-sm">
         <button type="button" className={controlClass} aria-label="Phóng to" onClick={() => zoomAt(1.25)}>
           <Plus size={15} />
         </button>
@@ -170,6 +179,30 @@ export const SvgPanZoom = forwardRef<
         >
           <Maximize size={14} />
         </button>
+        {onLocateMe && (
+          <button
+            type="button"
+            className={controlClass}
+            aria-label="Định vị thẻ của tôi"
+            title="Định vị thẻ của tôi"
+            onClick={onLocateMe}
+          >
+            <LocateFixed size={14} />
+          </button>
+        )}
+        {focusControl && (
+          <button
+            type="button"
+            className={`${controlClass} disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white ${focusControl.active ? "bg-focus! text-white!" : ""}`}
+            aria-label="Tập trung"
+            aria-pressed={focusControl.active}
+            disabled={!focusControl.enabled}
+            title={focusControlTitle(focusControl.enabled)}
+            onClick={focusControl.onToggle}
+          >
+            <Focus size={14} />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,10 +1,16 @@
 /**
- * Tải ảnh để in vào cuốn gia phả. Chỉ tải từ Cloudinary (nơi ứng dụng lưu ảnh), không theo
- * chuyển hướng, để máy chủ không bị dùng gọi tới địa chỉ tuỳ ý trong mạng nội bộ.
+ * Tải ảnh để in vào cuốn gia phả. Ảnh có thể ở Cloudinary (ảnh tải lên trong ứng dụng) hoặc ở một
+ * địa chỉ https công khai khác (ảnh mẫu, ảnh nhập từ nguồn ngoài). Máy chủ tự gửi request nên phải
+ * chặn SSRF như phần xem trước liên kết: chỉ https cổng mặc định, địa chỉ IP kiểm tra ngay lúc kết
+ * nối (chặn mọi dải nội bộ), mỗi lần chuyển hướng đều kiểm tra lại, tối đa 3 lần.
  */
+
+import https from "node:https";
+import { allowedUrl, safeLookup } from "../archive/link-preview.js";
 
 const CLOUDINARY_HOST = "res.cloudinary.com";
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
 
 /** URL ảnh Cloudinary đã thu nhỏ, đổi sang JPEG. Null nếu không phải ảnh Cloudinary. */
 export function cloudinaryVariant(
@@ -26,6 +32,22 @@ export function cloudinaryVariant(
   return parsed.toString();
 }
 
+/** Địa chỉ ảnh được phép tải: https, cổng mặc định, không trỏ vào mạng nội bộ. */
+const imageUrl = (value: string) => {
+  const url = allowedUrl(value);
+  return url?.protocol === "https:" ? url : null;
+};
+
+/**
+ * Địa chỉ để tải ảnh: ảnh Cloudinary thì lấy bản đã thu nhỏ, ảnh nơi khác thì giữ nguyên.
+ * Null nếu địa chỉ không được phép.
+ */
+export function printableImageUrl(url: string, transform: string) {
+  const variant = cloudinaryVariant(url, transform);
+  if (variant) return variant;
+  return imageUrl(url)?.toString() ?? null;
+}
+
 /** PDFKit chỉ nhận JPEG và PNG. */
 const isJpegOrPng = (data: Buffer) =>
   (data[0] === 0xff && data[1] === 0xd8) ||
@@ -34,26 +56,70 @@ const isJpegOrPng = (data: Buffer) =>
     data[2] === 0x4e &&
     data[3] === 0x47);
 
-async function fetchImage(url: string, timeoutMs: number) {
-  try {
-    const response = await fetch(url, {
-      redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) return null;
-    const length = Number(response.headers.get("content-length") ?? 0);
-    if (length > MAX_BYTES) return null;
-    const data = Buffer.from(await response.arrayBuffer());
-    return data.length <= MAX_BYTES && isJpegOrPng(data) ? data : null;
-  } catch {
-    return null;
+type Fetched = { location: string } | { data: Buffer } | null;
+
+function fetchOnce(url: URL, timeoutMs: number): Promise<Fetched> {
+  return new Promise((resolve) => {
+    const request = https.request(
+      url,
+      {
+        method: "GET",
+        lookup: safeLookup as never,
+        timeout: timeoutMs,
+        headers: {
+          "User-Agent": "GiaPhaSo-Book/1.0",
+          Accept: "image/jpeg,image/png,image/*;q=0.8",
+        },
+      },
+      (response) => {
+        const status = response.statusCode ?? 0;
+        if (status >= 300 && status < 400 && response.headers.location) {
+          response.resume();
+          return resolve({ location: response.headers.location });
+        }
+        const length = Number(response.headers["content-length"] ?? 0);
+        if (status !== 200 || length > MAX_BYTES) {
+          response.resume();
+          return resolve(null);
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        response.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_BYTES) {
+            response.destroy();
+            return resolve(null);
+          }
+          chunks.push(chunk);
+        });
+        response.on("end", () => resolve({ data: Buffer.concat(chunks) }));
+        response.on("error", () => resolve(null));
+      },
+    );
+    request.on("timeout", () => request.destroy(new Error("timeout")));
+    request.on("error", () => resolve(null));
+    request.end();
+  });
+}
+
+async function fetchImage(value: string, timeoutMs: number) {
+  let url = imageUrl(value);
+  for (let hop = 0; url && hop <= MAX_REDIRECTS; hop++) {
+    const result = await fetchOnce(url, timeoutMs);
+    if (!result) return null;
+    if ("location" in result) {
+      url = imageUrl(new URL(result.location, url).toString());
+      continue;
+    }
+    return isJpegOrPng(result.data) ? result.data : null;
   }
+  return null;
 }
 
 /** Tải song song có giới hạn. Ảnh lỗi hoặc quá chậm thì bỏ qua, cuốn sách vẫn in được. */
 export async function fetchImages(
   entries: Array<[key: string, url: string]>,
-  { concurrency = 5, timeoutMs = 5000 } = {},
+  { concurrency = 8, timeoutMs = 5000 } = {},
 ) {
   const result = new Map<string, Buffer>();
   let next = 0;

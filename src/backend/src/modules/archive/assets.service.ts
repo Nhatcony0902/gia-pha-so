@@ -52,6 +52,7 @@ import {
   type AssetRow,
   type AssetViewer,
 } from "./asset-view.js";
+import { hiddenMilestoneIds } from "../events/milestones.js";
 import { allowedUrl, fetchLinkPreview } from "./link-preview.js";
 import type {
   AlbumDto,
@@ -173,10 +174,15 @@ export class AssetsService {
       isOwner: access.isOwner,
       canEditProfile: (personId) => access.canEditProfile(personId),
     };
+    // Tư liệu của sự kiện ngày sinh, ngày mất Riêng tư chỉ hiện với người thấy được sự kiện đó.
+    const hidden = await hiddenMilestoneIds(this.prisma, access);
+    const visible = visibleInTree(treeId, userId, editable);
     return {
       access,
       viewer,
-      visible: visibleInTree(treeId, userId, editable),
+      visible: hidden.length
+        ? { AND: [visible, { OR: [{ eventId: null }, { eventId: { notIn: hidden } }] }] }
+        : visible,
     };
   }
 
@@ -343,8 +349,9 @@ export class AssetsService {
         },
       }),
       this.albumRows(treeId, context),
+      // Bộ lọc, gắn sự kiện: chỉ sự kiện có người tổ chức (ngày sinh, ngày mất lọc theo người).
       this.prisma.familyEvent.findMany({
-        where: { treeId },
+        where: { treeId, milestone: null },
         select: { id: true, title: true, startAt: true, coverUrl: true },
         orderBy: { startAt: "desc" },
       }),
@@ -638,7 +645,7 @@ export class AssetsService {
           })
         : 0,
       events.length
-        ? db.familyEvent.count({ where: { treeId, id: { in: events } } })
+        ? db.familyEvent.count({ where: { treeId, id: { in: events }, milestone: null } })
         : 0,
     ]);
     if (personCount !== people.length || eventCount !== events.length)

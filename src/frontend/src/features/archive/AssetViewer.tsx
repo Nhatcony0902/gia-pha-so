@@ -375,6 +375,7 @@ export function AssetViewer({
   albums,
   onChanged,
   onDeleted,
+  allowEdit = true,
 }: {
   assets: ArchiveAsset[];
   index: number;
@@ -383,6 +384,8 @@ export function AssetViewer({
   place: AssetPlace;
   /** Gia phả đang xem, để mở trang người, sự kiện. */
   treeId?: string;
+  /** Tắt thì không có nút Sửa (chỉ xem, tải về, xóa). */
+  allowEdit?: boolean;
   persons?: PickablePerson[];
   events?: PickableEvent[];
   albums?: ArchiveAlbum[];
@@ -608,7 +611,7 @@ export function AssetViewer({
                   <Download size={15} /> Tải về
                 </button>
               )}
-              {asset.canEdit && (
+              {allowEdit && asset.canEdit && (
                 <button
                   type="button"
                   className={compactSecondaryButtonClass}

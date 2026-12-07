@@ -341,7 +341,6 @@ describe("lưu hội thoại", () => {
     );
     const list = await service.listConversations(TREE, "u-minh");
     assert.equal(list.conversations.length, 1);
-    assert.equal(list.retentionDays, 90);
   });
 
   it("câu hỏi lại lưu kèm lựa chọn, ngữ cảnh lượt sau có danh sách lựa chọn", async () => {
@@ -457,7 +456,7 @@ describe("chỉ chủ cuộc trò chuyện đọc được", () => {
     });
   });
 
-  it("đổi tên (gộp khoảng trắng), xóa một, xóa tất cả trong gia phả", async () => {
+  it("đổi tên (gộp khoảng trắng), xóa từng cuộc trong gia phả", async () => {
     const { service, conversationId } = await seeded();
     const renamed = await service.renameConversation(TREE, "u-minh", conversationId, "  Hỏi   về ông nội ");
     assert.equal(renamed.title, "Hỏi về ông nội");
@@ -465,19 +464,22 @@ describe("chỉ chủ cuộc trò chuyện đọc được", () => {
     assert.equal((await service.listConversations(TREE, "u-minh")).conversations.length, 2);
     await service.deleteConversation(TREE, "u-minh", conversationId);
     assert.equal((await service.listConversations(TREE, "u-minh")).conversations.length, 1);
-    assert.deepEqual(await service.deleteConversations(TREE, "u-minh"), { deleted: 1 });
   });
 
-  it("cuộc trò chuyện quá hạn lưu thì không hiện và bị dọn", async () => {
+  it("cuộc trò chuyện cũ vẫn được giữ; chỉ dọn số đếm lượt hỏi của ngày đã qua", async () => {
     const seed = await seeded();
     const { store, conversationId } = seed;
-    store.conversations[0]!.updatedAt = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000);
+    store.conversations[0]!.updatedAt = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
+    const today = new Date().toISOString().slice(0, 10);
+    store.usageByKey.set("u-minh|2020-01-01", { questions: 3, images: 0, files: 0 });
     // Máy chủ mới khởi động (mỗi instance dọn tối đa mỗi giờ một lần).
-    const service = new TestChatService(store, fakeModel([]).model);
-    assert.deepEqual((await service.listConversations(TREE, "u-minh")).conversations, []);
-    await assert.rejects(service.getConversation(TREE, "u-minh", conversationId), NotFoundException);
+    const service = new TestChatService(store, fakeModel([[{ text: "Đáp." }]]).model);
+    await ask(service, { question: "Hỏi tiếp?", conversationId });
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(store.conversations.length, 0);
+    assert.equal((await service.listConversations(TREE, "u-minh")).conversations.length, 1);
+    assert.ok(await service.getConversation(TREE, "u-minh", conversationId));
+    assert.equal(store.usageByKey.has("u-minh|2020-01-01"), false);
+    assert.ok(store.usageByKey.has(`u-minh|${today}`));
   });
 
   it("phản hồi 👍 / 👎 chỉ cho câu trả lời của mình, bỏ được phản hồi", async () => {

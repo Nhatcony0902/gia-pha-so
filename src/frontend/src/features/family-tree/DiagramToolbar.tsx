@@ -12,11 +12,11 @@ import {
 import {
   ArrowDown,
   ArrowRight,
-  Crosshair,
   Filter,
   LayoutGrid,
   ListTree,
   Network,
+  Orbit,
   Palette,
   PanelRightClose,
   PanelRightOpen,
@@ -39,10 +39,11 @@ import {
   PanelHeading,
   Segmented,
   ToolbarPopover,
+  ToolbarSelect,
   toolbarActiveClass,
-  toolbarButtonClass,
+  toolbarCompactButtonClass,
+  toolbarIconButtonClass,
   toolbarIdleClass,
-  toolbarLabelClass,
 } from "./ToolbarPopover";
 
 export type DiagramFilters = {
@@ -75,6 +76,24 @@ export const treeDirectionOptions: ReadonlyArray<{
 }> = [
   { value: "vertical", label: "Dọc", icon: <ArrowDown size={15} /> },
   { value: "horizontal", label: "Ngang", icon: <ArrowRight size={15} /> },
+];
+
+/** Dạng sơ đồ trong ô chọn của thanh công cụ: kiểu sơ đồ, gộp cả hướng của cây phả hệ. */
+export type DiagramView = "tree-vertical" | "tree-horizontal" | Exclude<DiagramChart, "tree">;
+
+const diagramViewOptions: ReadonlyArray<{
+  value: DiagramView;
+  label: string;
+  icon: JSX.Element;
+}> = [
+  { value: "tree-vertical", label: "Cây phả hệ dọc", icon: <Network size={15} /> },
+  {
+    value: "tree-horizontal",
+    label: "Cây phả hệ ngang",
+    icon: <Network size={15} className="-rotate-90" />,
+  },
+  { value: "radial", label: "Cây tỏa tròn", icon: <Orbit size={15} /> },
+  { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
 ];
 
 /** Người khớp chuỗi tìm (họ tên, tên thường gọi, mã số), không phân biệt dấu. */
@@ -510,10 +529,9 @@ function ColorPanel({
 
 /** Các mức gọn của thanh công cụ, thử lần lượt tới khi mọi nút nằm trong thanh. */
 const FIT_LEVELS = [
-  { seg: "", labels: "", wrap: "" },
-  { seg: "hidden", labels: "", wrap: "" },
-  { seg: "hidden", labels: "hidden", wrap: "" },
-  { seg: "hidden", labels: "hidden", wrap: "true" },
+  { labels: "", wrap: "" },
+  { labels: "hidden", wrap: "" },
+  { labels: "hidden", wrap: "true" },
 ] as const;
 
 /**
@@ -532,7 +550,6 @@ function useToolbarFit() {
     const end = endRef.current;
     if (!root || !row || !end) return;
     for (const level of FIT_LEVELS) {
-      root.dataset.seg = level.seg;
       root.dataset.labels = level.labels;
       root.dataset.wrap = level.wrap;
       if (end.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5) return;
@@ -560,9 +577,6 @@ export function DiagramToolbar({
   onPickPerson,
   filters,
   onFiltersChange,
-  focus,
-  onFocusChange,
-  canFocus,
   meView,
   onMeViewChange,
   canMeView,
@@ -585,18 +599,22 @@ export function DiagramToolbar({
   onPickPerson: (personId: string) => void;
   filters: DiagramFilters;
   onFiltersChange: (filters: DiagramFilters) => void;
-  focus: boolean;
-  onFocusChange: (value: boolean) => void;
-  canFocus: boolean;
   meView: boolean;
   onMeViewChange: (value: boolean) => void;
   canMeView: boolean;
 }) {
   const chart = preferences.chart;
   const { rootRef, rowRef, endRef } = useToolbarFit();
+  const view: DiagramView = chart === "tree" ? `tree-${treeDirection}` : chart;
+  const changeView = (next: DiagramView) => {
+    if (next === "tree-vertical" || next === "tree-horizontal") {
+      if (chart !== "tree") onPreferencesChange({ chart: "tree" });
+      onTreeDirectionChange(next === "tree-vertical" ? "vertical" : "horizontal");
+    } else onPreferencesChange({ chart: next });
+  };
   return (
-    // Rộng: một hàng đủ chữ. Hẹp dần: kiểu sơ đồ chỉ còn biểu tượng, rồi mọi nút chỉ còn biểu
-    // tượng, rồi ô tìm kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
+    // Rộng: một hàng, ô chọn dạng sơ đồ có cả tên. Hẹp dần: ô chọn chỉ còn biểu tượng, rồi ô tìm
+    // kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
     <div
       ref={rootRef}
       className="group/toolbar relative z-20 border-b border-border-default bg-surface-soft px-3 py-2"
@@ -612,6 +630,12 @@ export function DiagramToolbar({
           onPick={onPickPerson}
         />
         <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[wrap=true]/toolbar:basis-full group-data-[wrap=true]/toolbar:justify-between group-data-[wrap=true]/toolbar:gap-1">
+          <ToolbarSelect<DiagramView>
+            label="Dạng sơ đồ"
+            value={view}
+            onChange={changeView}
+            options={diagramViewOptions}
+          />
           <ToolbarPopover
             label="Lọc"
             icon={<Filter size={14} />}
@@ -628,34 +652,18 @@ export function DiagramToolbar({
           <ToolbarPopover label="Màu sắc" icon={<Palette size={14} />} width={320}>
             <ColorPanel preferences={preferences} onChange={onPreferencesChange} />
           </ToolbarPopover>
-          <button
-            type="button"
-            aria-pressed={focus}
-            disabled={!canFocus}
-            title={
-              canFocus
-                ? "Chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
-                : "Chọn một người trên sơ đồ để dùng chế độ tập trung"
-            }
-            className={`${toolbarButtonClass} ${focus && canFocus ? toolbarActiveClass : toolbarIdleClass}`}
-            onClick={() => onFocusChange(!focus)}
-          >
-            <Crosshair size={14} />
-            <span className={toolbarLabelClass}>Tập trung</span>
-          </button>
           {canMeView && (
-            // Công tắc: nhãn và rãnh gạt trong một nút. Thanh hẹp thì nhãn ẩn, còn biểu tượng và công tắc.
+            // Công tắc: biểu tượng và rãnh gạt trong một nút, tên nằm ở title và aria-label.
             <button
               type="button"
               role="switch"
               aria-checked={meView}
               aria-label="Góc nhìn của tôi"
-              title="Hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
-              className={`${toolbarButtonClass} ${toolbarIdleClass}`}
+              title="Góc nhìn của tôi: hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
+              className={`${toolbarCompactButtonClass} ${toolbarIdleClass}`}
               onClick={() => onMeViewChange(!meView)}
             >
               <UserRound size={14} />
-              <span className={toolbarLabelClass}>Góc nhìn của tôi</span>
               <span
                 aria-hidden="true"
                 className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${meView ? "bg-focus" : "bg-neutral-450"}`}
@@ -670,27 +678,13 @@ export function DiagramToolbar({
             ref={endRef}
             className="ml-auto flex shrink-0 items-center gap-2 group-data-[wrap=true]/toolbar:ml-0 group-data-[wrap=true]/toolbar:gap-1"
           >
-            {chart === "tree" && (
-              <Segmented<TreeDirection>
-                label="Hướng sơ đồ cây"
-                value={treeDirection}
-                onChange={onTreeDirectionChange}
-                options={treeDirectionOptions}
-              />
-            )}
-            <Segmented
-              label="Kiểu sơ đồ"
-              value={chart}
-              onChange={(value) => onPreferencesChange({ chart: value })}
-              options={chartOptions}
-            />
             {onPanelToggle && (
               <button
                 type="button"
                 aria-pressed={panelOpen}
                 title={panelOpen ? "Ẩn bảng thông tin bên phải" : "Hiện bảng thông tin bên phải"}
                 aria-label={panelOpen ? "Ẩn bảng thông tin" : "Hiện bảng thông tin"}
-                className={`${toolbarButtonClass} ${panelOpen ? toolbarActiveClass : toolbarIdleClass}`}
+                className={`${toolbarIconButtonClass} ${panelOpen ? toolbarActiveClass : toolbarIdleClass}`}
                 onClick={onPanelToggle}
               >
                 {panelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}

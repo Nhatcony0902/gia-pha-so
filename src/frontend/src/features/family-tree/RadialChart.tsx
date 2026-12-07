@@ -44,6 +44,8 @@ export function RadialChart({
   onSelectPerson,
   onSetBranches,
   centerRequest,
+  onLocateMe,
+  focusControl,
   viewRef,
   exportMode,
 }: ChartProps) {
@@ -304,6 +306,8 @@ export function RadialChart({
       ref={panZoom}
       bounds={bounds}
       label={chartLabel}
+      onLocateMe={onLocateMe}
+      focusControl={focusControl}
       overlay={
         <div className="pointer-events-none absolute top-3 right-3 z-10 max-w-[16rem] rounded-xl border border-neutral-500 bg-surface-soft/95 p-3 text-[0.74rem] text-ink-strong">
           <b>Cách đọc:</b> người ở giữa là thủy tổ, mỗi vòng ra ngoài là một đời. Nút nhỏ cạnh mỗi

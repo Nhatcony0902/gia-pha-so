@@ -30,6 +30,9 @@ const fontPath = (file: string) =>
 
 export const MARGIN = { top: 62, bottom: 58, left: 58, right: 58 };
 
+/** Khoảng cách thêm giữa các dòng chữ (point): đoạn văn và các dòng thông tin trong hồ sơ. */
+export const LINE_GAP = { body: 4, field: 3 } as const;
+
 /** Khổ giấy dọc (rộng × cao) tính bằng point, theo ISO 216 và khổ giấy Mỹ. */
 export const PAPER_SIZES: Record<BookPaperSize, [number, number]> = {
   A4: [595.28, 841.89],
@@ -176,10 +179,28 @@ export class PdfWriter {
         .text(paragraph, this.left, this.doc.y, {
           width: this.contentWidth,
           align: "justify",
-          lineGap: 2.5,
+          lineGap: LINE_GAP.body,
         });
-      this.doc.y += 7;
+      this.doc.y += 8;
     }
+  }
+
+  /** Danh sách gạch đầu dòng, mỗi ý một đoạn. */
+  bullets(items: string[]) {
+    const indent = 16;
+    for (const item of items) {
+      const y = this.doc.y;
+      this.doc.font(FONT.regular).fontSize(10.5).fillColor(COLORS.accentDeep);
+      this.fixedText("•", this.left + 4, y, { width: indent - 4 });
+      this.doc
+        .fillColor(COLORS.ink)
+        .text(item, this.left + indent, y, {
+          width: this.contentWidth - indent,
+          lineGap: LINE_GAP.body,
+        });
+      this.doc.y += 5;
+    }
+    this.doc.x = this.left;
   }
 
   /** Chữ thường kèm nhãn đậm phía trước: "Sinh: 12/03/1905". */
@@ -196,11 +217,11 @@ export class PdfWriter {
       .text(`${label}: `, x, this.doc.y, {
         width,
         continued: true,
-        lineGap: 1.5,
+        lineGap: LINE_GAP.field,
       })
       .font(FONT.regular)
       .fillColor(COLORS.ink)
-      .text(value, { lineGap: 1.5 });
+      .text(value, { lineGap: LINE_GAP.field });
   }
 
   muted(text: string, size = 9.5) {
@@ -210,7 +231,7 @@ export class PdfWriter {
       .fillColor(COLORS.muted)
       .text(text, this.left, this.doc.y, {
         width: this.contentWidth,
-        lineGap: 1.5,
+        lineGap: LINE_GAP.field,
       });
   }
 
@@ -250,7 +271,7 @@ export class PdfWriter {
       });
     let y = this.doc.y + 16;
     for (const item of this.toc) {
-      const lineHeight = item.level === 1 ? 22 : 18;
+      const lineHeight = item.level === 1 ? 24 : 20;
       if (y + lineHeight > this.bottom && page < firstPage + pageCount - 1) {
         page++;
         this.doc.switchToPage(page - 1);

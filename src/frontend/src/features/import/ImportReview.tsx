@@ -14,7 +14,7 @@ import {
 } from "../../lib/ui-classes";
 import { getTreeGraph } from "../family-tree/api";
 import { draftImport } from "../drafts/api";
-import { refreshDraft } from "../drafts/view";
+import { EDIT_LOCK_MESSAGE, refreshDraft, useEditLock } from "../drafts/view";
 import { RuleWarningsDeclined, ruleErrorText, withRuleWarnings } from "../rules/rule-warnings";
 import { CONFIDENCE_LABEL } from "./extract-file";
 import {
@@ -57,6 +57,7 @@ export function ImportReview({
 }) {
   const client = useQueryClient();
   const notice = useNotifications();
+  const editLock = useEditLock(treeId);
   const graph = useQuery({ queryKey: ["tree-graph", treeId], queryFn: () => getTreeGraph(treeId) });
   const nodes = useMemo(() => graph.data?.nodes ?? [], [graph.data]);
   const edges = graph.data?.edges ?? [];
@@ -90,6 +91,10 @@ export function ImportReview({
 
   const save = async () => {
     if (problems.length || saving) return;
+    if (editLock.locked) {
+      setSaveError(EDIT_LOCK_MESSAGE);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {

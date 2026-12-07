@@ -6,6 +6,7 @@ import type {
   DraftItemChange,
   DraftOpStatus,
 } from "@family-tree/shared-types";
+import { placeInBirthSequence, placeInMarriageSequence } from "@family-tree/shared-types/person";
 import { TreeGraph } from "../access/tree-graph.js";
 import { DEFAULT_PRIVATE_FIELDS } from "../access/person-privacy.js";
 import {
@@ -166,6 +167,57 @@ export function applyOps(
       personChanges.set(id, { mark: "REMOVED", fields: [] });
     }
   };
+  /**
+   * Như khi ghi vào cây (reconcileChildOrder): chọn "con thứ N" thì người con đang giữ số N và các
+   * em lùi một số, cả dãy liền nhau từ 1. Số ngoài khoảng thì để bước chạy thử báo lỗi.
+   */
+  const placeChild = (childId: string, order: number | null | undefined) => {
+    if (order === null || order === undefined) return;
+    const all = [...edges.values()];
+    const parents = all
+      .filter((edge) => edge.type === "PARENT_CHILD" && edge.toPersonId === childId)
+      .map((edge) => edge.fromPersonId);
+    const placed = placeInBirthSequence(all, parents, childId, order);
+    if (!placed) return;
+    for (const [siblingId, next] of placed) {
+      if (siblingId === childId) continue;
+      for (const edge of all) {
+        if (edge.type !== "PARENT_CHILD" || edge.toPersonId !== siblingId || edge.birthOrder === next)
+          continue;
+        edge.birthOrder = next;
+        if (isDraftId(edge.id)) continue;
+        const change = edgeChanges.get(edge.id);
+        if (change?.mark === "REMOVED") continue;
+        if (base.edges.get(edge.id)?.birthOrder === next) continue;
+        edgeChanges.set(edge.id, {
+          mark: "MODIFIED",
+          fields: [...new Set([...(change?.fields ?? []), "birthOrder"])],
+        });
+      }
+    }
+  };
+  /** Như makeRoomForMarriage: chọn lần kết hôn đã có cặp khác thì các cặp từ đó lùi một số. */
+  const placeSpouse = (personId: string, partnerId: string, order: number | null | undefined) => {
+    if (order === null || order === undefined) return;
+    const all = [...edges.values()];
+    const placed = placeInMarriageSequence(all, personId, partnerId, order);
+    if (!placed) return;
+    for (const edge of all) {
+      if (edge.type !== "SPOUSE" || (edge.fromPersonId !== personId && edge.toPersonId !== personId))
+        continue;
+      const partner = edge.fromPersonId === personId ? edge.toPersonId : edge.fromPersonId;
+      const next = placed.get(partner);
+      if (partner === partnerId || next === undefined || edge.marriageOrder === next) continue;
+      edge.marriageOrder = next;
+      if (isDraftId(edge.id)) continue;
+      const change = edgeChanges.get(edge.id);
+      if (change?.mark === "REMOVED" || base.edges.get(edge.id)?.marriageOrder === next) continue;
+      edgeChanges.set(edge.id, {
+        mark: "MODIFIED",
+        fields: [...new Set([...(change?.fields ?? []), "marriageOrder"])],
+      });
+    }
+  };
   /** Lý do một id người không dùng được (null nếu dùng được). */
   const missing = (id: string | null | undefined, reason: string) => {
     if (!id) return null;
@@ -296,6 +348,8 @@ export function applyOps(
           edges.set(edge.id, edge);
           edgeChanges.set(edge.id, { mark: "ADDED", fields: [] });
         }
+        if (relation?.kind === "CHILD") placeChild(id, relation.birthOrder);
+        if (relation?.kind === "SPOUSE") placeSpouse(relation.anchorPersonId, id, relation.marriageOrder);
         break;
       }
 
@@ -371,6 +425,7 @@ export function applyOps(
           marriageOrder: parentChild ? null : (relationship.marriageOrder ?? null),
         });
         edgeChanges.set(id, { mark: "ADDED", fields: [] });
+        if (parentChild) placeChild(relationship.toPersonId, relationship.birthOrder);
         break;
       }
 
@@ -397,6 +452,8 @@ export function applyOps(
           (field) => !sameValue(current[field as keyof EdgeShape], fields[field as keyof EdgeShape]),
         );
         if (changed.length) edgeChanges.set(op.relationshipId, { mark: "MODIFIED", fields: changed });
+        if (edge.type === "PARENT_CHILD" && fields.birthOrder !== undefined)
+          placeChild(edge.toPersonId, fields.birthOrder);
         break;
       }
 

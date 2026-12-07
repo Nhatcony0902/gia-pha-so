@@ -31,7 +31,7 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
       new UserProfileService(fx.prisma),
       fx.outbox,
     );
-    events = new EventsService(fx.prisma, fx.outbox);
+    events = new EventsService(fx.prisma, fx.outbox, fx.access);
   });
 
   after(async () => {
@@ -69,7 +69,7 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
           { userId: owner, title: "Đã đọc, mới", message: "", readAt: new Date() },
         ],
       });
-      const cleaner = new EventsService(fx.prisma, fx.outbox);
+      const cleaner = new EventsService(fx.prisma, fx.outbox, fx.access);
       await cleaner.cleanupNotifications();
       const left = await fx.prisma.notification.findMany({
         where: { userId: owner },

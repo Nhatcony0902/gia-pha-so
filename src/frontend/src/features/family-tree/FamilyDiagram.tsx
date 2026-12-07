@@ -270,6 +270,11 @@ export function FamilyDiagram({
     if (selectedId && hidden.has(selectedId)) reveal(selectedId);
   }, [selectedId, hidden, reveal]);
 
+  // Định vị thẻ của tôi: chỉ khi tài khoản đã gắn với một người có trong cây đang xem. Người đó
+  // đang bị thu gọn thì mở nhánh ra rồi đưa vào giữa.
+  const myPersonId = kinship.linked && kinship.meId && model.people.has(kinship.meId) ? kinship.meId : null;
+  const locateMe = myPersonId ? () => reveal(myPersonId) : undefined;
+
   const viewRef = useRef<ChartViewSnapshot | null>(null);
   const chartProps: ChartProps = {
     treeId,
@@ -292,6 +297,12 @@ export function FamilyDiagram({
     onSetBranches: setBranches,
     onToggleGeneration: toggleGeneration,
     centerRequest,
+    onLocateMe: locateMe,
+    focusControl: {
+      active: focus && Boolean(selectedId),
+      enabled: Boolean(selectedId),
+      onToggle: () => setFocus((current) => !current),
+    },
     terms,
     viewRef,
     draft: draftChanges,
@@ -323,6 +334,8 @@ export function FamilyDiagram({
     onToggleBranch: noop,
     onSetBranches: noop,
     centerRequest: null,
+    onLocateMe: undefined,
+    focusControl: undefined,
   };
   delete exportProps.viewRef;
   const startExport = () => {
@@ -345,9 +358,6 @@ export function FamilyDiagram({
         }}
         filters={filters}
         onFiltersChange={setFilters}
-        focus={focus}
-        onFocusChange={setFocus}
-        canFocus={Boolean(selectedId)}
         meView={view.meView}
         onMeViewChange={(meView) => setView((current) => ({ ...current, meView }))}
         canMeView={kinship.linked}

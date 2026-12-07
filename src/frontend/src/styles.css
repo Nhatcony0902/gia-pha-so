@@ -183,6 +183,28 @@
   border-color: var(--color-neutral-400);
 }
 
+/* Cụm nút nằm ngang: vạch ngăn giữa các nút là viền phải thay cho viền dưới. */
+.react-flow__controls.horizontal .react-flow__controls-button {
+  border-bottom: none;
+  border-right: 1px solid var(--color-neutral-400);
+}
+
+.react-flow__controls.horizontal .react-flow__controls-button:last-child {
+  border-right: none;
+}
+
+/* Nút bật/tắt (Tập trung): đang bật thì tô màu nhấn; chưa dùng được thì mờ đi. */
+.react-flow__controls-button[aria-pressed="true"],
+.react-flow__controls-button[aria-pressed="true"]:hover {
+  background: var(--color-focus);
+  color: #fff;
+}
+
+.react-flow__controls-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .react-flow__edge-textbg {
   fill: var(--color-neutral-25);
 }

@@ -20,7 +20,7 @@ page: /trees/{treeId}/permissions
 4. Trưởng họ có thể bật thêm **Cho phép tạo sự kiện** và **Cho phép đóng góp kho lưu trữ**.
 5. Bấm **Gửi lời mời**.
 
-Người được mời nhận thông báo trong ứng dụng và một email có đường dẫn.
+Người được mời nhận thông báo trong ứng dụng và một email có đường dẫn. Email ghi hồ sơ sẽ liên kết, các nhánh được giao và quyền thêm (nếu có).
 
 ## Theo dõi lời mời
 Cũng trong hộp thoại đó, mục **Lời mời đã gửi** liệt kê các lời mời với trạng thái **Đang chờ**, **Đã chấp nhận**, **Đã từ chối**, **Đã hủy**, **Hết hạn** và ngày hết hạn. Bấm **Gửi lại** cho lời mời đang chờ hoặc đã hết hạn, **Hủy** để thu hồi lời mời đang chờ.

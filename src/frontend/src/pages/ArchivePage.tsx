@@ -455,253 +455,263 @@ export function ArchivePage() {
             </header>
           )}
 
-          {/* Bộ lọc */}
-          <section className={`${surfaceCardClass} mb-4 grid gap-3 p-3`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="relative min-w-56 flex-1">
-                <Search
-                  size={15}
-                  className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle"
-                />
-                <input
-                  type="search"
-                  className={`${formInputClass} min-h-9 py-1.5 pl-9 text-sm`}
-                  placeholder="Tìm theo tên, mô tả, người, sự kiện…"
-                  aria-label="Tìm tư liệu"
-                  value={search}
-                  onChange={(input) => setSearch(input.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className={chipClass(!kind)}
-                onClick={() => update({ kind: undefined })}
-              >
-                Tất cả
-              </button>
-              {KINDS.map((item) => {
-                const Icon = kindIcon[item];
-                return (
+          {/* Bộ lọc bên trái, danh sách tư liệu bên phải (màn hình hẹp: bộ lọc ở trên). */}
+          <div className="grid items-start gap-4 lg:grid-cols-[272px_minmax(0,1fr)]">
+            <aside
+              aria-label="Bộ lọc tư liệu"
+              className={`${surfaceCardClass} grid gap-3 p-3 lg:sticky lg:top-[calc(var(--app-header-h,0px)+1rem)] lg:max-h-[calc(100vh-var(--app-header-h,0px)-2rem)] lg:overflow-y-auto`}
+            >
+              <h2 className="m-0 text-sm font-bold text-ink-soft">Bộ lọc</h2>
+              <div className="grid gap-2">
+                <label className="relative">
+                  <Search
+                    size={15}
+                    className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle"
+                  />
+                  <input
+                    type="search"
+                    className={`${formInputClass} min-h-9 py-1.5 pl-9 text-sm`}
+                    placeholder="Tìm theo tên, mô tả, người, sự kiện…"
+                    aria-label="Tìm tư liệu"
+                    value={search}
+                    onChange={(input) => setSearch(input.target.value)}
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
                   <button
-                    key={item}
                     type="button"
-                    className={chipClass(kind === item)}
-                    onClick={() => update({ kind: kind === item ? undefined : item })}
+                    className={chipClass(!kind)}
+                    onClick={() => update({ kind: undefined })}
                   >
-                    <Icon size={14} /> {kindLabel[item]}
-                    {summary.data && (
-                      <span className="text-xs font-normal text-ink-subtle">
-                        {summary.data.kinds[item]}
-                      </span>
-                    )}
+                    Tất cả
                   </button>
-                );
-              })}
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-              <div className={formLabelClass}>
-                <span className="text-xs">Nguồn</span>
-                <Select
-                  size="sm"
-                  label="Nguồn"
-                  value={source ?? ""}
-                  onChange={(value) => update({ source: value || undefined })}
-                  options={[
-                    { value: "", label: "Mọi nguồn" },
-                    ...SOURCES.map((item) => ({
-                      value: item,
-                      label: `${sourceLabel[item]}${summary.data ? ` (${summary.data.sources[item]})` : ""}`,
-                    })),
-                  ]}
-                />
+                  {KINDS.map((item) => {
+                    const Icon = kindIcon[item];
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        className={chipClass(kind === item)}
+                        onClick={() => update({ kind: kind === item ? undefined : item })}
+                      >
+                        <Icon size={14} /> {kindLabel[item]}
+                        {summary.data && (
+                          <span className="text-xs font-normal text-ink-subtle">
+                            {summary.data.kinds[item]}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className={formLabelClass}>
-                <span className="text-xs">Người tải lên</span>
-                <Select
-                  size="sm"
-                  label="Người tải lên"
-                  value={uploadedById}
-                  onChange={(value) => update({ uploadedById: value || undefined })}
-                  options={[
-                    { value: "", label: "Mọi người" },
-                    ...(summary.data?.uploaders ?? []).map((item) => ({
-                      value: item.id,
-                      label: `${item.name} (${item.count})`,
-                    })),
-                  ]}
-                />
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <div className={formLabelClass}>
+                  <span className="text-xs">Nguồn</span>
+                  <Select
+                    size="sm"
+                    label="Nguồn"
+                    value={source ?? ""}
+                    onChange={(value) => update({ source: value || undefined })}
+                    options={[
+                      { value: "", label: "Mọi nguồn" },
+                      ...SOURCES.map((item) => ({
+                        value: item,
+                        label: `${sourceLabel[item]}${summary.data ? ` (${summary.data.sources[item]})` : ""}`,
+                      })),
+                    ]}
+                  />
+                </div>
+                <div className={formLabelClass}>
+                  <span className="text-xs">Người tải lên</span>
+                  <Select
+                    size="sm"
+                    label="Người tải lên"
+                    value={uploadedById}
+                    onChange={(value) => update({ uploadedById: value || undefined })}
+                    options={[
+                      { value: "", label: "Mọi người" },
+                      ...(summary.data?.uploaders ?? []).map((item) => ({
+                        value: item.id,
+                        label: `${item.name} (${item.count})`,
+                      })),
+                    ]}
+                  />
+                </div>
+                <label className={formLabelClass}>
+                  <span className="text-xs">Từ ngày</span>
+                  <input
+                    type="date"
+                    className={`${formInputClass} min-h-9 py-1.5 text-sm`}
+                    value={fromDay}
+                    max={toDay || undefined}
+                    onChange={(input) => update({ from: input.target.value || undefined })}
+                  />
+                </label>
+                <label className={formLabelClass}>
+                  <span className="text-xs">Đến ngày</span>
+                  <input
+                    type="date"
+                    className={`${formInputClass} min-h-9 py-1.5 text-sm`}
+                    value={toDay}
+                    min={fromDay || undefined}
+                    onChange={(input) => update({ to: input.target.value || undefined })}
+                  />
+                </label>
+                <div className={formLabelClass}>
+                  <span className="text-xs">Sắp xếp</span>
+                  <Select<ArchiveSort>
+                    size="sm"
+                    label="Sắp xếp"
+                    value={sort}
+                    onChange={(value) => update({ sort: value === "newest" ? undefined : value })}
+                    options={[
+                      { value: "newest", label: "Mới nhất trước" },
+                      { value: "oldest", label: "Cũ nhất trước" },
+                    ]}
+                  />
+                </div>
+                <div className={formLabelClass}>
+                  <span className="text-xs">Gom theo</span>
+                  <Select<GroupBy>
+                    size="sm"
+                    label="Gom theo"
+                    value={groupBy}
+                    onChange={(value) => update({ group: value === "day" ? undefined : value })}
+                    options={[
+                      { value: "day", label: "Ngày" },
+                      { value: "month", label: "Tháng" },
+                      { value: "year", label: "Năm" },
+                    ]}
+                  />
+                </div>
               </div>
-              <label className={formLabelClass}>
-                <span className="text-xs">Từ ngày</span>
-                <input
-                  type="date"
-                  className={`${formInputClass} min-h-9 py-1.5 text-sm`}
-                  value={fromDay}
-                  max={toDay || undefined}
-                  onChange={(input) => update({ from: input.target.value || undefined })}
-                />
-              </label>
-              <label className={formLabelClass}>
-                <span className="text-xs">Đến ngày</span>
-                <input
-                  type="date"
-                  className={`${formInputClass} min-h-9 py-1.5 text-sm`}
-                  value={toDay}
-                  min={fromDay || undefined}
-                  onChange={(input) => update({ to: input.target.value || undefined })}
-                />
-              </label>
-              <div className={formLabelClass}>
-                <span className="text-xs">Sắp xếp</span>
-                <Select<ArchiveSort>
-                  size="sm"
-                  label="Sắp xếp"
-                  value={sort}
-                  onChange={(value) => update({ sort: value === "newest" ? undefined : value })}
-                  options={[
-                    { value: "newest", label: "Mới nhất trước" },
-                    { value: "oldest", label: "Cũ nhất trước" },
-                  ]}
-                />
-              </div>
-              <div className={formLabelClass}>
-                <span className="text-xs">Gom theo</span>
-                <Select<GroupBy>
-                  size="sm"
-                  label="Gom theo"
-                  value={groupBy}
-                  onChange={(value) => update({ group: value === "day" ? undefined : value })}
-                  options={[
-                    { value: "day", label: "Ngày" },
-                    { value: "month", label: "Tháng" },
-                    { value: "year", label: "Năm" },
-                  ]}
-                />
-              </div>
-            </div>
-            {hasFilters && (
-              <button
-                type="button"
-                className="inline-flex w-fit cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-semibold text-accent-deep"
-                onClick={() => {
-                  setSearch("");
-                  update({
-                    kind: undefined,
-                    source: undefined,
-                    q: undefined,
-                    uploadedById: undefined,
-                    from: undefined,
-                    to: undefined,
-                  });
-                }}
-              >
-                <X size={14} /> Bỏ lọc
-              </button>
-            )}
-          </section>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="inline-flex w-fit cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-sm font-semibold text-accent-deep"
+                  onClick={() => {
+                    setSearch("");
+                    update({
+                      kind: undefined,
+                      source: undefined,
+                      q: undefined,
+                      uploadedById: undefined,
+                      from: undefined,
+                      to: undefined,
+                    });
+                  }}
+                >
+                  <X size={14} /> Bỏ lọc
+                </button>
+              )}
+            </aside>
 
-          {/* Chọn nhiều để thêm/bỏ album */}
-          {(editableAlbums.length > 0 || album?.canEdit) && assets.length > 0 && (
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className={compactSecondaryButtonClass}
-                onClick={() => {
-                  setSelecting((value) => !value);
-                  setSelected([]);
-                }}
-              >
-                <CheckSquare size={15} /> {selecting ? "Thôi chọn" : "Chọn nhiều"}
-              </button>
-              {selecting && (
-                <>
-                  <span className="text-sm text-ink-subtle">Đã chọn {selected.length}</span>
-                  {album?.canEdit ? (
-                    <button
-                      type="button"
-                      className={compactDangerButtonClass}
-                      disabled={!selected.length || removeSelected.isPending}
-                      onClick={() => removeSelected.mutate()}
-                    >
-                      Bỏ khỏi album
-                    </button>
-                  ) : (
-                    <div className="w-56">
-                      <Select
-                        size="sm"
-                        label="Thêm vào album"
-                        value=""
-                        disabled={!selected.length || addSelected.isPending}
-                        onChange={(value) => value && addSelected.mutate(value)}
-                        options={[
-                          { value: "", label: "Thêm vào album…" },
-                          ...editableAlbums.map((item) => ({
-                            value: item.id,
-                            label: item.name,
-                          })),
-                        ]}
-                      />
-                    </div>
+            <div className="min-w-0">
+              {/* Chọn nhiều để thêm/bỏ album */}
+              {(editableAlbums.length > 0 || album?.canEdit) && assets.length > 0 && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={compactSecondaryButtonClass}
+                    onClick={() => {
+                      setSelecting((value) => !value);
+                      setSelected([]);
+                    }}
+                  >
+                    <CheckSquare size={15} /> {selecting ? "Thôi chọn" : "Chọn nhiều"}
+                  </button>
+                  {selecting && (
+                    <>
+                      <span className="text-sm text-ink-subtle">Đã chọn {selected.length}</span>
+                      {album?.canEdit ? (
+                        <button
+                          type="button"
+                          className={compactDangerButtonClass}
+                          disabled={!selected.length || removeSelected.isPending}
+                          onClick={() => removeSelected.mutate()}
+                        >
+                          Bỏ khỏi album
+                        </button>
+                      ) : (
+                        <div className="w-56">
+                          <Select
+                            size="sm"
+                            label="Thêm vào album"
+                            value=""
+                            disabled={!selected.length || addSelected.isPending}
+                            onChange={(value) => value && addSelected.mutate(value)}
+                            options={[
+                              { value: "", label: "Thêm vào album…" },
+                              ...editableAlbums.map((item) => ({
+                                value: item.id,
+                                label: item.name,
+                              })),
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </>
                   )}
-                </>
+                </div>
+              )}
+    
+              {list.isLoading && <p className="text-sm text-ink-muted">Đang tải tư liệu…</p>}
+              {list.isError && <p className="text-[#8d3d32]">{errorText(list.error)}</p>}
+              {list.isSuccess && !assets.length && (
+                <div className="rounded-xl border border-dashed border-border-default p-10 text-center text-sm text-ink-muted">
+                  <Images className="mx-auto mb-2" size={26} />
+                  {hasFilters
+                    ? "Không có tư liệu nào khớp bộ lọc."
+                    : "Chưa có tư liệu nào ở đây."}
+                </div>
+              )}
+              <div className="grid gap-6">
+                {groups.map((group) => (
+                  <section key={group.key}>
+                    <h3 className="sticky top-[var(--app-header-h,0px)] z-2 m-0 mb-2 bg-surface-page py-1 text-sm font-bold text-ink-soft">
+                      {group.label}
+                      <span className="ml-2 font-normal text-ink-subtle">{group.assets.length}</span>
+                    </h3>
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
+                      {group.assets.map((asset) => (
+                        <AssetTile
+                          key={asset.id}
+                          asset={asset}
+                          onOpen={() => openAsset(asset)}
+                          selecting={selecting}
+                          selected={selected.includes(asset.id)}
+                          onToggleSelect={
+                            selecting
+                              ? () =>
+                                  setSelected((current) =>
+                                    current.includes(asset.id)
+                                      ? current.filter((id) => id !== asset.id)
+                                      : [...current, asset.id],
+                                  )
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+              <div ref={sentinel} className="h-8" />
+              {list.hasNextPage && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    className={compactSecondaryButtonClass}
+                    disabled={list.isFetchingNextPage}
+                    onClick={() => void list.fetchNextPage()}
+                  >
+                    {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
+                  </button>
+                </div>
               )}
             </div>
-          )}
-
-          {list.isLoading && <p className="text-sm text-ink-muted">Đang tải tư liệu…</p>}
-          {list.isError && <p className="text-[#8d3d32]">{errorText(list.error)}</p>}
-          {list.isSuccess && !assets.length && (
-            <div className="rounded-xl border border-dashed border-border-default p-10 text-center text-sm text-ink-muted">
-              <Images className="mx-auto mb-2" size={26} />
-              {hasFilters
-                ? "Không có tư liệu nào khớp bộ lọc."
-                : "Chưa có tư liệu nào ở đây."}
-            </div>
-          )}
-          <div className="grid gap-6">
-            {groups.map((group) => (
-              <section key={group.key}>
-                <h3 className="sticky top-[var(--app-header-h,0px)] z-2 m-0 mb-2 bg-surface-page py-1 text-sm font-bold text-ink-soft">
-                  {group.label}
-                  <span className="ml-2 font-normal text-ink-subtle">{group.assets.length}</span>
-                </h3>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
-                  {group.assets.map((asset) => (
-                    <AssetTile
-                      key={asset.id}
-                      asset={asset}
-                      onOpen={() => openAsset(asset)}
-                      selecting={selecting}
-                      selected={selected.includes(asset.id)}
-                      onToggleSelect={
-                        selecting
-                          ? () =>
-                              setSelected((current) =>
-                                current.includes(asset.id)
-                                  ? current.filter((id) => id !== asset.id)
-                                  : [...current, asset.id],
-                              )
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
           </div>
-          <div ref={sentinel} className="h-8" />
-          {list.hasNextPage && (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                className={compactSecondaryButtonClass}
-                disabled={list.isFetchingNextPage}
-                onClick={() => void list.fetchNextPage()}
-              >
-                {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
-              </button>
-            </div>
-          )}
         </>
       )}
 

@@ -1191,12 +1191,26 @@ export class MembershipsService {
     invitation: InvitationRow & { tree: { name: string } },
   ) {
     const url = webUrl(`/invitations/${invitation.id}`);
+    const [[view], user] = await Promise.all([
+      this.invitationViews([invitation]),
+      this.prisma.user.findUnique({
+        where: { email: invitation.email },
+        select: {
+          id: true,
+          memberships: { where: { treeId: invitation.treeId }, select: { userId: true } },
+        },
+      }),
+    ]);
     try {
       await this.mail.sendTreeInvitation({
         email: invitation.email,
         inviterName: invitation.createdBy.name,
         treeName: invitation.tree.name,
-        personName: invitation.person?.fullName ?? null,
+        personName: view!.person ? personLabel(view!.person) : null,
+        branchNames: view!.branchGrants.map(personLabel),
+        canCreateEvent: invitation.canCreateEvent,
+        canContributeArchive: invitation.canContributeArchive,
+        alreadyMember: Boolean(user?.memberships.length),
         url,
         expiresAt: invitation.expiresAt,
       });
@@ -1206,10 +1220,6 @@ export class MembershipsService {
         message: "Không gửi được email mời. Vui lòng thử lại sau",
       });
     }
-    const user = await this.prisma.user.findUnique({
-      where: { email: invitation.email },
-      select: { id: true },
-    });
     if (!user) return;
     const actionUrl = `/invitations/${invitation.id}`;
     const content = {

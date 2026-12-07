@@ -86,6 +86,7 @@ import { recordTreeChanges } from "../history/record.js";
 import {
   assertMarriageOrderFree,
   hasOtherParents,
+  makeRoomForMarriage,
   reconcileChildOrder,
 } from "./family-order.js";
 import {
@@ -653,6 +654,15 @@ export class TreesService {
                   marriageOrder: relation.marriageOrder ?? null,
                 },
               ];
+      // Vợ/chồng mới chọn lần kết hôn đã có cặp khác: các cặp từ vị trí đó lùi một số.
+      if (relation.kind === "SPOUSE" && relation.marriageOrder != null)
+        await makeRoomForMarriage(
+          tx,
+          treeId,
+          relation.anchorPersonId,
+          person.id,
+          relation.marriageOrder,
+        );
       for (const edge of edges) {
         const data = await this.normalizedRelationship(tx, treeId, edge);
         const hadOtherParents =
@@ -661,16 +671,21 @@ export class TreesService {
         await tx.relationship.create({
           data: { treeId, ...data, createdById: userId },
         });
-        if (data.typeCode === "PARENT_CHILD")
-          await this.childOrderAfterParentChange(
-            tx,
-            treeId,
-            data,
-            edge.birthOrder,
-            // Hai cạnh của con mới tạo cùng lúc: con chưa thuộc dãy nào trước đó.
-            relation.kind === "PARENT" && hadOtherParents,
-          );
+        // Người mới là bố/mẹ của người có sẵn: người con đó có thể chuyển sang dãy của cặp mới.
+        if (relation.kind === "PARENT")
+          await this.childOrderAfterParentChange(tx, treeId, data, null, hadOtherParents);
       }
+      // Người mới là con: tạo đủ cạnh bố và mẹ rồi mới xếp thứ tự một lần, trong dãy của đúng cặp
+      // bố mẹ đó (xếp sau từng cạnh thì lúc mới có cạnh bố, con đang nằm trong dãy con riêng của bố).
+      if (relation.kind === "CHILD")
+        await reconcileChildOrder(
+          tx,
+          treeId,
+          person.id,
+          relation.birthOrder != null
+            ? { kind: "explicit", order: relation.birthOrder }
+            : { kind: "renumber" },
+        );
     }
     const related = relation
       ? [relation.anchorPersonId, relation.otherParentId].filter((id): id is string => Boolean(id))
@@ -1095,6 +1110,7 @@ export class TreesService {
                 : "Quan hệ bố/mẹ - con tạo thành vòng lặp hoặc không hợp lệ",
         });
       }
+      await this.assertOneFatherOneMother(db, existing, fromPersonId, toPersonId);
       return {
         typeCode: body.type,
         fromPersonId,
@@ -1134,6 +1150,40 @@ export class TreesService {
       marriageStatus: status,
       marriageOrder,
     };
+  }
+
+  /**
+   * Một người có nhiều nhất một bố và một mẹ, tính cả ruột lẫn nuôi: tối đa hai người, và không
+   * hai người cùng là nam (hoặc cùng là nữ). `existing` là các cạnh cha/mẹ - con khác trong cây.
+   */
+  private async assertOneFatherOneMother(
+    db: Db,
+    existing: Array<{ fromPersonId: string; toPersonId: string }>,
+    parentId: string,
+    childId: string,
+  ) {
+    const otherParents = existing
+      .filter((edge) => edge.toPersonId === childId && edge.fromPersonId !== parentId)
+      .map((edge) => edge.fromPersonId);
+    if (!otherParents.length) return;
+    const people = await db.person.findMany({
+      where: { id: { in: [parentId, childId, ...otherParents] } },
+      select: { id: true, fullName: true, gender: true },
+    });
+    const byId = new Map(people.map((person) => [person.id, person]));
+    const child = byId.get(childId)?.fullName ?? "Người này";
+    const fail = (message: string) =>
+      new BadRequestException({ code: "INVALID_PARENT_RELATIONSHIP", message });
+    if (otherParents.length >= 2)
+      throw fail(
+        `${child} đã có đủ bố và mẹ. Một người có nhiều nhất một bố và một mẹ (tính cả ruột và nuôi)`,
+      );
+    const gender = byId.get(parentId)?.gender;
+    const other = byId.get(otherParents[0]!);
+    if (other && (gender === "MALE" || gender === "FEMALE") && other.gender === gender)
+      throw fail(
+        `${child} đã có ${gender === "MALE" ? "bố" : "mẹ"} là ${other.fullName}. Một người có nhiều nhất một bố và một mẹ (tính cả ruột và nuôi)`,
+      );
   }
 
   /**
@@ -1515,6 +1565,8 @@ export class TreesService {
         OR: [{ fromPersonId: personId }, { toPersonId: personId }],
       },
     });
+    // Sự kiện ngày sinh, ngày mất của người này trong gia phả này (kèm bình luận, cảm xúc, tư liệu).
+    await tx.familyEvent.deleteMany({ where: { treeId, personId } });
     await tx.familyTreePerson.delete({
       where: { treeId_personId: { treeId, personId } },
     });

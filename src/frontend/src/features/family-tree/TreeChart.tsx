@@ -1,5 +1,6 @@
 import type { DiagramColors } from "@family-tree/shared-types/diagram";
 import {
+  ControlButton,
   Controls,
   MiniMap,
   ReactFlow,
@@ -12,16 +13,17 @@ import {
   type Edge,
   type Viewport,
 } from "@xyflow/react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Focus, LocateFixed } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
 import { edgeMark, markTone, problemsById } from "../drafts/marks";
 import { measureCards, useCardFontsVersion, type CardSizes } from "./card-layout";
-import type {
-  ChartProps,
-  ChartViewSnapshot,
-  DiagramArea,
-  GenerationBranchState,
+import {
+  focusControlTitle,
+  type ChartProps,
+  type ChartViewSnapshot,
+  type DiagramArea,
+  type GenerationBranchState,
 } from "./chart-types";
 import { usePublishedView } from "./chart-view";
 import { DiagramContext, type DiagramContextValue } from "./diagram-context";
@@ -62,6 +64,16 @@ const LINEAGE_COLOR = "#c8913f";
 const READABLE_ZOOM = 0.45;
 /** Thanh nhãn đời: cột bên trái khi dọc, hàng trên cùng khi ngang. Đây là bề dày của thanh. */
 const RAIL_WIDTH = 52;
+/**
+ * Thanh nút phóng to (nằm ngang): lề mặc định của panel React Flow, cỡ mỗi nút (CSS của React
+ * Flow) và viền 1px quanh thanh (styles.css). Ô chú thích nằm cùng hàng, ngay bên phải thanh.
+ */
+const CONTROLS_MARGIN = 15;
+const CONTROL_BUTTON_SIZE = 26;
+const CONTROLS_BORDER = 1;
+const LEGEND_GAP = 8;
+/** Phóng to, thu nhỏ, vừa khung. */
+const BASE_CONTROL_COUNT = 3;
 /** Nút các đời đang ẩn (px trên màn hình): cách dải sâu nhất và cách nhau. */
 const HIDDEN_RAIL_GAP = 26;
 const HIDDEN_RAIL_STEP = 36;
@@ -297,12 +309,21 @@ function Legend({
   colors,
   terms,
   railLeft,
+  controlCount,
 }: {
   colors: DiagramColors;
   terms: KinshipTerms;
   /** Thanh nhãn đời nằm bên trái (sơ đồ dọc). */
   railLeft: boolean;
+  /** Số nút trên thanh phóng to, để đặt ô chú thích ngay bên phải thanh. */
+  controlCount: number;
 }) {
+  const left =
+    (railLeft ? RAIL_WIDTH : 0) +
+    CONTROLS_MARGIN +
+    controlCount * CONTROL_BUTTON_SIZE +
+    2 * CONTROLS_BORDER +
+    LEGEND_GAP;
   const item = "flex items-center gap-[0.55rem] text-[0.74rem]";
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -321,11 +342,15 @@ function Legend({
       ref={ref}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="group absolute bottom-[0.8rem] z-8 w-[min(15rem,calc(100%-10rem))] rounded-[0.6rem] border border-neutral-500 bg-surface-soft/97 text-ink-strong"
-      style={{ left: (railLeft ? RAIL_WIDTH : 0) + 67 }}
+      className="group absolute z-8 rounded-[0.5rem] border border-neutral-550 bg-surface-soft/97 text-ink-strong open:w-[15rem]"
+      // Cùng mép dưới với thanh phóng to; không tràn sang bản đồ nhỏ (góc phải, rộng 200px + lề).
+      style={{ left, bottom: CONTROLS_MARGIN, maxWidth: `calc(100% - ${left + 230}px)` }}
     >
-      {/* Tự vẽ mũi tên (thay dấu ▶ mặc định) để có khoảng cách với chữ. */}
-      <summary className="flex cursor-pointer list-none items-center gap-2 p-[0.65rem_0.8rem] text-[0.78rem] font-bold [&::-webkit-details-marker]:hidden">
+      {/* Tự vẽ mũi tên (thay dấu ▶ mặc định) để có khoảng cách với chữ. Cao bằng thanh phóng to. */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5 px-[0.6rem] text-[0.78rem] font-bold whitespace-nowrap [&::-webkit-details-marker]:hidden"
+        style={{ height: CONTROL_BUTTON_SIZE }}
+      >
         <ChevronRight size={14} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
         Chú thích
       </summary>
@@ -397,6 +422,8 @@ function TreeCanvas({
   onToggleBranch,
   onToggleGeneration,
   centerRequest,
+  onLocateMe,
+  focusControl,
   terms,
   viewRef,
   exportMode,
@@ -522,14 +549,19 @@ function TreeCanvas({
   }, []);
 
   // React Flow cần nhận lại kích thước đo được qua onNodesChange (nút "vừa khung" dựa vào đó).
-  // Khi dựng lại danh sách node thì giữ kích thước đã đo của node cũ.
+  // Khi dựng lại danh sách node thì giữ kích thước đã đo của node cũ, trừ khi bố cục đã đổi cỡ thẻ
+  // (ví dụ hồ sơ tải xong thêm dòng email): cỡ cũ đã sai, để React Flow đo lại cả điểm nối.
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<FamilyTreeFlowNode>([]);
   useLayoutEffect(() => {
     setFlowNodes((current) => {
       const previous = new Map(current.map((node) => [node.id, node]));
       return nodes.map((node) => {
         const measured = previous.get(node.id)?.measured;
-        return measured ? { ...node, measured } : node;
+        const sameSize =
+          node.width === undefined ||
+          node.height === undefined ||
+          (measured?.width === node.width && measured?.height === node.height);
+        return measured && sameSize ? { ...node, measured } : node;
       });
     });
     const anchor = anchorRef.current;
@@ -817,8 +849,35 @@ function TreeCanvas({
             onToggle={toggleGeneration}
           />
         )}
-        <Legend colors={colors} terms={terms} railLeft={!horizontal} />
-        <Controls showInteractive={false} style={horizontal ? undefined : { left: RAIL_WIDTH }} />
+        <Legend
+          colors={colors}
+          terms={terms}
+          railLeft={!horizontal}
+          controlCount={BASE_CONTROL_COUNT + (onLocateMe ? 1 : 0) + (focusControl ? 1 : 0)}
+        />
+        <Controls
+          orientation="horizontal"
+          showInteractive={false}
+          style={horizontal ? undefined : { left: RAIL_WIDTH }}
+        >
+          {onLocateMe && (
+            <ControlButton onClick={onLocateMe} title="Định vị thẻ của tôi" aria-label="Định vị thẻ của tôi">
+              {/* React Flow tô kín (fill) biểu tượng trong nút điều khiển; icon nét thì bỏ tô. */}
+              <LocateFixed size={14} style={{ fill: "none", maxWidth: 14, maxHeight: 14 }} />
+            </ControlButton>
+          )}
+          {focusControl && (
+            <ControlButton
+              onClick={focusControl.onToggle}
+              disabled={!focusControl.enabled}
+              aria-pressed={focusControl.active}
+              title={focusControlTitle(focusControl.enabled)}
+              aria-label="Tập trung"
+            >
+              <Focus size={14} style={{ fill: "none", maxWidth: 14, maxHeight: 14 }} />
+            </ControlButton>
+          )}
+        </Controls>
         <MiniMap nodeColor={minimapColor} pannable zoomable />
       </ReactFlow>
     </DiagramContext.Provider>

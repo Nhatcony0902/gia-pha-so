@@ -1,6 +1,6 @@
 /**
  * Sự kiện, khách mời, tư liệu (kho lưu trữ, ảnh sự kiện, ảnh hồ sơ), album và cuốn gia phả PDF.
- * Không thêm vào họ Lê Đình (câu hỏi Q44, Q48 của chatbot cần cây này chưa có sự kiện, tư liệu).
+ * Sự kiện, tư liệu của họ Lê Đình ở le-dinh-content.ts (câu hỏi Q44, Q48 của chatbot dựa vào đó).
  * Ảnh, video, PDF công khai dùng file mẫu của Cloudinary `demo`; tài liệu riêng tư và cuốn gia phả
  * PDF có `publicId` giả: hiện trong danh sách nhưng không mở hay tải được.
  */

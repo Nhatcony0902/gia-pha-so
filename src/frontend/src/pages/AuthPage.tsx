@@ -1,5 +1,6 @@
 import type { AuthResponse } from "@family-tree/shared-types";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { GoogleLogin } from "@react-oauth/google";
 import {
   ArrowLeft,
@@ -26,6 +27,8 @@ import { useNotifications } from "../app/providers/NotificationProvider";
 import logo from "../assets/images/logo.svg";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { ApiError, publicApi } from "../lib/api/client";
+import { pickStartTree } from "../components/navigation/useActiveTree";
+import { getTrees } from "../features/family-tree/api";
 import { formInputClass } from "../lib/ui-classes";
 
 type Mode = "login" | "register" | "forgot-password";
@@ -278,6 +281,9 @@ export function AuthPage() {
   const { isAuthenticated, isInitializing, acceptSession } = useAuth();
   const notifications = useNotifications();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  /** Vừa đăng nhập xong, đang chọn trang để mở: chưa chuyển trang theo nhánh "đã đăng nhập". */
+  const [finishing, setFinishing] = useState(false);
   const [registerEmail, setRegisterEmail] = useState<string | null>(null);
   const [resetEmail, setResetEmail] = useState<string | null>(null);
   const [resetToken, setResetToken] = useState<string | null>(null);
@@ -308,10 +314,25 @@ export function AuthPage() {
   };
   const returnTo = params.get("returnTo");
   const safeReturnTo = returnTo?.startsWith("/") && !returnTo.startsWith("//") ? returnTo : null;
-  const finishLogin = (result: AuthResponse, message: string) => {
+  const finishLogin = async (result: AuthResponse, message: string) => {
+    setFinishing(true);
     acceptSession(result);
     notifications.toast(message, "success");
-    navigate(safeReturnTo ?? defaultAuthenticatedPath, { replace: true });
+    // Có đường dẫn quay lại (link mời, trang đang mở dở) thì về đúng chỗ đó. "/" là trang chủ mặc
+    // định, coi như không có: mở sẵn một gia phả thay vì dừng ở danh sách.
+    if (safeReturnTo && safeReturnTo !== "/") {
+      navigate(safeReturnTo, { replace: true });
+      return;
+    }
+    let path = defaultAuthenticatedPath;
+    try {
+      const trees = await queryClient.fetchQuery({ queryKey: ["trees"], queryFn: getTrees });
+      const tree = pickStartTree(result.user.id, trees);
+      if (tree) path = `/trees/${tree.id}/overview`;
+    } catch {
+      // Không tải được danh sách gia phả: về trang chủ như trước.
+    }
+    navigate(path, { replace: true });
   };
   // Giữ returnTo khi đổi giữa đăng nhập/đăng ký, để người mở link mời quay lại đúng chỗ.
   const switchMode = (next: Mode) => {
@@ -348,7 +369,7 @@ export function AuthPage() {
     />
   );
 
-  if (!isInitializing && isAuthenticated)
+  if (!isInitializing && isAuthenticated && !finishing)
     return <Navigate to={safeReturnTo ?? defaultAuthenticatedPath} replace />;
 
   let content: ReactNode;

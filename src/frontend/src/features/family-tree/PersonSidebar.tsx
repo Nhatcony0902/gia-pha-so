@@ -353,6 +353,8 @@ export function PersonSidebar({
         ["Quê quán", person.hometown],
         ["Chức danh", person.title],
         ["Nghề nghiệp", person.occupation],
+        // Hồ sơ đã liên kết tài khoản: email của hồ sơ luôn là email đăng ký tài khoản đó.
+        ["Email", person.isMapped ? person.email : null],
       ].filter(([, value]) => Boolean(value))
     : [];
 

@@ -120,15 +120,6 @@ export class ChatController {
     return { success: true as const };
   }
 
-  /** Xóa tất cả cuộc trò chuyện của mình trong gia phả này. */
-  @Delete("conversations")
-  removeAll(
-    @Param("treeId") treeId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.chat.deleteConversations(treeId, request.user.userId);
-  }
-
   /** 👍 / 👎 cho một câu trả lời. `value: null` là bỏ phản hồi. */
   @Put("messages/:messageId/feedback")
   feedback(

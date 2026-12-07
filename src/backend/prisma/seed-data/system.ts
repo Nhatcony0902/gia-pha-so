@@ -786,7 +786,7 @@ async function seedChats(env: SeedEnv) {
       ],
     },
     {
-      // Gần hết hạn lưu (90 ngày không dùng thì tự xóa).
+      // Cuộc trò chuyện cũ (85 ngày trước), vẫn được giữ.
       id: "seed-chat-khanh-cu",
       treeId: PHAM.id,
       userId: U.phamKhanh,

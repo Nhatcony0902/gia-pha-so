@@ -24,11 +24,11 @@ import type {
 } from "@family-tree/shared-types";
 import {
   Download,
-  Eye,
   FilePlus2,
   FileText,
   GripVertical,
   Layers,
+  Library,
   LoaderCircle,
   Trash2,
 } from "lucide-react";
@@ -47,7 +47,6 @@ import {
 import { StyledCheckbox } from "../features/family-tree/ListFilterControls";
 import { DialogShell } from "../features/family-tree/ManagementDialogs";
 import {
-  compactDangerButtonClass,
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
@@ -71,24 +70,21 @@ const defaultOrder: BookSection[] = [
   "rules",
   "index",
 ];
-const chartDirectionLabels: Record<ChartDirection, string> = {
-  vertical: "sơ đồ dọc",
-  horizontal: "sơ đồ ngang",
-};
-/** Phần lấy nội dung từ trang tổng quan: chưa có thì chỉ dẫn sang đó để bổ sung. */
-const profileSections = new Set<BookSection>(["intro", "rules"]);
-
 const hintClass = "m-0 text-sm text-ink-subtle";
+const cardTitleClass =
+  "m-0 flex items-center gap-2 font-display text-xl font-semibold";
+/** Nút chỉ có icon: không nền, không viền. */
+const iconButtonClass =
+  "grid size-8 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 const rowClass =
-  "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-default bg-surface px-4 py-3";
+  "group flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-border-default bg-surface px-4 py-3 transition-colors hover:bg-surface-hover";
 
-const dateTimeFormat = new Intl.DateTimeFormat("vi-VN", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const pad = (value: number) => String(value).padStart(2, "0");
+/** "14:05 26/11/2026", giờ trên máy người xem. */
+const timeAndDate = (iso: string) => {
+  const date = new Date(iso);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+};
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
@@ -102,6 +98,17 @@ const fileSize = (bytes: number) =>
   bytes >= 1024 * 1024
     ? `${(bytes / 1024 / 1024).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/** "14:05 26/11/2026 · 24 trang · 1,2 MB · Nguyễn Văn A" */
+const fileMeta = (file: BookFile) =>
+  [
+    timeAndDate(file.createdAt),
+    `${file.pageCount} trang`,
+    fileSize(file.bytes),
+    file.createdBy?.name,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 function ChoiceGroup<T extends string>({
   label,
@@ -153,16 +160,12 @@ function SortableSection({
   index,
   checked,
   available,
-  treeId,
-  canManage,
   onToggle,
 }: {
   section: BookSection;
   index: number;
   checked: boolean;
   available: boolean;
-  treeId: string;
-  canManage: boolean;
   onToggle: () => void;
 }) {
   const {
@@ -178,7 +181,7 @@ function SortableSection({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`relative flex items-center gap-1 rounded-lg border bg-white py-1 pr-2 pl-1 ${isDragging ? "z-10 border-accent-deep shadow-[0_6px_18px_rgba(24,51,46,0.16)]" : "border-border-default"}`}
+      className={`relative flex min-h-9 flex-1 items-center gap-1 rounded-lg border bg-white pr-2 pl-0.5 ${isDragging ? "z-10 border-accent-deep shadow-[0_6px_18px_rgba(24,51,46,0.16)]" : "border-border-default"}`}
     >
       <button
         type="button"
@@ -186,7 +189,7 @@ function SortableSection({
         {...attributes}
         {...listeners}
         aria-label={`Kéo để đổi vị trí: ${sectionLabels[section]}`}
-        className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-control border-0 bg-transparent text-ink-subtle hover:bg-surface-hover hover:text-ink-soft active:cursor-grabbing"
+        className="grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-control border-0 bg-transparent text-ink-subtle hover:bg-surface-hover hover:text-ink-soft active:cursor-grabbing"
       >
         <GripVertical size={16} />
       </button>
@@ -196,26 +199,8 @@ function SortableSection({
         disabled={!available}
         onChange={onToggle}
         label={
-          <span className="flex flex-wrap items-baseline gap-x-2">
-            <span>
-              {index + 1}. {sectionLabels[section]}
-            </span>
-            {!available && (
-              <small className="text-xs text-ink-subtle">
-                Chưa có thông tin
-                {profileSections.has(section) && canManage && (
-                  <>
-                    {" · "}
-                    <Link
-                      to={`/trees/${treeId}/overview`}
-                      className="font-bold text-accent-deep no-underline"
-                    >
-                      Bổ sung ở trang Tổng quan
-                    </Link>
-                  </>
-                )}
-              </small>
-            )}
+          <span>
+            {index + 1}. {sectionLabels[section]}
           </span>
         }
       />
@@ -228,12 +213,10 @@ function BookViewer({
   treeId,
   file,
   onClose,
-  onDownload,
 }: {
   treeId: string;
   file: BookFile;
   onClose: () => void;
-  onDownload: () => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -253,39 +236,29 @@ function BookViewer({
     };
   }, [treeId, file.id]);
   return (
-    <DialogShell title={file.name} onClose={onClose} wide>
-      <div className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className={hintClass}>
-            Tạo lúc {dateTimeFormat.format(new Date(file.createdAt))} ·{" "}
-            {file.pageCount} trang · {fileSize(file.bytes)}
+    <DialogShell
+      title={file.name}
+      description={fileMeta(file)}
+      onClose={onClose}
+      wide
+    >
+      <div className="grid h-[min(72dvh,52rem)] place-items-center overflow-hidden rounded-xl border border-border-default bg-surface-raised">
+        {url ? (
+          <iframe
+            src={url}
+            title={file.name}
+            className="size-full border-0 bg-white"
+          />
+        ) : error ? (
+          <p className="m-0 px-6 text-center text-sm text-[#8d3d32]">
+            {error}
           </p>
-          <button
-            type="button"
-            className={compactSecondaryButtonClass}
-            onClick={onDownload}
-          >
-            <Download size={16} /> Tải xuống
-          </button>
-        </div>
-        <div className="grid h-[min(72dvh,52rem)] place-items-center overflow-hidden rounded-xl border border-border-default bg-surface-raised">
-          {url ? (
-            <iframe
-              src={url}
-              title={file.name}
-              className="size-full border-0 bg-white"
-            />
-          ) : error ? (
-            <p className="m-0 px-6 text-center text-sm text-[#8d3d32]">
-              {error}
-            </p>
-          ) : (
-            <span className="flex items-center gap-2 text-sm text-ink-muted">
-              <LoaderCircle size={18} className="animate-spin" /> Đang mở cuốn
-              gia phả…
-            </span>
-          )}
-        </div>
+        ) : (
+          <span className="flex items-center gap-2 text-sm text-ink-muted">
+            <LoaderCircle size={18} className="animate-spin" /> Đang mở cuốn
+            gia phả…
+          </span>
+        )}
       </div>
     </DialogShell>
   );
@@ -303,10 +276,9 @@ export function BookPage() {
 
   const [name, setName] = useState<string | null>(null);
   const [paperSize, setPaperSize] = useState<BookPaperSize>("A4");
-  const [maxGenerations, setMaxGenerations] = useState(3);
+  const [maxGenerations, setMaxGenerations] = useState(2);
   const [chartDirection, setChartDirection] =
     useState<ChartDirection>("vertical");
-  const [includePhotos, setIncludePhotos] = useState(false);
   const [order, setOrder] = useState<BookSection[]>(defaultOrder);
   /** Phần người dùng đã bỏ chọn. Phần không có dữ liệu luôn bị bỏ, không chọn lại được. */
   const [excluded, setExcluded] = useState<BookSection[]>([]);
@@ -336,9 +308,10 @@ export function BookPage() {
   });
   const remove = useMutation({
     mutationFn: (file: BookFile) => deleteBookFile(treeId, file.id),
-    onSuccess: () => {
+    onSuccess: (_, file) => {
       client.invalidateQueries({ queryKey: ["book", treeId] });
       client.invalidateQueries({ queryKey: ["tree-overview", treeId] });
+      setViewing((current) => (current?.id === file.id ? null : current));
       notice.toast("Đã xóa bản gia phả", "success");
     },
     onError: (error) =>
@@ -395,9 +368,19 @@ export function BookPage() {
     Boolean(data.defaultRoot) &&
     sections.length > 0 &&
     fileName.trim().length > 0;
+  // Chỉ cho chọn tới số đời thực có của gia phả (gia phả 5 đời: 2–5 đời).
+  const { minGenerations } = data.limits;
+  const maxGenerationOption = Math.max(
+    minGenerations,
+    Math.min(data.limits.maxGenerations, data.generationCount),
+  );
   const generationOptions = Array.from(
-    { length: data.limits.maxGenerations - data.limits.minGenerations + 1 },
-    (_, index) => data.limits.minGenerations + index,
+    { length: maxGenerationOption - minGenerations + 1 },
+    (_, index) => minGenerations + index,
+  );
+  const generations = Math.min(
+    Math.max(maxGenerations, minGenerations),
+    maxGenerationOption,
   );
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
@@ -409,24 +392,32 @@ export function BookPage() {
       ),
     );
   };
+  const confirmDelete = async (file: BookFile) => {
+    if (
+      await notice.confirm(
+        "Xóa bản gia phả",
+        `"${file.name}" sẽ bị xóa khỏi danh sách và khỏi nơi lưu trữ.`,
+      )
+    )
+      remove.mutate(file);
+  };
   const submit = () =>
     create.mutate({
       name: fileName.trim(),
       paperSize,
-      maxGenerations,
+      maxGenerations: generations,
       chartDirection,
-      includePhotos,
+      // Luôn kèm ảnh đại diện của mọi người có ảnh.
+      includePhotos: true,
       sections,
     });
 
   const filesCard = (
     <section className={`${surfaceCardClass} grid gap-4 p-5`}>
-      <div>
-        <h2 className="m-0 font-display text-xl">Các bản gia phả đã tạo</h2>
-        <p className={`${hintClass} mt-1`}>
-          Mỗi bản ghi rõ ngày xuất, mới nhất ở trên cùng. Bấm vào tên để xem.
-        </p>
-      </div>
+      <h2 className={cardTitleClass}>
+        <Library size={20} className="text-accent-deep" /> Các bản gia phả đã
+        tạo
+      </h2>
       {data.files.length === 0 ? (
         <p className={hintClass}>
           Chưa có bản gia phả nào.
@@ -437,68 +428,55 @@ export function BookPage() {
       ) : (
         <ul className="m-0 grid list-none gap-2 p-0">
           {data.files.map((file) => (
-            <li key={file.id} className={rowClass}>
+            // Bấm vào bất kỳ chỗ nào của thẻ (kể cả mép) để xem. Nút bên trong để mở bằng bàn phím;
+            // sự kiện click của nó lan lên thẻ.
+            <li key={file.id} className={rowClass} onClick={() => setViewing(file)}>
               <button
                 type="button"
-                className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 border-0 bg-transparent p-0 text-left text-ink"
-                onClick={() => setViewing(file)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left text-ink"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-neutral-200 text-accent-deep">
                   <FileText size={18} />
                 </span>
                 <span className="grid min-w-0 gap-0.5 text-sm">
-                  <strong className="truncate hover:text-accent-deep">
+                  <strong className="truncate">
                     {file.name}
                   </strong>
-                  <span className="text-ink-subtle">
-                    {dateTimeFormat.format(new Date(file.createdAt))} ·{" "}
-                    {file.pageCount} trang · {fileSize(file.bytes)} ·{" "}
-                    {file.paperSize}
-                  </span>
-                  <span className="text-xs text-ink-subtle">
-                    {file.maxGenerations} đời mỗi sơ đồ ·{" "}
-                    {chartDirectionLabels[file.chartDirection]}
-                    {file.includePhotos ? " · có ảnh" : ""}
-                    {file.createdBy ? ` · tạo bởi ${file.createdBy.name}` : ""}
-                  </span>
+                  <span className="text-ink-subtle">{fileMeta(file)}</span>
                 </span>
               </button>
-              <div className="flex flex-wrap gap-2">
+              {/* Chỉ hiện khi rê chuột, khi đang chọn bằng bàn phím, hoặc trên màn hình cảm ứng. */}
+              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                 <button
                   type="button"
-                  className={compactSecondaryButtonClass}
-                  onClick={() => setViewing(file)}
-                >
-                  <Eye size={15} /> Xem
-                </button>
-                <button
-                  type="button"
-                  className={compactSecondaryButtonClass}
+                  className={`${iconButtonClass} text-ink-soft hover:text-ink`}
+                  aria-label={`Tải "${file.name}"`}
+                  title="Tải xuống"
                   disabled={
                     download.isPending && download.variables?.id === file.id
                   }
-                  onClick={() => download.mutate(file)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    download.mutate(file);
+                  }}
                 >
-                  <Download size={15} /> Tải
+                  <Download size={18} />
                 </button>
                 {canManage && (
                   <button
                     type="button"
-                    className={compactDangerButtonClass}
+                    className={`${iconButtonClass} text-[#a33d32] hover:text-[#7f2e25]`}
+                    aria-label={`Xóa "${file.name}"`}
+                    title="Xóa"
                     disabled={
                       remove.isPending && remove.variables?.id === file.id
                     }
-                    onClick={async () => {
-                      if (
-                        await notice.confirm(
-                          "Xóa bản gia phả",
-                          `"${file.name}" sẽ bị xóa khỏi danh sách và khỏi nơi lưu trữ.`,
-                        )
-                      )
-                        remove.mutate(file);
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void confirmDelete(file);
                     }}
                   >
-                    <Trash2 size={15} /> Xóa
+                    <Trash2 size={18} />
                   </button>
                 )}
               </div>
@@ -518,25 +496,7 @@ export function BookPage() {
             { label: "Xuất gia phả" },
           ]}
           headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
-        >
-          {canManage && data.defaultRoot && (
-            <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              <button
-                type="button"
-                className={compactPrimaryButtonClass}
-                disabled={!ready || create.isPending}
-                onClick={submit}
-              >
-                {create.isPending ? (
-                  <LoaderCircle size={16} className="animate-spin" />
-                ) : (
-                  <FilePlus2 size={16} />
-                )}
-                {create.isPending ? "Đang tạo…" : "Tạo cuốn gia phả"}
-              </button>
-            </div>
-          )}
-        </PageBreadcrumbBar>
+        />
         <PageHeading title="Xuất cuốn gia phả" className="mb-5" />
         {!data.defaultRoot ? (
           <section className={`${surfaceCardClass} p-6`}>
@@ -548,132 +508,107 @@ export function BookPage() {
         ) : !canManage ? (
           filesCard
         ) : (
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="grid gap-5">
             <section className={`${surfaceCardClass} grid gap-5 p-5`}>
-              <div>
-                <h2 className="m-0 font-display text-xl">Tạo bản mới</h2>
-                <p className={`${hintClass} mt-1`}>
-                  Cuốn gia phả gồm toàn bộ dòng họ, từ {data.defaultRoot.name}{" "}
-                  trở xuống. Lời giới thiệu, nguồn gốc và quy ước lấy từ{" "}
-                  <Link
-                    to={`/trees/${treeId}/overview`}
-                    className="font-bold text-accent-deep no-underline"
+              <h2 className={cardTitleClass}>
+                <FilePlus2 size={20} className="text-accent-deep" /> Tạo bản mới
+              </h2>
+              <div className="grid items-start gap-5 lg:grid-cols-2 lg:items-stretch">
+                {/* content-start: cột không bị giãn hàng, nhãn luôn thẳng với nhãn cột phải. */}
+                <div className="grid content-start gap-5">
+                  <div
+                    className={`grid items-end gap-4 ${available.has("charts") ? "sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""}`}
                   >
-                    trang Tổng quan
-                  </Link>
-                  .
-                </p>
-              </div>
-              <label className={formLabelClass}>
-                Tên bản gia phả
-                <input
-                  className={formInputClass}
-                  maxLength={data.limits.nameMaxLength}
-                  value={fileName}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <ChoiceGroup
-                label="Khổ giấy"
-                value={paperSize}
-                onChange={setPaperSize}
-                options={[
-                  { value: "A4", label: "A4", hint: "210 × 297 mm" },
-                  {
-                    value: "A3",
-                    label: "A3",
-                    hint: "297 × 420 mm, sơ đồ lớn và dễ đọc hơn",
-                  },
-                ]}
-              />
-              <div className="grid gap-1.5">
-                <div className={formLabelClass}>
-                  Số đời tối đa trong một sơ đồ
-                  <Select
-                    label="Số đời tối đa trong một sơ đồ"
-                    value={String(maxGenerations)}
-                    onChange={(value) => setMaxGenerations(Number(value))}
-                    options={generationOptions.map((value) => ({
-                      value: String(value),
-                      label: `${value} đời`,
-                      icon: Layers,
-                    }))}
+                    <label className={formLabelClass}>
+                      Tên bản gia phả
+                      <input
+                        className={formInputClass}
+                        maxLength={data.limits.nameMaxLength}
+                        value={fileName}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    </label>
+                    {available.has("charts") && (
+                      <div className={formLabelClass}>
+                        Số đời mỗi sơ đồ
+                        <Select
+                          label="Số đời tối đa trong một sơ đồ"
+                          value={String(generations)}
+                          onChange={(value) => setMaxGenerations(Number(value))}
+                          options={generationOptions.map((value) => ({
+                            value: String(value),
+                            label: `${value} đời`,
+                            icon: Layers,
+                          }))}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <ChoiceGroup
+                    label="Khổ giấy"
+                    value={paperSize}
+                    onChange={setPaperSize}
+                    options={[
+                      { value: "A4", label: "A4", hint: "210 × 297 mm" },
+                      { value: "A3", label: "A3", hint: "297 × 420 mm" },
+                    ]}
+                  />
+                  <ChoiceGroup
+                    label="Hướng sơ đồ"
+                    value={chartDirection}
+                    onChange={setChartDirection}
+                    options={[
+                      {
+                        value: "vertical",
+                        label: "Dọc",
+                        hint: "Đời xếp từ trên xuống, in khổ ngang",
+                      },
+                      {
+                        value: "horizontal",
+                        label: "Ngang",
+                        hint: "Đời xếp từ trái sang phải, in khổ dọc",
+                      },
+                    ]}
                   />
                 </div>
-                <p className={hintClass}>
-                  Mỗi sơ đồ một trang: đời 1–{maxGenerations}, rồi đời{" "}
-                  {maxGenerations}–{2 * maxGenerations - 1} của từng nhánh con,
-                  đời {2 * maxGenerations - 1}–{3 * maxGenerations - 2}…
-                </p>
-              </div>
-              <ChoiceGroup
-                label="Hướng sơ đồ"
-                value={chartDirection}
-                onChange={setChartDirection}
-                options={[
-                  {
-                    value: "vertical",
-                    label: "Dọc",
-                    hint: "Các đời từ trên xuống, anh chị em từ trái sang phải. In trang khổ ngang.",
-                  },
-                  {
-                    value: "horizontal",
-                    label: "Ngang",
-                    hint: "Các đời từ trái sang phải, anh chị em từ trên xuống. In trang khổ dọc.",
-                  },
-                ]}
-              />
-              <fieldset className="m-0 grid gap-2 border-0 p-0">
-                <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">
-                  Các phần cần in
-                </legend>
-                <DndContext
-                  sensors={sensors}
-                  collisionDetection={closestCenter}
-                  onDragEnd={onDragEnd}
-                >
-                  <SortableContext
-                    items={order}
-                    strategy={verticalListSortingStrategy}
+                {/*
+                  Cột phải cao bằng cột trái: khoảng cách giữa các phần cố định (6px), các phần
+                  giãn đều để lấp chiều cao còn lại (tối thiểu 36px).
+                */}
+                <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
+                  <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">
+                    Các phần cần in
+                  </legend>
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    onDragEnd={onDragEnd}
                   >
-                    <ol className="m-0 grid list-none gap-1.5 p-0">
-                      {order.map((section, index) => (
-                        <SortableSection
-                          key={section}
-                          section={section}
-                          index={index}
-                          checked={checked(section)}
-                          available={available.has(section)}
-                          treeId={treeId}
-                          canManage={canManage}
-                          onToggle={() =>
-                            setExcluded((current) =>
-                              current.includes(section)
-                                ? current.filter((item) => item !== section)
-                                : [...current, section],
-                            )
-                          }
-                        />
-                      ))}
-                    </ol>
-                  </SortableContext>
-                </DndContext>
-                <p className={hintClass}>
-                  Kéo biểu tượng ⋮⋮ để đổi thứ tự in. Trang bìa và mục lục luôn
-                  ở đầu cuốn sách.
-                </p>
-              </fieldset>
-              <div className="grid gap-1">
-                <StyledCheckbox
-                  className="w-fit rounded-lg px-2 py-2 text-sm hover:bg-surface-hover"
-                  checked={includePhotos}
-                  onChange={() => setIncludePhotos((value) => !value)}
-                  label="Kèm ảnh đại diện trong hồ sơ"
-                />
-                <p className={`${hintClass} px-2`}>
-                  Tối đa {data.limits.maxPhotos} ảnh. Tạo file sẽ lâu hơn vì
-                  phải tải ảnh.
-                </p>
+                    <SortableContext
+                      items={order}
+                      strategy={verticalListSortingStrategy}
+                    >
+                      <ol className="m-0 flex flex-1 list-none flex-col gap-1.5 p-0">
+                        {order.map((section, index) => (
+                          <SortableSection
+                            key={section}
+                            section={section}
+                            index={index}
+                            checked={checked(section)}
+                            available={available.has(section)}
+                            onToggle={() =>
+                              setExcluded((current) =>
+                                current.includes(section)
+                                  ? current.filter((item) => item !== section)
+                                  : [...current, section],
+                              )
+                            }
+                          />
+                        ))}
+                      </ol>
+                    </SortableContext>
+                  </DndContext>
+                </fieldset>
               </div>
               <div className="flex justify-end border-t border-neutral-250 pt-4">
                 <button
@@ -700,7 +635,6 @@ export function BookPage() {
           treeId={treeId}
           file={viewing}
           onClose={() => setViewing(null)}
-          onDownload={() => download.mutate(viewing)}
         />
       )}
     </main>

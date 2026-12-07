@@ -7,8 +7,8 @@
  * - Tư liệu hồ sơ: mọi người trong 6 gia phả trên đều có 1–6 ảnh, tài liệu, video, liên kết, ngày
  *   nằm trong đời người đó. Người đã liên kết tài khoản: tư liệu nằm ở trang cá nhân của tài khoản
  *   (như khi chủ hồ sơ tự tải lên); chưa liên kết: nằm ở hồ sơ người, do trưởng họ tải lên.
- * Không thêm vào Cây mẫu A, B, C (bộ test case cần #12 "Chưa có ảnh hoặc tài liệu") và họ Lê Đình
- * (bộ câu hỏi chatbot). Mọi id cố định, sinh lại ra đúng dữ liệu cũ: chạy lại seed không tạo trùng.
+ * Không thêm vào Cây mẫu A, B, C (bộ test case cần #12 "Chưa có ảnh hoặc tài liệu"). Kho của họ
+ * Lê Đình ở le-dinh-content.ts. Mọi id cố định, sinh lại ra đúng dữ liệu cũ: chạy lại seed không tạo trùng.
  */
 import { PRIVACY_FIELDS } from "@family-tree/shared-types/person";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";

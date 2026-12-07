@@ -43,6 +43,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { RequiredMark } from "../../components/ui/RequiredMark";
 import { Select } from "../../components/ui/Select";
 import { googleMapsSearchUrl } from "../location/geo";
 import { LocationMap } from "../location/LocationMap";
@@ -915,7 +916,7 @@ export function ProfileSections({
                     <span className="order-first flex items-center justify-between gap-2">
                       <span>
                         {field.label}
-                        {REQUIRED.has(field.key) && " *"}
+                        {REQUIRED.has(field.key) && <RequiredMark />}
                       </span>
                       <span className="flex items-center gap-2">
                         {editing && (field.key === "biography" || field.key === "notes") && (

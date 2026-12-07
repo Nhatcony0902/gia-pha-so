@@ -109,22 +109,6 @@ export function ChatThread({
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  /** Câu trả lời đang stream, để tự đọc khi nó xong (không đọc câu cũ tải từ máy chủ). */
-  const autoReadId = useRef<string | null>(null);
-
-  const { autoRead, speak } = speech;
-  useEffect(() => {
-    const last = chat.messages.at(-1);
-    if (last?.role !== "assistant") return;
-    if (last.status === "streaming") {
-      autoReadId.current = last.id;
-      return;
-    }
-    if (autoReadId.current !== last.id) return;
-    autoReadId.current = null;
-    if (autoRead && last.status === "done") speak(last.id, last.text);
-  }, [chat.messages, autoRead, speak]);
-
   // Đổi cuộc trò chuyện (mở cuộc cũ, cuộc mới) thì cuộn xuống cuối; sang cuộc mới thì đưa con trỏ
   // vào ô hỏi. Lần hiện đầu tiên không tự focus (điện thoại sẽ bật bàn phím).
   const mounted = useRef(false);
@@ -156,10 +140,8 @@ export function ChatThread({
   // Chờ mở xong cuộc trò chuyện gần nhất, để câu hỏi không rơi vào một cuộc mới.
   const canAsk =
     info.available && !outOfQuota && !chat.streaming && !chat.loading && session.ready;
-  const prepareSpeech = () => {
-    speech.stop();
-    if (speech.autoRead) speech.prime();
-  };
+  /** Hỏi câu mới thì dừng đọc câu cũ. */
+  const prepareSpeech = () => speech.stop();
   // Backend cũ chưa trả các trường ảnh thì coi như chưa bật gửi ảnh.
   const dailyImages = info.limits.dailyImages ?? 0;
   const remainingImages = info.limits.remainingImagesToday ?? 0;
@@ -305,6 +287,8 @@ export function ChatThread({
   };
   const nearLimit = draft.length > info.limits.questionMaxLength * 0.8;
   const padding = compact ? "px-3" : "px-4";
+  /** Chưa có tin nhắn (màn hình chào, hoặc đang mở cuộc trò chuyện): nội dung nằm giữa vùng tin nhắn. */
+  const showEmpty = chat.messages.length === 0;
   const toggleVoice = () => {
     // Đang đọc to câu trả lời thì im lặng để micro không thu lại tiếng loa.
     if (!voice.listening) speech.stop();
@@ -322,8 +306,13 @@ export function ChatThread({
             el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
-        {/* Khung chat nổi nhỏ: chữ tin nhắn cỡ sm cho vừa khung. */}
-        <div className={`mx-auto grid w-full max-w-3xl ${padding} ${compact ? "gap-4 py-4 text-sm" : "gap-5 py-6"}`}>
+        {/*
+          Khung chat nổi nhỏ: chữ tin nhắn cỡ sm cho vừa khung. min-h-full: cao bằng vùng cuộn, để
+          màn hình chào (chưa có tin nhắn) nằm giữa theo cả chiều dọc.
+        */}
+        <div
+          className={`mx-auto grid min-h-full w-full max-w-3xl ${padding} ${compact ? "gap-4 py-4 text-sm" : "gap-5 py-6"} ${showEmpty ? "content-center" : "content-start"}`}
+        >
           {chat.loadError && (
             <p
               role="status"
@@ -647,12 +636,6 @@ export function ChatThread({
             </div>
           </div>
           <p className="m-0 flex flex-wrap justify-between gap-x-3 px-1 text-xs text-ink-muted">
-            {/* Khung chat nổi chật: bỏ dòng nhắc, chỉ giữ hạn mức ở bên phải. */}
-            {!compact && (
-              <span>
-                Trả lời dựa trên dữ liệu trong gia phả và có thể sai. Hãy kiểm tra lại trên hồ sơ.
-              </span>
-            )}
             <span className="ml-auto">{formatAiQuota(info.limits)}</span>
           </p>
         </form>
@@ -710,7 +693,7 @@ function EmptyState({
   compact: boolean;
 }) {
   return (
-    <section className={`grid justify-items-center gap-4 text-center ${compact ? "py-2" : "py-6 sm:py-12"}`}>
+    <section className={`grid justify-items-center gap-4 text-center ${compact ? "py-2" : "py-6"}`}>
       <span className={`grid place-items-center rounded-full bg-[#f6ead3] text-accent-deep ${compact ? "size-11" : "size-14"}`}>
         <Sparkles size={compact ? 22 : 26} />
       </span>
@@ -718,12 +701,10 @@ function EmptyState({
         <h1 className={`m-0 font-display font-semibold text-ink ${compact ? "text-lg" : "text-2xl"}`}>
           {about ? `Hỏi về ${about.label}` : "Hỏi đáp về gia phả"}
         </h1>
-        {/* Khung chat nổi chỉ giữ lời dặn khi hỏi về một người, sự kiện cụ thể. */}
-        {(about || !compact) && (
+        {/* Chỉ giữ lời dặn khi hỏi về một người, sự kiện cụ thể. */}
+        {about && (
           <p className={`m-0 max-w-xl text-ink-muted ${compact ? "text-sm" : ""}`}>
-            {about
-              ? `Câu hỏi không nêu tên (ví dụ “${about.kind === "person" ? "người này" : "sự kiện này"} …”) sẽ được hiểu là hỏi về ${about.kind === "person" ? "người" : "sự kiện"} này. Bấm × ở ô hỏi để hỏi chung về gia phả.`
-              : `Trợ lý trả lời bằng dữ liệu thật của ${info.treeName}: ai là ai, xưng hô thế nào, ai sống thọ nhất, ai từng làm nghề gì…`}
+            {`Câu hỏi không nêu tên (ví dụ “${about.kind === "person" ? "người này" : "sự kiện này"} …”) sẽ được hiểu là hỏi về ${about.kind === "person" ? "người" : "sự kiện"} này. Bấm × ở ô hỏi để hỏi chung về gia phả.`}
           </p>
         )}
       </div>
@@ -737,15 +718,7 @@ function EmptyState({
             {info.me.name}
           </Link>
         </p>
-      ) : compact ? null : (
-        <div className="max-w-xl text-left">
-          <Notice tone="info">
-            Tài khoản của bạn chưa gắn với hồ sơ nào trong gia phả này, nên trợ
-            lý chưa hiểu “tôi” là ai. Bạn vẫn hỏi được về người khác bằng tên.
-            Nhờ trưởng họ gửi lời mời có chọn hồ sơ của bạn để gắn.
-          </Notice>
-        </div>
-      )}
+      ) : null}
       <div className={`grid w-full max-w-xl gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>
         {info.suggestions.map((suggestion) => (
           <button

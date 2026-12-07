@@ -121,6 +121,8 @@ export function SunburstChart({
   selectedId,
   onSelectPerson,
   centerRequest,
+  onLocateMe,
+  focusControl,
   viewRef,
   exportMode,
 }: ChartProps) {
@@ -351,7 +353,15 @@ export function SunburstChart({
       </SvgExportFrame>
     );
   return (
-    <SvgPanZoom ref={panZoom} bounds={bounds} label={label} overlay={overlay} key={rootId ?? "all"}>
+    <SvgPanZoom
+      ref={panZoom}
+      bounds={bounds}
+      label={label}
+      overlay={overlay}
+      onLocateMe={onLocateMe}
+      focusControl={focusControl}
+      key={rootId ?? "all"}
+    >
       {content}
     </SvgPanZoom>
   );

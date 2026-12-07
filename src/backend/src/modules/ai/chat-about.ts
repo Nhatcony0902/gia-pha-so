@@ -47,7 +47,7 @@ export async function resolveAbout(
       : null;
   }
   const event = await prisma.familyEvent.findFirst({
-    where: { id: about.id, treeId },
+    where: { id: about.id, treeId, milestone: null },
     select: { title: true },
   });
   return event

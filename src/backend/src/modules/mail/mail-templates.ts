@@ -239,30 +239,60 @@ export function adminNoticeMail(input: {
 
 // ── Gia phả và quyền ────────────────────────────────────────────────────────
 
+/**
+ * Lời mời vào gia phả, hoặc lời mời liên kết hồ sơ khi người nhận đã là thành viên (`alreadyMember`).
+ * Tên hồ sơ, nhánh truyền dạng nhãn đã có mã số, ví dụ "#12 Lê Văn An".
+ */
 export function treeInvitationMail(input: {
   email: string;
   inviterName: string;
   treeName: string;
   personName: string | null;
+  /** Các nhánh được giao quản lý khi chấp nhận. */
+  branchNames?: string[];
+  canCreateEvent?: boolean;
+  /** Chỉ áp dụng khi người nhận chưa là thành viên. */
+  canContributeArchive?: boolean;
+  /** Người nhận đã ở trong gia phả: lời mời chỉ để liên kết hồ sơ, giao thêm quyền. */
+  alreadyMember?: boolean;
   url: string;
   expiresAt: Date;
 }): MailMessage {
-  const title = `Lời mời tham gia gia phả ${input.treeName}`;
+  const linkOnly = Boolean(input.alreadyMember && input.personName);
+  const title = linkOnly
+    ? `Lời mời liên kết hồ sơ trong gia phả ${input.treeName}`
+    : `Lời mời tham gia gia phả ${input.treeName}`;
   const expires = formatDate(input.expiresAt);
-  const personLine = input.personName
-    ? paragraph(
-        `Sau khi chấp nhận, tài khoản của bạn sẽ được liên kết với hồ sơ ${strong(input.personName)} và bạn tự quản lý thông tin của mình.`,
-      )
+  const intro = linkOnly
+    ? `${input.inviterName} mời bạn liên kết tài khoản với hồ sơ ${input.personName} trong gia phả ${input.treeName}.`
+    : `${input.inviterName} mời bạn cùng xem gia phả ${input.treeName}.`;
+  const introHtml = linkOnly
+    ? `${strong(input.inviterName)} mời bạn liên kết tài khoản với hồ sơ ${strong(input.personName!)} trong gia phả ${strong(input.treeName)}.`
+    : `${strong(input.inviterName)} mời bạn cùng xem gia phả ${strong(input.treeName)}.`;
+  const personNote = input.personName
+    ? "Sau khi chấp nhận, chỉ bạn sửa được thông tin cá nhân trên hồ sơ này."
     : "";
+  const permissions = [
+    input.canCreateEvent && "Tạo sự kiện",
+    !input.alreadyMember && input.canContributeArchive && "Tải tư liệu lên kho lưu trữ",
+  ].filter((item): item is string => Boolean(item));
+  const branches = input.branchNames ?? [];
+  const rows: Array<[string, string]> = [
+    // Lời mời chỉ để liên kết đã nêu tên hồ sơ ở câu đầu.
+    ...(input.personName && !linkOnly ? [["Hồ sơ", input.personName] as [string, string]] : []),
+    ...(branches.length ? [["Quản lý nhánh", branches.join(", ")] as [string, string]] : []),
+    ...(permissions.length ? [["Quyền", permissions.join(", ")] as [string, string]] : []),
+  ];
+  const rowsText = rows.map(([label, value]) => `${label}: ${value}.`).join(" ");
   return {
     kind: "TREE_INVITATION",
     to: input.email,
     subject: title,
-    text: `${input.inviterName} mời bạn xem gia phả ${input.treeName}. Đăng nhập bằng email này và mở link sau để chấp nhận (hiệu lực đến ${expires}): ${input.url}`,
+    text: `${intro}${rowsText ? ` ${rowsText}` : ""}${personNote ? ` ${personNote}` : ""} Đăng nhập bằng email này và mở link sau để chấp nhận (hiệu lực đến ${expires}): ${input.url}`,
     html: layout({
-      preheader: `${input.inviterName} mời bạn xem gia phả ${input.treeName}.`,
+      preheader: intro,
       title,
-      body: `${paragraph("Xin chào,")}${paragraph(`${strong(input.inviterName)} mời bạn cùng xem gia phả ${strong(input.treeName)}.`)}${personLine}${button("Xem lời mời", input.url)}`,
+      body: `${paragraph("Xin chào,")}${paragraph(introHtml)}${rows.length ? details(rows) : ""}${personNote ? paragraph(escapeHtml(personNote)) : ""}${button("Xem lời mời", input.url)}`,
       noteHtml: `Lời mời dành riêng cho ${escapeHtml(input.email)}, có hiệu lực đến ${escapeHtml(expires)}. Hãy đăng nhập hoặc đăng ký bằng đúng email này rồi bấm Chấp nhận. Nếu bạn không quen người mời, hãy bỏ qua email.`,
     }),
   };
@@ -391,6 +421,36 @@ const eventRows = (input: {
   ["Thời gian", formatDateTime(input.startAt)],
   ...(input.location ? [["Địa điểm", input.location] as [string, string]] : []),
 ];
+
+/** Lời mời tham gia sự kiện. `reinvited`: mời lại người đã từ chối. */
+export function eventInvitationMail(input: {
+  email: string;
+  inviterName: string;
+  eventTitle: string;
+  treeName: string;
+  startAt: Date;
+  location: string | null;
+  reinvited: boolean;
+  url: string;
+}): MailMessage {
+  const title = `Lời mời tham gia sự kiện: ${input.eventTitle}`;
+  const time = formatDateTime(input.startAt);
+  const intro = input.reinvited
+    ? `${input.inviterName} mời lại bạn tham gia sự kiện ${input.eventTitle} của gia phả ${input.treeName}.`
+    : `${input.inviterName} mời bạn tham gia sự kiện ${input.eventTitle} của gia phả ${input.treeName}.`;
+  return {
+    kind: input.reinvited ? "EVENT_REINVITATION" : "EVENT_INVITATION",
+    to: input.email,
+    subject: title,
+    text: `${intro} Thời gian: ${time}.${input.location ? ` Địa điểm: ${input.location}.` : ""} Mở link sau để chấp nhận hoặc từ chối: ${input.url}`,
+    html: layout({
+      preheader: intro,
+      title,
+      body: `${paragraph(`${strong(input.inviterName)} ${input.reinvited ? "mời lại" : "mời"} bạn tham gia sự kiện ${strong(input.eventTitle)}.`)}${details(eventRows(input))}${paragraph("Hãy mở sự kiện và bấm Chấp nhận hoặc Từ chối để người tổ chức biết.")}${button("Trả lời lời mời", input.url)}`,
+      noteHtml: "Bạn nhận email này vì được thêm vào danh sách khách mời của sự kiện.",
+    }),
+  };
+}
 
 export function eventReminderMail(input: {
   email: string;

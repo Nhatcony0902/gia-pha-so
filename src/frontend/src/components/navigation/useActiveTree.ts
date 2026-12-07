@@ -1,3 +1,4 @@
+import type { FamilyTreeListResponse } from "@family-tree/shared-types";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useMatch } from "react-router-dom";
@@ -5,6 +6,20 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { getTrees } from "../../features/family-tree/api";
 
 const storageKey = (userId: string) => `gia-pha-so.active-tree.${userId}`;
+
+/**
+ * Gia phả mở ngay sau khi đăng nhập: gia phả mở gần nhất trên máy này nếu còn xem được, không thì
+ * gia phả cập nhật gần nhất. Null khi tài khoản chưa có gia phả nào.
+ */
+export function pickStartTree(userId: string, trees: FamilyTreeListResponse) {
+  const all = [...trees.createdByMe, ...trees.sharedWithMe];
+  const stored = read(storageKey(userId));
+  return (
+    all.find((tree) => tree.id === stored) ??
+    [...all].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ??
+    null
+  );
+}
 
 const read = (key: string | null) => {
   if (!key) return null;

@@ -161,6 +161,9 @@ export class TreeAccess {
       mappedPersonIds: ids.filter((id) => this.isMapped(id)),
       mappedHerePersonIds: ids.filter((id) => this.isMappedHere(id)),
       delegablePersonIds: ids.filter((id) => this.canDelegate(id)),
+      branchRootIds: [...new Set(this.grants.map((grant) => grant.personId))].filter((id) =>
+        this.inTree(id),
+      ),
     };
   }
 }

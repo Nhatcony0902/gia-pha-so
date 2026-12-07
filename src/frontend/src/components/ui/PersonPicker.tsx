@@ -95,6 +95,18 @@ export function PersonPicker({
     setActive(0);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
+  // Danh sách trống (không có ô tìm để bắt phím): Esc vẫn đóng được.
+  useEffect(() => {
+    if (!open || persons.length) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      anchorRef.current?.focus();
+    };
+    document.addEventListener("keydown", onEscape, true);
+    return () => document.removeEventListener("keydown", onEscape, true);
+  }, [open, persons.length, setOpen, anchorRef]);
   useEffect(() => setActive(0), [query]);
 
   const choose = (person: PickablePerson | undefined) => {
@@ -143,7 +155,7 @@ export function PersonPicker({
               setOpen(true);
             }
           }}
-          className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-control border border-border-control bg-surface px-3 py-1.5 text-left text-sm transition-colors hover:not-disabled:border-focus focus:border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${open ? "border-focus" : ""} ${allowClear && selected ? "pr-16" : ""}`}
+          className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-control border border-border-control bg-surface px-3 py-1.5 text-left text-sm transition-colors hover:not-disabled:border-focus focus:border-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${open ? "border-focus" : ""}`}
         >
           {selected ? (
             <PersonRow person={selected} />
@@ -155,6 +167,8 @@ export function PersonPicker({
               <span className="flex-1 text-ink-subtle">{placeholder}</span>
             </>
           )}
+          {/* Chừa chỗ cho nút bỏ chọn (nằm đè lên, ngay trái mũi tên) để tên không chạy dưới nút. */}
+          {allowClear && selected && !disabled && <span aria-hidden="true" className="w-6 shrink-0" />}
           <ChevronDown
             size={16}
             className={`shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`}
@@ -165,7 +179,8 @@ export function PersonPicker({
             type="button"
             aria-label="Bỏ chọn"
             onClick={() => onChange("")}
-            className="absolute top-1/2 right-9 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-neutral-150 text-ink-muted hover:bg-neutral-300"
+            // Mũi tên cách mép phải 12px (px-3), rộng 16px, cách ô chừa chỗ 10px (gap-2.5): nút nằm đúng ô đó.
+            className="absolute top-1/2 right-[38px] grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-neutral-150 text-ink-muted hover:bg-neutral-300"
           >
             <X size={13} />
           </button>
@@ -178,6 +193,8 @@ export function PersonPicker({
             style={{ ...style, minWidth: 280 }}
             className="z-[95] flex flex-col overflow-hidden rounded-xl border border-border-default bg-white shadow-[0_12px_32px_rgba(16,40,33,0.18)]"
           >
+            {/* Không có ai để chọn thì không cần ô tìm. */}
+            {persons.length > 0 && (
             <label className="relative block shrink-0 border-b border-border-default p-2">
               <span className="sr-only">Tìm theo tên hoặc mã</span>
               <Search
@@ -197,6 +214,7 @@ export function PersonPicker({
                 className="w-full rounded-lg border border-border-control bg-surface-soft py-2 pr-3 pl-8 text-sm outline-none focus:border-focus"
               />
             </label>
+            )}
             <div id={listId} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-1">
               {matches.map((person, index) => (
                 <button
@@ -219,9 +237,6 @@ export function PersonPicker({
                 </p>
               )}
             </div>
-            <p className="m-0 shrink-0 border-t border-border-default bg-surface-soft px-3 py-1.5 text-[0.7rem] text-ink-subtle">
-              {matches.length} người · ↑↓ để chọn, Enter để xác nhận
-            </p>
           </div>,
           document.body,
         )}

@@ -13,7 +13,7 @@ import {
   getDraftPersonDeletionImpact,
   getDraftRelationshipDeletionImpact,
 } from "../drafts/api";
-import { refreshDraft, useTreeView } from "../drafts/view";
+import { EDIT_LOCK_MESSAGE, refreshDraft, useEditLock, useTreeView } from "../drafts/view";
 import { DialogShell } from "./ManagementDialogs";
 
 type Target =
@@ -29,6 +29,7 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
   const client = useQueryClient();
   const notice = useNotifications();
   const view = useTreeView();
+  const editLock = useEditLock(treeId);
   const [pending, setPending] = useState<{
     target: Target;
     impact: DeletionImpact;
@@ -58,6 +59,11 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
   });
 
   const request = async (target: Target) => {
+    // Đã có bản nháp mà đang xem Bản gốc: chỉ xóa được từ Bản nháp.
+    if (editLock.locked) {
+      notice.alert("Không thể xóa", EDIT_LOCK_MESSAGE);
+      return;
+    }
     let impact: DeletionImpact;
     try {
       impact =

@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "react-router-dom";
 import { Select, type SelectOption } from "../../components/ui/Select";
 import { listConversations } from "./api";
-import { messageDayLabel, messageTime } from "./chat-format";
+import { conversationTime } from "./chat-format";
 import { conversationsKey } from "./ConversationList";
 import {
   BUBBLE_SIZE,
@@ -41,9 +41,6 @@ const viewport = (): Viewport => ({ width: window.innerWidth, height: window.inn
 
 /** Giá trị của mục "Cuộc hội thoại mới" trong ô chọn (id cuộc trò chuyện không bao giờ trùng). */
 const NEW_CONVERSATION = "__new__";
-
-/** Lần dùng cuối của một cuộc: "Hôm nay 14:05", "Hôm qua 09:10", "28/11/2026 20:30". */
-const conversationTime = (iso: string) => `${messageDayLabel(iso)} ${messageTime(iso)}`;
 
 /**
  * Bong bóng Hỏi đáp AI nổi trên mọi trang của gia phả (trừ chính trang Hỏi đáp AI). Kéo thả tự do,

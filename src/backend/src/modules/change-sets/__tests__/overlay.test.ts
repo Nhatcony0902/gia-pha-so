@@ -120,6 +120,20 @@ describe("applyOps: đánh dấu bản nháp", () => {
     assert.ok(hoaParents.every((e) => e.birthOrder === 2 && result.changes.relationships[e.id]?.mark === "ADDED"));
   });
 
+  it("thêm con làm con thứ 1: con thứ 1 đang có lùi xuống thứ 2 (đánh dấu đã sửa)", () => {
+    const base = tree();
+    const { ops, created } = compose(base, [
+      { kind: "PERSON_CREATE", person: { fullName: "Lê Thị Hoa", gender: "FEMALE", relation: { kind: "CHILD", anchorPersonId: "tho", otherParentId: "lan", birthOrder: 1 } } },
+    ]);
+    const result = applyOps(base, ops);
+    const hoa = created[0]!;
+    assert.ok([...result.edges.values()].filter((e) => e.toPersonId === hoa).every((e) => e.birthOrder === 1));
+    for (const id of ["e-th", "e-lh"]) {
+      assert.equal(result.edges.get(id)?.birthOrder, 2);
+      assert.deepEqual(result.changes.relationships[id], { mark: "MODIFIED", fields: ["birthOrder"] });
+    }
+  });
+
   it("người làm mốc bị người khác xóa: thao tác không áp dụng được, thao tác dựa trên nó cũng vậy", () => {
     const { ops, created } = compose(tree(), [
       { kind: "PERSON_CREATE", person: { fullName: "Con anh Hưng", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: "hung" } } },

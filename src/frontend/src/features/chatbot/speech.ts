@@ -176,14 +176,4 @@ export class Speaker {
     this.current = null;
     this.synth.cancel();
   }
-
-  /**
-   * Safari iOS chỉ cho đọc khi có thao tác của người dùng. Gọi trong lúc bấm gửi
-   * để lần tự đọc sau khi stream xong không bị chặn.
-   */
-  prime() {
-    const utterance = this.createUtterance("");
-    utterance.volume = 0;
-    this.synth.speak(utterance);
-  }
 }

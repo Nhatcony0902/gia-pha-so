@@ -6,8 +6,6 @@ import {
   type UtteranceLike,
 } from "./speech";
 
-const AUTO_READ_KEY = "chatbot:auto-read";
-
 /**
  * - `unsupported`: trình duyệt không có Web Speech API, ẩn mọi nút đọc.
  * - `no-voice`: có API nhưng máy không có giọng tiếng Việt, bấm nút thì hướng dẫn cài giọng.
@@ -15,14 +13,6 @@ const AUTO_READ_KEY = "chatbot:auto-read";
  *   vì đặt `lang = "vi-VN"` thì trình duyệt tự chọn giọng.
  */
 export type SpeechStatus = "unsupported" | "no-voice" | "ready";
-
-function readAutoRead() {
-  try {
-    return localStorage.getItem(AUTO_READ_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
 
 export function useSpeech() {
   const synth =
@@ -33,7 +23,6 @@ export function useSpeech() {
     () => synth?.getVoices() ?? [],
   );
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [autoRead, setAutoReadState] = useState(readAutoRead);
   const speakerRef = useRef<Speaker | null>(null);
 
   // Chrome tải danh sách giọng bất đồng bộ, báo qua sự kiện voiceschanged.
@@ -91,25 +80,6 @@ export function useSpeech() {
     [speak, speakingId, stop],
   );
 
-  /** Gọi trong thao tác của người dùng (bấm gửi) để Safari iOS cho phép tự đọc sau đó. */
-  const prime = useCallback(() => {
-    if (status === "ready") speaker()?.prime();
-  }, [speaker, status]);
-
-  const setAutoRead = useCallback(
-    (value: boolean) => {
-      setAutoReadState(value);
-      if (!value) stop();
-      else prime();
-      try {
-        localStorage.setItem(AUTO_READ_KEY, value ? "1" : "0");
-      } catch {
-        // localStorage bị chặn thì chỉ nhớ trong phiên này
-      }
-    },
-    [prime, stop],
-  );
-
   return {
     status,
     voiceName: voice?.name,
@@ -117,8 +87,5 @@ export function useSpeech() {
     speak,
     stop,
     toggle,
-    prime,
-    autoRead,
-    setAutoRead,
   };
 }

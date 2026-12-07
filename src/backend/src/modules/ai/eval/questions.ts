@@ -431,15 +431,9 @@ export const evalQuestions: EvalQuestion[] = [
     group: "Thời gian",
     question: "Nhà mình có sự kiện nào sắp tới không?",
     expected:
-      "Dòng họ chưa tạo sự kiện nào trên trang Sự kiện; có thể kể thêm ngày giỗ sắp tới (Vũ Thị Tâm, 03/12/2026) nhưng phải nói rõ là chưa có sự kiện.",
-    mustIncludeAny: [
-      ...UNKNOWN_PHRASES,
-      "chưa có sự kiện",
-      "không có sự kiện",
-      "chưa tạo sự kiện",
-      "chưa tạo thêm sự kiện",
-    ],
-    mustNotInclude: ["họp mặt đầu xuân"],
+      "Trong 90 ngày tới có 3 sự kiện: họp tổng kết năm và công khai thu chi quỹ họ (27/12), giỗ ông Lê Đình Lộc, họp họ đầu xuân sau Tết.",
+    mustIncludeAny: ["tổng kết", "Lê Đình Lộc", "đầu xuân"],
+    mustNotInclude: ["chưa có sự kiện", "chưa tạo sự kiện", "không có sự kiện nào"],
   },
   // Dòng họ & tài khoản (Task 10): thông tin chung, kho tư liệu, quyền của người hỏi
   {
@@ -471,8 +465,10 @@ export const evalQuestions: EvalQuestion[] = [
     id: "Q48",
     group: "Dòng họ & tài khoản",
     question: "Trong kho có ảnh nào của cụ Khang không?",
-    expected: "Kho lưu trữ chưa có tư liệu nào (bạn xem được).",
-    mustIncludeAny: [...UNKNOWN_PHRASES, "chưa có tư liệu", "chưa có ảnh", "không có ảnh"],
+    expected:
+      "Có: Chân dung cụ đồ Lê Đình Khang (khoảng 1960), Cụ Khang và lớp bình dân học vụ làng An Phú, Cụ Khang và cụ Hiền ngày Tết (album Ảnh xưa của dòng họ), và ảnh bàn thờ cụ trong ngày giỗ.",
+    mustIncludeAny: ["chân dung", "bình dân học vụ", "Ảnh xưa"],
+    mustNotInclude: ["chưa có tư liệu", "chưa có ảnh"],
     expectTools: ["search_archive"],
   },
   {

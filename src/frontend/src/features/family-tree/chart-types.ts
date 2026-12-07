@@ -49,6 +49,17 @@ export type BranchState = { collapsed: boolean; hiddenCount: number; ownerId: st
  */
 export type GenerationBranchState = { active: boolean };
 
+/**
+ * Chế độ tập trung: chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn.
+ * `enabled`: đang có người được chọn; `active`: đang bật và dùng được.
+ */
+export type FocusControl = { active: boolean; enabled: boolean; onToggle: () => void };
+
+export const focusControlTitle = (enabled: boolean) =>
+  enabled
+    ? "Tập trung: chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
+    : "Tập trung: chọn một người trên sơ đồ để dùng";
+
 export type ChartProps = {
   treeId: string;
   /** Mô hình của cả cây (kể cả người đang bị thu gọn). */
@@ -77,6 +88,10 @@ export type ChartProps = {
   onToggleGeneration: (generation: number) => void;
   /** Yêu cầu đưa một người vào giữa khung nhìn; nonce đổi là bay lại. */
   centerRequest: { personId: string; nonce: number } | null;
+  /** Đưa thẻ của người xem vào giữa. Chỉ có khi tài khoản đã gắn với một người trong cây. */
+  onLocateMe?: (() => void) | undefined;
+  /** Nút "Tập trung" trong cụm nút phóng to/định vị. Không có khi xuất ảnh. */
+  focusControl?: FocusControl | undefined;
   terms: KinshipTerms;
   /** Sơ đồ đang hiện ghi trạng thái xem vào đây (dùng khi xuất ảnh). */
   viewRef?: MutableRefObject<ChartViewSnapshot | null>;

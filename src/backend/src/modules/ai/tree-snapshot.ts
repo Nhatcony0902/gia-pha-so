@@ -372,8 +372,9 @@ export async function loadTreeSnapshot(
     }),
   ]);
   const [events, linked] = await Promise.all([
+    // Ngày sinh, ngày mất đã có trong hồ sơ (đã che Riêng tư); ở đây chỉ sự kiện có người tổ chức.
     prisma.familyEvent.findMany({
-      where: { treeId },
+      where: { treeId, milestone: null },
       orderBy: { startAt: "asc" },
       select: {
         id: true,

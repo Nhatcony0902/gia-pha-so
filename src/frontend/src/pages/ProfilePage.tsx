@@ -197,7 +197,7 @@ export function ProfilePage() {
                 avatarUrl={form.avatarUrl ? String(form.avatarUrl) : null}
                 gender={form.gender || "OTHER"}
                 deceased={form.isDeceased}
-                subtitle={`Hồ sơ cá nhân${details.saved ? "" : " (chưa lưu lần nào)"}`}
+                subtitle="Hồ sơ cá nhân"
                 email={profile.data.user.email}
                 onPickAvatar={(file) => void changeAvatar(file)}
                 uploading={uploadingAvatar}

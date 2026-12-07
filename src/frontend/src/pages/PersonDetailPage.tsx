@@ -1,19 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
-  FamilyTreeGraph,
-  MarriageStatus,
   PersonPrivacyField,
   PersonCreateInput,
-  PersonCreateRelation,
 } from "@family-tree/shared-types";
-import { nextBirthOrder, nextMarriageOrder } from "@family-tree/shared-types/person";
 import {
   ArrowLeft,
-  Baby,
+  Check,
   ChevronRight,
   Edit3,
-  GitFork,
-  Heart,
   Images,
   Link2,
   Network,
@@ -23,14 +17,11 @@ import {
   TriangleAlert,
   Upload,
   Users,
-  UsersRound,
   X,
 } from "lucide-react";
 import { CardHeader, cardHeadingClass } from "../features/overview/CardHeader";
 import { PersonHistory } from "../features/history/PersonHistory";
 import { Avatar } from "../components/ui/Avatar";
-import { Select } from "../components/ui/Select";
-import { PersonPicker } from "../components/ui/PersonPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
@@ -53,19 +44,23 @@ import { draftCreatePerson, draftUpdatePerson } from "../features/drafts/api";
 import { DraftChangeNote } from "../features/drafts/DraftBadge";
 import { isDraftId } from "../features/drafts/marks";
 import {
+  EDIT_LOCK_MESSAGE,
   refreshDraft,
+  useEditLock,
   usePersonDetail,
   useTreeGraph,
   viewHref,
 } from "../features/drafts/view";
-import { capitalize } from "@family-tree/shared-types/kinship";
+import { DraftMenu } from "../features/drafts/DraftBar";
 import { KinshipBadge, PersonSidebar } from "../features/family-tree/PersonSidebar";
 import { useDeletion } from "../features/family-tree/useDeletion";
 import {
-  marriageStatusOptions,
-  OrderInput,
-} from "../features/family-tree/ManagementDialogs";
-import { permissionSets } from "../features/family-tree/permissions";
+  initialRelation,
+  RelationPicker,
+  relationToRequest,
+  withRelationDefaults,
+  type RelationValue,
+} from "../features/person-create/RelationPicker";
 import {
   relativeRoleLabel,
   useKinshipTerms,
@@ -95,45 +90,8 @@ import {
   compactPrimaryButtonClass,
   compactSecondaryButtonClass,
   formInputClass,
-  formLabelClass,
   surfaceCardClass,
 } from "../lib/ui-classes";
-
-type RelationKind = "CHILD" | "SPOUSE" | "PARENT";
-
-/** Quan hệ gắn kèm khi tạo người mới. Số thứ tự để dạng chuỗi như người dùng gõ. */
-type RelationValue = {
-  kind: RelationKind;
-  anchorPersonId: string;
-  otherParentId: string;
-  birthOrder: string;
-  marriageStatus: MarriageStatus;
-  marriageOrder: string;
-};
-
-const orderNumber = (value: string) => (value.trim() ? Number(value) : null);
-
-/** Số gợi ý: con thứ mấy trong cặp cha mẹ đã chọn, hoặc lần kết hôn tiếp theo của người thân. */
-function suggestedRelationOrder(graph: FamilyTreeGraph, value: RelationValue) {
-  if (!value.anchorPersonId) return null;
-  if (value.kind === "CHILD")
-    return nextBirthOrder(
-      graph.edges,
-      [value.anchorPersonId, value.otherParentId].filter(Boolean),
-    );
-  if (value.kind === "SPOUSE") return nextMarriageOrder(graph.edges, value.anchorPersonId);
-  return null;
-}
-
-const withSuggestedOrders = (graph: FamilyTreeGraph, value: RelationValue): RelationValue => {
-  const suggestion = suggestedRelationOrder(graph, value);
-  const text = suggestion === null ? "" : String(suggestion);
-  return {
-    ...value,
-    birthOrder: value.kind === "CHILD" ? text : "",
-    marriageOrder: value.kind === "SPOUSE" ? text : "",
-  };
-};
 
 export function PersonDetailPage() {
   const { treeId = "", personId = "" } = useParams();
@@ -157,6 +115,9 @@ export function PersonDetailPage() {
   // người thân mới trong bản nháp cũng chọn được).
   const creationTree = useTreeGraph(treeId);
   const treeView = creationTree.view;
+  // Đã có bản nháp mà đang xem Bản gốc: chỉ sửa tiếp ở Bản nháp (trừ hồ sơ của chính mình).
+  const editLock = useEditLock(treeId);
+  const requiresApproval = creationTree.data?.permissions.requiresApproval ?? true;
   const draftPerson = isDraftId(personId);
   const terms = useKinshipTerms();
   const myKinship = useMyKinship(creationTree.data);
@@ -176,32 +137,24 @@ export function PersonDetailPage() {
     enabled: Boolean(candidateSidebar),
   });
   const [editing, setEditing] = useState(isCreating);
-  const [relation, setRelation] = useState<RelationValue>(() => {
-    const kind = pageSearchParams.get("relation");
-    return {
-      kind: kind === "SPOUSE" || kind === "PARENT" ? kind : "CHILD",
-      anchorPersonId: pageSearchParams.get("anchor") ?? "",
-      otherParentId: "",
-      birthOrder: "",
-      marriageStatus: "MARRIED",
-      marriageOrder: "",
-    };
-  });
-  // Mở trang với người thân có sẵn (từ nút "Thêm con/vợ chồng"): điền số thứ tự gợi ý khi cây tải xong.
+  const [relation, setRelation] = useState<RelationValue>(() =>
+    initialRelation(pageSearchParams),
+  );
+  // Mở trang với người thân có sẵn (từ nút "Thêm con/vợ chồng"): khi cây tải xong thì đặt người đó
+  // làm bố/mẹ (theo giới tính) và điền số thứ tự mặc định.
+  const relationReady = useRef(false);
   useEffect(() => {
-    if (!creationTree.data || !relation.anchorPersonId) return;
-    setRelation((current) =>
-      current.birthOrder || current.marriageOrder
-        ? current
-        : withSuggestedOrders(creationTree.data!, current),
-    );
-    // Chỉ chạy khi cây vừa tải xong.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!creationTree.data || relationReady.current) return;
+    relationReady.current = true;
+    setRelation((current) => withRelationDefaults(creationTree.data!, current));
   }, [creationTree.data]);
   const deletion = useDeletion(treeId, () =>
     navigate(viewHref(`/trees/${treeId}/members`, { isDraft: true, changeSetId: null })),
   );
-  const [form, setForm] = useState<ProfileFormState>(emptyForm);
+  // Thêm thành viên mới: giới tính chọn sẵn Nam.
+  const [form, setForm] = useState<ProfileFormState>(() =>
+    isCreating ? { ...emptyForm(), gender: "MALE" } : emptyForm(),
+  );
   const [uploading, setUploading] = useState(false);
   const [pendingAvatar, setPendingAvatar] = useState<{
     file: File;
@@ -222,31 +175,19 @@ export function PersonDetailPage() {
   }, [query.data]);
   const save = useMutation({
     mutationFn: async () => {
+      if (editLock.locked && (isCreating || !query.data?.mappedToMe))
+        throw new Error(EDIT_LOCK_MESSAGE);
       const payload = toPayload(form);
       if (isCreating) {
         const fullName = payload.fullName!;
         const gender = payload.gender!;
-        const createRelation: PersonCreateRelation | null =
-          relation.anchorPersonId
-            ? {
-                kind: relation.kind,
-                anchorPersonId: relation.anchorPersonId,
-                otherParentId:
-                  relation.kind === "CHILD"
-                    ? relation.otherParentId || null
-                    : null,
-                ...(relation.kind === "CHILD"
-                  ? { birthOrder: orderNumber(relation.birthOrder) }
-                  : relation.kind === "SPOUSE"
-                    ? {
-                        marriageStatus: relation.marriageStatus,
-                        marriageOrder: orderNumber(relation.marriageOrder),
-                      }
-                    : {}),
-              }
-            : null;
-        if (!createRelation && !creationPermissions?.isOwner)
-          throw new Error("Hãy chọn người thân để gắn thành viên mới vào cây");
+        if (!creationTree.data) throw new Error("Cây gia phả chưa tải xong, bạn thử lại nhé");
+        const { relation: createRelation, error } = relationToRequest(
+          creationTree.data,
+          relation,
+          form.gender,
+        );
+        if (error) throw new Error(error);
         const created = await withRuleWarnings(notice.confirm, (acceptWarnings) =>
           draftCreatePerson(treeId, {
             ...payload,
@@ -366,7 +307,6 @@ export function PersonDetailPage() {
         error instanceof Error ? error.message : "Vui lòng thử lại",
       ),
   });
-  const creationPermissions = creationTree.data?.permissions;
   /** Đổi Công khai/Riêng tư của một trường. */
   const togglePrivacy = (key: PersonPrivacyField) => togglePrivateField(key, setForm);
   /** Ảnh đại diện: tải lên rồi chờ bấm Lưu. Ảnh, tài liệu khác thêm ở mục tư liệu của hồ sơ. */
@@ -435,7 +375,9 @@ export function PersonDetailPage() {
               { label: "Thêm thành viên" },
             ]}
             headerClassName="z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8"
-          />
+          >
+            <DraftMenu treeId={treeId} requiresApproval={requiresApproval} />
+          </PageBreadcrumbBar>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <Link
               to={`/trees/${treeId}/members`}
@@ -455,7 +397,7 @@ export function PersonDetailPage() {
                 className={compactPrimaryButtonClass}
                 disabled={
                   creationMode === "new"
-                    ? save.isPending || !String(form.fullName ?? "").trim()
+                    ? editLock.locked || save.isPending || !String(form.fullName ?? "").trim()
                     : linkExistingPerson.isPending ||
                       !selectedCandidateIds.length
                 }
@@ -466,14 +408,16 @@ export function PersonDetailPage() {
                 }
               >
                 {creationMode === "new" ? (
-                  <Save size={16} />
+                  <Check size={16} />
                 ) : (
                   <Link2 size={16} />
                 )}
-                {save.isPending || linkExistingPerson.isPending
-                  ? "Đang thêm…"
-                  : creationMode === "new"
-                    ? "Tạo thành viên"
+                {creationMode === "new"
+                  ? save.isPending
+                    ? "Đang lưu…"
+                    : "Lưu"
+                  : linkExistingPerson.isPending
+                    ? "Đang thêm…"
                     : selectedCandidateIds.length
                       ? `Thêm ${selectedCandidateIds.length} thành viên`
                       : "Thêm vào gia phả"}
@@ -708,6 +652,8 @@ export function PersonDetailPage() {
                       graph={creationTree.data}
                       value={relation}
                       onChange={setRelation}
+                      newName={form.fullName}
+                      newGender={form.gender}
                     />
                   )}
                   <ProfileSections
@@ -809,8 +755,12 @@ export function PersonDetailPage() {
     );
   const person = query.data;
   const currentTree = person.visibleTrees.find((tree) => tree.id === treeId);
-  const canEdit = person.canEditProfile;
-  const hasActions = canEdit || person.canDelete;
+  // Hồ sơ của chính mình lưu thẳng (không qua bản nháp) nên không bị khóa.
+  const canEdit = person.canEditProfile && (!editLock.locked || person.mappedToMe);
+  const canDelete = person.canDelete && !editLock.locked;
+  // Bị khóa vì đang xem Bản gốc: vẫn hiện nút nhưng không bấm được.
+  const editLockedHere = person.canEditProfile && !canEdit;
+  const hasActions = person.canEditProfile || person.canDelete;
   const relatives = [...(currentTree?.relatives ?? [])].sort((left, right) => {
     const order = { PARENT: 0, SPOUSE: 1, CHILD: 2 };
     return order[left.role] - order[right.role];
@@ -841,6 +791,8 @@ export function PersonDetailPage() {
         >
           {(hasActions || !editing) && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
+              {/* Người tạo trong bản nháp không có ở bản gốc nên không cho chuyển chế độ xem ở đây. */}
+              {!editing && !draftPerson && <DraftMenu treeId={treeId} requiresApproval={requiresApproval} />}
               {!editing && (
                 <AskAiButton
                   treeId={treeId}
@@ -855,7 +807,16 @@ export function PersonDetailPage() {
                   personName={person.fullName}
                 />
               )}
-              {!canEdit ? null : editing ? (
+              {editLockedHere ? (
+                <button
+                  type="button"
+                  className={compactPrimaryButtonClass}
+                  disabled
+                  title={EDIT_LOCK_MESSAGE}
+                >
+                  <Edit3 size={16} /> Chỉnh sửa
+                </button>
+              ) : !canEdit ? null : editing ? (
                 <>
                   <button
                     type="button"
@@ -890,7 +851,8 @@ export function PersonDetailPage() {
                 <button
                   type="button"
                   className={compactDangerButtonClass}
-                  disabled={deletion.deleting}
+                  disabled={!canDelete || deletion.deleting}
+                  title={canDelete ? undefined : EDIT_LOCK_MESSAGE}
                   onClick={() =>
                     void deletion.request({
                       kind: "person",
@@ -908,11 +870,7 @@ export function PersonDetailPage() {
         </PageBreadcrumbBar>
         <PageHeading title="Hồ sơ thành viên" className="mb-5" />
         {(treeView.isDraft || draftPerson) && (
-          <div className="mb-5 grid justify-items-start gap-2 rounded-xl border border-neutral-400 bg-neutral-50 p-3 text-sm text-ink-soft">
-            <span>
-              Đang xem bản nháp. Thay đổi hồ sơ này vào bản nháp, xuất bản (hoặc được trưởng họ duyệt) mới ghi vào gia phả.
-              {person.mappedToMe && " Hồ sơ của chính bạn thì lưu thẳng, không qua bản nháp."}
-            </span>
+          <div className="mb-5 empty:hidden">
             <DraftChangeNote person={person} />
           </div>
         )}
@@ -1041,157 +999,5 @@ export function PersonDetailPage() {
         </div>
       </div>
     </main>
-  );
-}
-
-/**
- * Gắn người mới vào cây ngay khi tạo. Người không phải trưởng họ bắt buộc chọn,
- * và chỉ chọn được người trong nhánh mình quản lý.
- */
-function RelationPicker({
-  graph,
-  value,
-  onChange: setValue,
-}: {
-  graph: FamilyTreeGraph;
-  value: RelationValue;
-  onChange: (value: RelationValue) => void;
-}) {
-  // Đổi người thân thì điền lại số thứ tự gợi ý theo người thân mới.
-  const onChange = (next: RelationValue) =>
-    setValue(
-      next.kind !== value.kind ||
-        next.anchorPersonId !== value.anchorPersonId ||
-        next.otherParentId !== value.otherParentId
-        ? withSuggestedOrders(graph, next)
-        : next,
-    );
-  const suggestion = suggestedRelationOrder(graph, value);
-  const terms = useKinshipTerms();
-  const sets = permissionSets(graph.permissions);
-  const isOwner = graph.permissions.isOwner;
-  const allowed = value.kind === "PARENT" ? sets.parentEditable : sets.addRelative;
-  const anchors = graph.nodes.filter((person) => allowed.has(person.id));
-  const spouses = value.anchorPersonId
-    ? graph.edges
-        .filter(
-          (edge) =>
-            edge.type === "SPOUSE" &&
-            [edge.fromPersonId, edge.toPersonId].includes(value.anchorPersonId),
-        )
-        .map((edge) =>
-          edge.fromPersonId === value.anchorPersonId
-            ? edge.toPersonId
-            : edge.fromPersonId,
-        )
-        .map((id) => graph.nodes.find((person) => person.id === id))
-        .filter((person) => person !== undefined)
-    : [];
-  return (
-    <section className={`${surfaceCardClass} p-5`}>
-      <CardHeader Icon={GitFork} title="Vị trí trong cây" className="mb-2" />
-      <p className="mt-0 mb-4 text-sm text-ink-subtle">
-        {isOwner
-          ? "Gắn người mới với một người đã có. Để trống thì người mới là một nhánh riêng, chưa nối vào cây."
-          : "Chọn người thân trong nhánh bạn quản lý. Người mới sẽ thuộc nhánh của bạn."}
-      </p>
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className={formLabelClass}>
-          Quan hệ
-          <Select<RelationKind>
-            label="Quan hệ với người thân"
-            value={value.kind}
-            onChange={(kind) =>
-              onChange({ ...value, kind, anchorPersonId: "", otherParentId: "" })
-            }
-            options={[
-              {
-                value: "CHILD",
-                label: "Con của",
-                icon: Baby,
-                description: "Người mới là con của người thân",
-              },
-              {
-                value: "SPOUSE",
-                label: `${capitalize(terms.spouseWord)} của`,
-                icon: Heart,
-                description: `Người mới là ${terms.role("SPOUSE", "FEMALE")} hoặc ${terms.role("SPOUSE", "MALE")}`,
-              },
-              {
-                value: "PARENT",
-                label: `${capitalize(terms.parentWord)} của`,
-                icon: UsersRound,
-                description: `Người mới là ${terms.role("PARENT", "MALE")} hoặc ${terms.role("PARENT", "FEMALE")}`,
-              },
-            ]}
-          />
-        </div>
-        <div className={formLabelClass}>
-          Người thân {!isOwner && "*"}
-          <PersonPicker
-            label="Người thân"
-            persons={anchors}
-            value={value.anchorPersonId}
-            onChange={(anchorPersonId) =>
-              onChange({ ...value, anchorPersonId, otherParentId: "" })
-            }
-            allowClear
-            placeholder={isOwner ? "Không gắn (nhánh riêng)" : "Chọn người thân"}
-          />
-        </div>
-        {value.kind === "CHILD" && spouses.length > 0 && (
-          <div className={`${formLabelClass} md:col-span-2`}>
-            {capitalize(terms.parentWord)} còn lại
-            <PersonPicker
-              label={`${capitalize(terms.parentWord)} còn lại`}
-              persons={spouses}
-              value={value.otherParentId}
-              onChange={(otherParentId) => onChange({ ...value, otherParentId })}
-              allowClear
-              placeholder="Không chọn"
-            />
-          </div>
-        )}
-        {value.anchorPersonId && value.kind === "CHILD" && (
-          <label className={formLabelClass}>
-            Con thứ mấy
-            <OrderInput
-              value={value.birthOrder}
-              suggestion={suggestion}
-              onChange={(birthOrder) => onChange({ ...value, birthOrder })}
-            />
-            <span className="text-xs font-normal text-ink-muted">
-              Con lớn nhất là 1, đánh số riêng trong từng cặp {terms.parentWord}.
-            </span>
-          </label>
-        )}
-        {value.anchorPersonId && value.kind === "SPOUSE" && (
-          <>
-            <div className={formLabelClass}>
-              Trạng thái
-              <Select<MarriageStatus>
-                label="Trạng thái"
-                value={value.marriageStatus}
-                onChange={(marriageStatus) => onChange({ ...value, marriageStatus })}
-                options={marriageStatusOptions}
-              />
-            </div>
-            <label className={formLabelClass}>
-              Lần kết hôn (cặp thứ mấy)
-              <OrderInput
-                value={value.marriageOrder}
-                suggestion={suggestion}
-                onChange={(marriageOrder) => onChange({ ...value, marriageOrder })}
-              />
-            </label>
-          </>
-        )}
-      </div>
-      {!isOwner && !anchors.length && (
-        <p className="mt-3 mb-0 text-sm text-[#8d3d32]">
-          Bạn chưa có nhánh nào để thêm người. Hãy nhờ trưởng họ cấp quyền.
-        </p>
-      )}
-    </section>
   );
 }

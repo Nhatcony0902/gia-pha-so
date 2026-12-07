@@ -6,7 +6,11 @@ import type {
   PrimitiveRelationship,
   RelationshipInput,
 } from "@family-tree/shared-types";
-import { nextBirthOrder, nextMarriageOrder } from "@family-tree/shared-types/person";
+import {
+  maxBirthOrder,
+  nextBirthOrder,
+  nextMarriageOrder,
+} from "@family-tree/shared-types/person";
 import {
   Baby,
   Droplet,
@@ -28,7 +32,7 @@ import {
 } from "lucide-react";
 import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
 import { Avatar } from "../../components/ui/Avatar";
-import { Select } from "../../components/ui/Select";
+import { Select, type SelectOption } from "../../components/ui/Select";
 import { useKinshipTerms } from "../kinship/useKinship";
 import { LocationPicker } from "../location/LocationPicker";
 import {
@@ -88,11 +92,17 @@ export function OrderInput({
 
 export function DialogShell({
   title,
+  description,
+  actions,
   children,
   onClose,
   wide = false,
 }: {
   title: string;
+  /** Dòng mô tả ngắn dưới tiêu đề. */
+  description?: React.ReactNode;
+  /** Nút thao tác đặt cùng hàng với tiêu đề, trước nút đóng. */
+  actions?: React.ReactNode;
   children: React.ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -117,20 +127,28 @@ export function DialogShell({
         aria-labelledby="management-dialog-title"
       >
         <header className="mb-5 flex items-center justify-between gap-4">
-          <h2
-            id="management-dialog-title"
-            className="m-0 font-display text-2xl"
-          >
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-neutral-250 text-ink-strong"
-            aria-label="Đóng"
-          >
-            <X size={18} />
-          </button>
+          <div className="min-w-0">
+            <h2
+              id="management-dialog-title"
+              className="m-0 font-display text-2xl break-words"
+            >
+              {title}
+            </h2>
+            {description && (
+              <p className="m-0 mt-1 text-sm text-ink-subtle">{description}</p>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {actions}
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-neutral-250 text-ink-strong"
+              aria-label="Đóng"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
         {children}
       </section>
@@ -362,6 +380,24 @@ function suggestedOrder(
   return nextBirthOrder(others, parents, toPersonId);
 }
 
+/** Số lớn nhất được chọn cho "con thứ mấy" của người con trong dãy của tập cha mẹ mới. */
+function birthOrderLimit(
+  edges: readonly PrimitiveRelationship[],
+  fromPersonId: string,
+  toPersonId: string,
+  editingId?: string,
+) {
+  if (!fromPersonId || !toPersonId) return 1;
+  const others = edges.filter((edge) => edge.id !== editingId);
+  const parents = new Set(
+    others
+      .filter((edge) => edge.type === "PARENT_CHILD" && edge.toPersonId === toPersonId)
+      .map((edge) => edge.fromPersonId),
+  );
+  parents.add(fromPersonId);
+  return maxBirthOrder(others, parents, toPersonId);
+}
+
 export function RelationshipFormDialog({
   persons,
   edges = [],
@@ -395,6 +431,29 @@ export function RelationshipFormDialog({
     form.toPersonId,
     relationship?.id,
   );
+  // Con thứ mấy: chỉ chọn được 1..(số con đã có số trong dãy + 1). Quan hệ cũ chưa có số thì giữ
+  // được "Chưa rõ" để sửa thuộc tính khác không tự gán số.
+  const maxOrder = birthOrderLimit(
+    edges,
+    form.fromPersonId,
+    form.toPersonId,
+    relationship?.id,
+  );
+  const allowUnknown = Boolean(relationship) && relationship?.birthOrder == null;
+  const birthOrderValue =
+    form.birthOrder && Number(form.birthOrder) <= maxOrder
+      ? form.birthOrder
+      : allowUnknown && !form.birthOrder
+        ? ""
+        : String(maxOrder);
+  const birthOrderOptions: SelectOption<string>[] = [
+    ...(allowUnknown ? [{ value: "", label: "Chưa rõ" }] : []),
+    ...Array.from({ length: maxOrder }, (_, index) => ({
+      value: String(index + 1),
+      label: `Con thứ ${index + 1}`,
+      ...(index + 1 === maxOrder ? { description: "Sau cùng" } : {}),
+    })),
+  ];
   const [activeMemberSlot, setActiveMemberSlot] = useState<
     "fromPersonId" | "toPersonId"
   >("fromPersonId");
@@ -420,7 +479,7 @@ export function RelationshipFormDialog({
       ...(form.type === "PARENT_CHILD"
         ? {
             parentKind: form.parentKind,
-            birthOrder: number(form.birthOrder),
+            birthOrder: number(birthOrderValue),
           }
         : {
             marriageStatus: form.marriageStatus,
@@ -649,13 +708,16 @@ export function RelationshipFormDialog({
               </label>
               <label className={labelClass}>
                 Con thứ mấy (trong cặp {terms.parentWord})
-                <OrderInput
-                  value={form.birthOrder}
-                  suggestion={suggestion}
+                <Select<string>
+                  label="Con thứ mấy"
+                  value={birthOrderValue}
                   onChange={(birthOrder) => setForm({ ...form, birthOrder })}
+                  options={birthOrderOptions}
+                  disabled={!form.fromPersonId || !form.toPersonId}
                 />
                 <span className="text-xs font-normal text-ink-muted">
-                  Con lớn nhất là 1. Con với mỗi {terms.spouseWord} đánh số riêng từ 1.
+                  Con lớn nhất là 1, liền nhau. Chọn số đã có người thì người đó và các em lùi một số.
+                  Con với mỗi {terms.spouseWord} đánh số riêng từ 1.
                 </span>
               </label>
             </>

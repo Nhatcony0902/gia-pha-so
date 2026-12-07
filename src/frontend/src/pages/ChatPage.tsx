@@ -3,8 +3,6 @@ import {
   History,
   LoaderCircle,
   MessageSquarePlus,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -145,7 +143,6 @@ function ChatView({ session }: { session: ChatSession }) {
     );
 
   const info = context.data;
-  const outOfQuota = info.limits.remainingToday <= 0;
   const startNew = () => {
     speech.stop();
     session.startNew();
@@ -156,10 +153,6 @@ function ChatView({ session }: { session: ChatSession }) {
     if (conversationId === chat.conversationId) return;
     speech.stop();
     void session.openConversation(conversationId);
-  };
-  const toggleAutoRead = () => {
-    if (speech.status === "no-voice") session.setVoiceHint(true);
-    else speech.setAutoRead(!speech.autoRead);
   };
   const conversationList = (
     <ConversationList
@@ -195,30 +188,6 @@ function ChatView({ session }: { session: ChatSession }) {
           <History size={15} />
           <span className="hidden sm:inline">Lịch sử</span>
         </button>
-        {info.available && (
-          <span
-            className={`hidden rounded-full border px-2.5 py-1 text-xs font-semibold sm:inline ${outOfQuota ? "border-[#e2c58f] bg-[#fdf6e8] text-[#6d4c17]" : "border-border-default bg-surface text-ink-muted"}`}
-            title="Số câu hỏi còn lại hôm nay"
-          >
-            Còn {info.limits.remainingToday}/{info.limits.dailyQuestions} câu hôm nay
-          </span>
-        )}
-        {speech.status !== "unsupported" && (
-          <button
-            type="button"
-            className={`${compactSecondaryButtonClass} ${speech.autoRead ? "border-accent bg-[#f6ead3]" : ""}`}
-            onClick={toggleAutoRead}
-            aria-pressed={speech.autoRead}
-            title={
-              speech.autoRead
-                ? "Đang tự đọc câu trả lời. Bấm để tắt"
-                : "Tự đọc câu trả lời thành tiếng"
-            }
-          >
-            {speech.autoRead ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            <span className="hidden sm:inline">Tự đọc</span>
-          </button>
-        )}
         {chat.messages.length > 0 && (
           <button
             type="button"

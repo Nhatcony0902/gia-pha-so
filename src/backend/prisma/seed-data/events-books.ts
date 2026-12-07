@@ -9,7 +9,7 @@
  * - Tư liệu của sự kiện (ảnh, PDF), tư liệu kho gắn sự kiện, thông báo cho khách và người tạo.
  * - Cuốn gia phả PDF ở 6 gia phả, đủ khổ giấy, hướng sơ đồ, số đời, thứ tự phần, người tạo đã
  *   xóa tài khoản, tên dài 150 ký tự. File giả như content.ts: hiện trong danh sách, không tải được.
- * Không thêm gì vào họ Lê Đình (bộ câu hỏi chatbot) và Cây mẫu A, B, C (bộ test case).
+ * Không thêm gì vào Cây mẫu A, B, C (bộ test case). Họ Lê Đình: xem le-dinh-content.ts.
  * Không gửi thông báo mới cho truongho.tran@example.com (tài liệu ghi đúng 23 thông báo).
  */
 import {
@@ -43,11 +43,11 @@ import { U } from "./users.js";
 // ── Ngày tháng ──────────────────────────────────────────────────────────────
 
 /** Ngày giờ theo giờ máy chạy seed (như atDay). */
-const at = (year: number, month: number, day: number, hour = 9, minute = 0) =>
+export const at = (year: number, month: number, day: number, hour = 9, minute = 0) =>
   new Date(year, month - 1, day, hour, minute, 0, 0);
 
 /** Ngày dương của ngày giỗ `day/month` âm lịch trong năm âm `lunarYear`. */
-const lunarDay = (lunarYear: number, day: number, month: number, hour = 9, minute = 0) => {
+export const lunarDay = (lunarYear: number, day: number, month: number, hour = 9, minute = 0) => {
   const solar = anniversaryInYear(day, month, lunarYear);
   return at(solar.year, solar.month, solar.day, hour, minute);
 };
@@ -56,7 +56,7 @@ const lunarYearOf = (date: Date) =>
   solarToLunar(date.getDate(), date.getMonth() + 1, date.getFullYear()).year;
 
 /** Lần giỗ `day/month` âm lịch kế tiếp, cách lúc chạy seed ít nhất `minDays` ngày. */
-function nextLunar(now: Date, day: number, month: number, hour = 9, minDays = 1) {
+export function nextLunar(now: Date, day: number, month: number, hour = 9, minDays = 1) {
   const year = lunarYearOf(now);
   for (const lunarYear of [year - 1, year, year + 1, year + 2]) {
     const value = lunarDay(lunarYear, day, month, hour);
@@ -76,7 +76,7 @@ function lastLunar(now: Date, day: number, month: number, hour = 9, minDays = 1)
 }
 
 /** Ngày `day/month` dương lịch kế tiếp, cách lúc chạy seed ít nhất `minDays` ngày. */
-function nextSolar(now: Date, month: number, day: number, hour = 9, minDays = 1) {
+export function nextSolar(now: Date, month: number, day: number, hour = 9, minDays = 1) {
   for (const year of [now.getFullYear(), now.getFullYear() + 1]) {
     const value = at(year, month, day, hour);
     if (value.getTime() >= now.getTime() + minDays * DAY_MS) return value;
@@ -85,7 +85,7 @@ function nextSolar(now: Date, month: number, day: number, hour = 9, minDays = 1)
 }
 
 /** Mùng 1 Tết của năm âm lịch `lunarYear` (dương lịch, 0 giờ). */
-function tetOf(lunarYear: number) {
+export function tetOf(lunarYear: number) {
   const solar = lunarToSolar({ day: 1, month: 1, year: lunarYear, leap: false })!;
   return at(solar.year, solar.month, solar.day, 0);
 }
@@ -93,7 +93,7 @@ function tetOf(lunarYear: number) {
 const STEMS = ["Canh", "Tân", "Nhâm", "Quý", "Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ"];
 const BRANCHES = ["Thân", "Dậu", "Tuất", "Hợi", "Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi"];
 /** Tên năm âm lịch: 2026 → "Bính Ngọ". */
-const canChi = (year: number) => `${STEMS[year % 10]} ${BRANCHES[year % 12]}`;
+export const canChi = (year: number) => `${STEMS[year % 10]} ${BRANCHES[year % 12]}`;
 
 /** Chủ nhật đầu tiên / cuối cùng của tháng. */
 function firstSunday(year: number, month: number, hour: number, minute = 0) {

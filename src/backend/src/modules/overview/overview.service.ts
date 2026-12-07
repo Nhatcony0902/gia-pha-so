@@ -67,8 +67,9 @@ export class OverviewService {
             marriageOrder: true,
           },
         }),
+        // Sự kiện sắp tới do thành viên tổ chức (không gồm ngày sinh, ngày mất tự tạo).
         this.prisma.familyEvent.findMany({
-          where: { treeId, startAt: { gte: now } },
+          where: { treeId, startAt: { gte: now }, milestone: null },
           orderBy: { startAt: "asc" },
           take: UPCOMING_LIMIT,
           select: {

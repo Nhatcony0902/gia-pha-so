@@ -37,13 +37,11 @@ import {
   BOOK_NAME_MAX_LENGTH,
   type CreateBookFileDto,
 } from "./book.dto.js";
-import { cloudinaryVariant, fetchImages } from "./images.js";
+import { fetchImages, printableImageUrl } from "./images.js";
 import { renderBook, type BookTreeInfo } from "./pdf/render-book.js";
 
 /** Trên mức này PDF quá dày và tạo lâu, chặn cả tiến trình API. */
 export const BOOK_MAX_PERSONS = 3000;
-/** Tải ảnh tốn thời gian nhất, nên chỉ kèm ảnh cho chừng này người đầu tiên theo mã số. */
-export const BOOK_MAX_PHOTOS = 200;
 
 const AVATAR_TRANSFORM = "w_240,h_300,c_fill,g_face,f_jpg,q_80";
 const COVER_TRANSFORM = "w_1200,h_900,c_limit,f_jpg,q_85";
@@ -228,19 +226,20 @@ export class BookService {
       }),
     ]);
     const model = this.model(snapshot);
+    const range = model?.generationRange();
     return {
       treeName: tree.name,
       canManage: isAdmin,
       defaultRoot: model
         ? { personId: model.root.id, name: model.root.fullName }
         : null,
+      generationCount: range ? range.to - range.from + 1 : 0,
       availableSections: model
         ? availableSections(model, contentFlags(tree))
         : [],
       files: files.map(toBookFile),
       limits: {
         maxPersons: BOOK_MAX_PERSONS,
-        maxPhotos: BOOK_MAX_PHOTOS,
         minGenerations: BOOK_MIN_GENERATIONS,
         maxGenerations: BOOK_MAX_GENERATIONS,
         nameMaxLength: BOOK_NAME_MAX_LENGTH,
@@ -286,15 +285,14 @@ export class BookService {
       ? model.members
           .map((member) => {
             const url = member.person.avatarUrl
-              ? cloudinaryVariant(member.person.avatarUrl, AVATAR_TRANSFORM)
+              ? printableImageUrl(member.person.avatarUrl, AVATAR_TRANSFORM)
               : null;
             return url ? ([member.person.id, url] as [string, string]) : null;
           })
           .filter((entry) => entry !== null)
-          .slice(0, BOOK_MAX_PHOTOS)
       : [];
     const coverUrl = tree.coverUrl
-      ? cloudinaryVariant(tree.coverUrl, COVER_TRANSFORM)
+      ? printableImageUrl(tree.coverUrl, COVER_TRANSFORM)
       : null;
     const images = await fetchImages([
       ...(coverUrl ? [["cover", coverUrl] as [string, string]] : []),

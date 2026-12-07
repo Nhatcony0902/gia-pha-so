@@ -109,3 +109,93 @@ export function marriageOrderConflict(
   if (!edge) return null;
   return edge.fromPersonId === personId ? edge.toPersonId : edge.fromPersonId;
 }
+
+/**
+ * Các người con đã có số thứ tự trong dãy của tập cha mẹ `parentIds` (trừ `exceptChildId`),
+ * xếp theo số. Con chưa có số không tính.
+ */
+export function numberedSiblings(
+  edges: readonly OrderEdge[],
+  parentIds: Iterable<string>,
+  exceptChildId?: string,
+) {
+  return siblingsInSequence(edges, parentIds, exceptChildId)
+    .map((childId) => ({ childId, order: birthOrderOf(edges, childId) }))
+    .filter((item): item is { childId: string; order: number } => item.order !== null)
+    .sort((a, b) => a.order - b.order || a.childId.localeCompare(b.childId));
+}
+
+/**
+ * Số lớn nhất được chọn cho "con thứ mấy" của `childId` trong dãy `parentIds`: số con đã có số
+ * (trừ chính người đó) cộng 1. Dãy luôn bắt đầu từ 1 và liền nhau, nên chỉ chọn được 1..số này.
+ */
+export function maxBirthOrder(
+  edges: readonly OrderEdge[],
+  parentIds: Iterable<string>,
+  childId?: string,
+) {
+  return numberedSiblings(edges, parentIds, childId).length + 1;
+}
+
+/**
+ * Đặt `childId` làm con thứ `order` trong dãy `parentIds`: các con từ vị trí đó trở xuống lùi
+ * một số, và cả dãy được đánh lại liền nhau từ 1 (đang có số lẻ, ví dụ 1, 3, thì thành 1, 2).
+ * Trả về số mới của từng người con có số trong dãy (gồm `childId`), hoặc null nếu `order` không
+ * nằm trong 1..maxBirthOrder.
+ */
+export function placeInBirthSequence(
+  edges: readonly OrderEdge[],
+  parentIds: Iterable<string>,
+  childId: string,
+  order: number,
+): Map<string, number> | null {
+  const parents = [...parentIds];
+  const siblings = numberedSiblings(edges, parents, childId).map((item) => item.childId);
+  if (!Number.isInteger(order) || order < 1 || order > siblings.length + 1) return null;
+  siblings.splice(order - 1, 0, childId);
+  return new Map(siblings.map((id, index) => [id, index + 1]));
+}
+
+/** Các cặp đã có lần kết hôn của `personId` (trừ cặp với `exceptPartnerId`), xếp theo số. */
+export function numberedMarriages(
+  edges: readonly OrderEdge[],
+  personId: string,
+  exceptPartnerId?: string,
+) {
+  return spouseEdgesOf(edges, personId)
+    .map((edge) => ({
+      partnerId: edge.fromPersonId === personId ? edge.toPersonId : edge.fromPersonId,
+      order: edge.marriageOrder ?? null,
+    }))
+    .filter(
+      (item): item is { partnerId: string; order: number } =>
+        item.order !== null && item.partnerId !== exceptPartnerId,
+    )
+    .sort((a, b) => a.order - b.order || a.partnerId.localeCompare(b.partnerId));
+}
+
+/** Lần kết hôn lớn nhất chọn được cho một cặp mới của `personId`: số cặp đã có số cộng 1. */
+export function maxMarriageOrder(
+  edges: readonly OrderEdge[],
+  personId: string,
+  exceptPartnerId?: string,
+) {
+  return numberedMarriages(edges, personId, exceptPartnerId).length + 1;
+}
+
+/**
+ * Đặt cặp `personId` – `partnerId` làm lần kết hôn thứ `order` của `personId`: các cặp từ vị trí
+ * đó trở đi lùi một số, cả dãy liền nhau từ 1. Trả về số mới theo người vợ/chồng (gồm
+ * `partnerId`), hoặc null nếu `order` ngoài 1..maxMarriageOrder.
+ */
+export function placeInMarriageSequence(
+  edges: readonly OrderEdge[],
+  personId: string,
+  partnerId: string,
+  order: number,
+): Map<string, number> | null {
+  const partners = numberedMarriages(edges, personId, partnerId).map((item) => item.partnerId);
+  if (!Number.isInteger(order) || order < 1 || order > partners.length + 1) return null;
+  partners.splice(order - 1, 0, partnerId);
+  return new Map(partners.map((id, index) => [id, index + 1]));
+}

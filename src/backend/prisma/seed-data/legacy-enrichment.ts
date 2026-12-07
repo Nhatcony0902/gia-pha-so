@@ -4,8 +4,8 @@
  *
  * Họ Lê Đình là dữ liệu của bộ câu hỏi đánh giá chatbot (src/modules/ai/eval/questions.ts), nên ở
  * đây KHÔNG đổi: họ tên, giới tính, ngày sinh, ngày mất, nghề nghiệp, quê quán, nơi ở, nơi an táng,
- * tiểu sử, quan hệ, tài khoản; không thêm người, sự kiện, tư liệu hay tộc ước (Q15–Q17, Q34, Q37,
- * Q44, Q45, Q48 dựa vào đúng số liệu hiện có). Chỉ thêm nơi sinh, nơi mất, chức danh, số điện thoại,
+ * tiểu sử, quan hệ, tài khoản; không thêm người hay tộc ước (Q15–Q17, Q34, Q37, Q45 dựa vào đúng
+ * số liệu hiện có). Sự kiện, tư liệu ở le-dinh-content.ts. Chỉ thêm nơi sinh, nơi mất, chức danh, số điện thoại,
  * ghi chú, tên thường gọi, ảnh đại diện, tọa độ nơi ở; trường Riêng tư chỉ chọn trong số các
  * trường chatbot không dùng để trả lời (phone, address, notes, title, birthPlace, deathPlace).
  * Tên thường gọi không chứa "Bảo", "Hoàng", "Lê Đình" (Q27, Q30, Q34).

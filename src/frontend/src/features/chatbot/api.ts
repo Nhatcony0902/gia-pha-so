@@ -52,9 +52,6 @@ export const deleteConversation = (treeId: string, conversationId: string) =>
     `${conversationsPath(treeId)}/${encodeURIComponent(conversationId)}`,
   );
 
-export const deleteAllConversations = (treeId: string) =>
-  apiDelete<{ deleted: number }>(conversationsPath(treeId));
-
 /** 👍 / 👎 cho một câu trả lời, null là bỏ phản hồi. */
 export const setChatFeedback = (
   treeId: string,

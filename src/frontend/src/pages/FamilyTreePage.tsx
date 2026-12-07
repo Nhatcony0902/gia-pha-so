@@ -15,9 +15,16 @@ import {
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar } from "../components/PageHeader";
 import { draftCreateRelationship, draftUpdateRelationship } from "../features/drafts/api";
-import { DraftBar } from "../features/drafts/DraftBar";
+import { DraftMenu } from "../features/drafts/DraftBar";
 import { draftChangesOf } from "../features/drafts/marks";
-import { refreshDraft, usePersonDetail, useTreeGraph } from "../features/drafts/view";
+import {
+  EDIT_LOCK_MESSAGE,
+  refreshDraft,
+  useEditLock,
+  usePersonDetail,
+  useTreeGraph,
+  viewHref,
+} from "../features/drafts/view";
 import { useDeletion } from "../features/family-tree/useDeletion";
 import {
   canEditRelationship,
@@ -82,16 +89,21 @@ export function FamilyTreePage({
   const treeView = graph.view;
   const detail = usePersonDetail(treeId, selectedId);
   const draftChanges = draftChangesOf(graph.data);
-  const readOnly = Boolean(graph.data && "readOnly" in graph.data && graph.data.readOnly);
+  // Đã có bản nháp mà đang xem Bản gốc: khóa mọi thao tác sửa, chỉ sửa tiếp ở Bản nháp.
+  const editLock = useEditLock(treeId);
+  const readOnly =
+    editLock.locked || Boolean(graph.data && "readOnly" in graph.data && graph.data.readOnly);
   const terms = useKinshipTerms();
   const myKinship = useMyKinship(graph.data);
   const saveRelationship = useMutation({
-    mutationFn: (input: RelationshipInput) =>
-      withRuleWarnings(notice.confirm, (acceptWarnings) =>
+    mutationFn: async (input: RelationshipInput) => {
+      if (editLock.locked) throw new Error(EDIT_LOCK_MESSAGE);
+      return withRuleWarnings(notice.confirm, (acceptWarnings) =>
         relationshipEditor === "new" || !relationshipEditor
           ? draftCreateRelationship(treeId, { ...input, acceptWarnings })
           : draftUpdateRelationship(treeId, relationshipEditor.id, { ...input, acceptWarnings }),
-      ),
+      );
+    },
     onSuccess: () => {
       void refreshDraft(client, treeId);
       setRelationshipEditor(null);
@@ -306,6 +318,11 @@ export function FamilyTreePage({
   const isOwner = permissions.isOwner;
   const canAddPerson = !readOnly && (isOwner || sets.addRelative.size > 0);
   const canAddRelationship = !readOnly && (isOwner || sets.structure.size > 0);
+  // Nút ở đầu trang vẫn hiện (bị khóa, có giải thích) khi chỉ vì đang xem Bản gốc mà có bản nháp.
+  const graphReadOnly = Boolean("readOnly" in graph.data && graph.data.readOnly);
+  const showAddPerson = !graphReadOnly && (isOwner || sets.addRelative.size > 0);
+  const showAddRelationship = !graphReadOnly && (isOwner || sets.structure.size > 0);
+  const lockTitle = (title: string) => (editLock.locked ? EDIT_LOCK_MESSAGE : title);
   const relationshipEditable = (relationship: PrimitiveRelationship) =>
     !readOnly &&
     draftChanges?.relationships[relationship.id]?.mark !== "REMOVED" &&
@@ -317,7 +334,7 @@ export function FamilyTreePage({
         sets.structure.has(selectedRelationship.second.id)
     : false;
   return (
-    <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_auto_minmax(0,1fr)] bg-surface-page text-ink">
+    <main className="relative grid h-[calc(100vh-var(--app-header-h))] grid-rows-[auto_minmax(0,1fr)] bg-surface-page text-ink">
       <PageBreadcrumbBar
         headerClassName="@container z-3 border-b border-border-default bg-surface-soft px-5"
         contentClassName="w-full min-w-0 justify-between gap-4"
@@ -347,6 +364,11 @@ export function FamilyTreePage({
             )}
           </div>
           <div className="flex items-center gap-2">
+            <DraftMenu
+              treeId={treeId}
+              requiresApproval={permissions.requiresApproval}
+              onSelect={(id) => selectPerson(id)}
+            />
             {canExport && activeTab !== "tree" && !treeView.isDraft && (
               <button
                 type="button"
@@ -379,43 +401,47 @@ export function FamilyTreePage({
                 <span className="whitespace-nowrap @max-[44rem]:sr-only">Xuất ảnh</span>
               </button>
             )}
-            {canAddPerson && activeTab !== "relationships" && (
+            {showAddPerson && activeTab !== "relationships" && (
               <button
                 type="button"
                 className={compactSecondaryButtonClass}
-                onClick={() => setImportOpen(true)}
-                title="AI đọc ảnh hoặc PDF gia phả để liệt kê người và quan hệ"
+                disabled={!canAddPerson}
+                onClick={() => canAddPerson && setImportOpen(true)}
+                title={lockTitle("AI đọc ảnh hoặc PDF gia phả để liệt kê người và quan hệ")}
               >
                 <ScanText size={16} />
                 <span className="whitespace-nowrap @max-[44rem]:sr-only">Nhập từ ảnh, PDF</span>
               </button>
             )}
-            {canAddPerson && activeTab !== "relationships" && (
+            {showAddPerson && activeTab !== "relationships" && (
               <button
                 type="button"
-                title="Thêm thành viên"
+                title={lockTitle("Thêm thành viên")}
                 className={compactPrimaryButtonClass}
+                disabled={!canAddPerson}
                 onClick={() =>
-                  isOwner
+                  !canAddPerson
+                    ? undefined
+                    : isOwner
                     ? setPersonChoiceOpen(true)
-                    : navigate(`/trees/${treeId}/persons/new?mode=new`)
+                    : navigate(viewHref(`/trees/${treeId}/persons/new?mode=new`, treeView))
                 }
               >
                 <Plus size={16} />
                 <span className="whitespace-nowrap @max-[44rem]:sr-only">Thêm thành viên</span>
               </button>
             )}
-            {canAddRelationship && activeTab !== "members" && (
+            {showAddRelationship && activeTab !== "members" && (
               <button
                 type="button"
                 className={compactPrimaryButtonClass}
-                onClick={() => setRelationshipEditor("new")}
-                disabled={graph.data.nodes.length < 2}
-                title={
+                onClick={() => canAddRelationship && setRelationshipEditor("new")}
+                disabled={!canAddRelationship || graph.data.nodes.length < 2}
+                title={lockTitle(
                   graph.data.nodes.length < 2
                     ? "Cần ít nhất hai thành viên để tạo quan hệ"
-                    : "Thêm quan hệ"
-                }
+                    : "Thêm quan hệ",
+                )}
               >
                 <Plus size={16} />
                 <span className="whitespace-nowrap @max-[44rem]:sr-only">Thêm quan hệ</span>
@@ -424,13 +450,7 @@ export function FamilyTreePage({
           </div>
         </div>
       </PageBreadcrumbBar>
-      <DraftBar
-        treeId={treeId}
-        requiresApproval={permissions.requiresApproval}
-        onSelect={(id) => selectPerson(id)}
-      />
-      {/* Luôn ở hàng thứ ba (1fr): không có bản nháp thì DraftBar trả null, nội dung không được lùi lên hàng auto. */}
-      <div className="relative row-start-3 grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
+      <div className="relative row-start-2 grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
         {activeTab === "tree" ? (
           <section
             className={`relative min-h-0 min-w-0 transition-[margin-right] duration-250 ${selectedOpen ? "min-[801px]:mr-92" : ""}`}
@@ -521,7 +541,8 @@ export function FamilyTreePage({
           onClose={() => setPersonChoiceOpen(false)}
           onSelect={(mode) => {
             setPersonChoiceOpen(false);
-            navigate(`/trees/${treeId}/persons/new?mode=${mode}`);
+            // Giữ chế độ xem: đang ở Bản nháp thì trang thêm người cũng ở Bản nháp.
+            navigate(viewHref(`/trees/${treeId}/persons/new?mode=${mode}`, treeView));
           }}
         />
       )}
