@@ -20,8 +20,8 @@ import {
   type DemoVideo,
   type SeedEnv,
 } from "./helpers.js";
-import { A, TREE_A } from "./sample-trees.js";
-import { P, PHAM, T, TRAN } from "./scenario-trees.js";
+import { TREE_A } from "./sample-trees.js";
+import { P, PHAM, TRAN } from "./scenario-trees.js";
 import { U } from "./users.js";
 
 export const EVENTS = {
@@ -294,10 +294,6 @@ export type AssetSeed = {
   sortOrder?: number;
   linkSiteName?: string;
   linkImageUrl?: string;
-  /** Người có trong tư liệu. */
-  people?: string[];
-  /** Sự kiện được gắn (với tư liệu của kho). */
-  events?: string[];
   /** Ngày tải lên, tính lùi từ lúc chạy seed. Bỏ qua nếu có `createdAt`. */
   createdDaysAgo: number;
   createdAt?: Date;
@@ -339,7 +335,6 @@ function assetSeeds(): AssetSeed[] {
       description: "Cụ An, cụ Hoa và các con chụp ở Hải Hậu.",
       image: "couple",
       takenAt: new Date(1965, 0, 1),
-      people: [A.an, A.hoa],
       createdDaysAgo: 30,
     },
     {
@@ -352,8 +347,6 @@ function assetSeeds(): AssetSeed[] {
       description: "Chụp tháng 3 năm 2024, mái ngói đã xuống cấp.",
       image: "sample",
       takenAt: new Date(2024, 2, 1),
-      people: [P.huy],
-      events: [EVENTS.phamCeremony],
       createdDaysAgo: 250,
     },
     {
@@ -366,7 +359,6 @@ function assetSeeds(): AssetSeed[] {
       description: "Ảnh chụp khoảng năm 1960, bản gốc đã ố vàng.",
       image: "couple",
       takenAt: new Date(1960, 0, 1),
-      people: [P.tien, P.duyen],
       createdDaysAgo: 240,
     },
     {
@@ -378,7 +370,6 @@ function assetSeeds(): AssetSeed[] {
       title: "Bà Lành thời trẻ",
       image: "woman",
       takenAt: new Date(1965, 5, 1),
-      people: [P.lanh],
       createdDaysAgo: 120,
     },
     {
@@ -459,7 +450,6 @@ function assetSeeds(): AssetSeed[] {
       uploadedById: U.phamOwner,
       title: "Cắt băng khánh thành",
       image: "mountain",
-      people: [P.huy, P.khanh],
       createdDaysAgo: 199,
     },
     {
@@ -481,7 +471,6 @@ function assetSeeds(): AssetSeed[] {
       uploadedById: U.phamKhanh,
       title: "Video lễ cưới",
       url: DEMO_VIDEO_URL,
-      people: [P.khanh, P.linh],
       createdDaysAgo: 150,
     },
     {
@@ -542,7 +531,6 @@ function assetSeeds(): AssetSeed[] {
       title: "Nhà thờ chi họ Trần ở Kim Sơn",
       image: "kitten",
       takenAt: new Date(2025, 0, 26),
-      people: [T.hieu, T.hung],
       createdDaysAgo: 100,
     },
     {
@@ -566,7 +554,6 @@ function assetSeeds(): AssetSeed[] {
       url: "https://en.wikipedia.org/wiki/Coronation_of_Charles_III_and_Camilla",
       linkSiteName: "Wikipedia",
       linkImageUrl: demoImageUrl("horses"),
-      events: [EVENTS.royalCoronation],
       createdDaysAgo: 300,
     },
     {
@@ -577,7 +564,6 @@ function assetSeeds(): AssetSeed[] {
       uploadedById: "seed-user-admin",
       title: "Ảnh minh họa lâu đài Windsor",
       image: "horses",
-      people: ["seed-person-charles", "seed-person-camilla"],
       createdDaysAgo: 300,
     },
   ];
@@ -637,7 +623,7 @@ function checkAsset(asset: AssetSeed) {
   if (!ok) throw new Error(`Seed: tư liệu ${asset.id} sai nguồn ${asset.source}`);
 }
 
-/** Ghi tư liệu, người và sự kiện được gắn theo id cố định (chạy lại seed thì ghi đè). */
+/** Ghi tư liệu theo id cố định (chạy lại seed thì ghi đè). */
 export async function writeAssets(env: SeedEnv, assets: AssetSeed[]) {
   const { prisma, now } = env;
   assets.forEach(checkAsset);
@@ -645,23 +631,12 @@ export async function writeAssets(env: SeedEnv, assets: AssetSeed[]) {
   const BATCH = 200;
   for (let start = 0; start < assets.length; start += BATCH) {
     const batch = assets.slice(start, start + BATCH);
-    const ids = batch.map((asset) => asset.id);
-    await prisma.$transaction([
-      ...batch.map((asset) => {
+    await prisma.$transaction(
+      batch.map((asset) => {
         const data = assetData(asset, now);
         return prisma.asset.upsert({ where: { id: asset.id }, update: data, create: { id: asset.id, ...data } });
       }),
-      prisma.assetPerson.deleteMany({ where: { assetId: { in: ids } } }),
-      prisma.assetPerson.createMany({
-        data: batch.flatMap((asset) => (asset.people ?? []).map((personId) => ({ assetId: asset.id, personId }))),
-        skipDuplicates: true,
-      }),
-      prisma.assetEvent.deleteMany({ where: { assetId: { in: ids } } }),
-      prisma.assetEvent.createMany({
-        data: batch.flatMap((asset) => (asset.events ?? []).map((eventId) => ({ assetId: asset.id, eventId }))),
-        skipDuplicates: true,
-      }),
-    ]);
+    );
   }
 }
 
@@ -724,7 +699,7 @@ async function seedAssets(env: SeedEnv) {
 
   const albums = [
     { id: "seed-album-a-gia-dinh", treeId: TREE_A.id, name: "Ảnh gia đình", description: "Album của Cây mẫu A.", cover: ASSETS.aFamily, assets: [ASSETS.aFamily], createdById: U.owner, days: 29 },
-    { id: "seed-album-pham-khanh-thanh", treeId: PHAM.id, name: "Lễ khánh thành nhà thờ họ", description: "Ảnh trước và sau khi trùng tu, ngày khánh thành.", cover: ASSETS.phamEvent1, assets: [ASSETS.phamEvent1, ASSETS.phamEvent2, ASSETS.phamHallBefore], createdById: U.phamOwner, days: 198 },
+    { id: "seed-album-pham-khanh-thanh", treeId: PHAM.id, name: "Lễ khánh thành nhà thờ họ", description: "Ảnh trước và sau khi trùng tu, ngày khánh thành.", cover: ASSETS.phamHallBefore, assets: [ASSETS.phamHallBefore], createdById: U.phamOwner, days: 198 },
     { id: "seed-album-pham-anh-xua", treeId: PHAM.id, name: "Ảnh xưa của dòng họ", description: "Ảnh, tài liệu trước năm 1970.", cover: ASSETS.phamFounders, assets: [ASSETS.phamFounders, ASSETS.phamLanhYoung, ASSETS.phamPdf, ASSETS.phamVideo], createdById: U.phamOwner, days: 170 },
     { id: "seed-album-pham-trong", treeId: PHAM.id, name: "Album trống", createdById: U.phamKhanh, assets: [] as string[], days: 3 },
     { id: "seed-album-tran-nha-tho", treeId: TRAN.id, name: "Nhà thờ chi họ", cover: ASSETS.tranHall, assets: [ASSETS.tranHall], createdById: U.tranHung, days: 99 },

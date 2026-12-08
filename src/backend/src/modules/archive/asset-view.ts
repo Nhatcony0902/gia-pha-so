@@ -30,8 +30,6 @@ export const assetInclude = (treeId: string | null) =>
   ({
     uploadedBy: { select: { id: true, name: true } },
     event: { select: { id: true, title: true, createdById: true } },
-    people: { select: { personId: true } },
-    events: { select: { event: { select: { id: true, title: true } } } },
     albums: treeId
       ? { where: { album: { treeId } }, select: { albumId: true } }
       : { select: { albumId: true }, take: 0 },
@@ -67,7 +65,6 @@ export function isProfileOwner(asset: AssetCore, viewer: AssetViewer) {
  * - OWNER: sửa, xóa mọi tư liệu của kho và sự kiện; xóa được cả tư liệu hồ sơ đang hiện trong gia
  *   phả, nhưng không sửa và không ẩn/hiện thay chủ hồ sơ.
  * - Người tạo sự kiện: xóa mọi tư liệu của sự kiện đó (khách mời đã nhận lời cũng tải lên được).
- * - Gắn người, sự kiện: chỉ tư liệu của kho, người tải lên hoặc OWNER.
  */
 export function assetPermissions(asset: AssetCore, viewer: AssetViewer) {
   const mine = asset.uploadedById === viewer.userId;
@@ -82,7 +79,6 @@ export function assetPermissions(asset: AssetCore, viewer: AssetViewer) {
     canEdit,
     canDelete: canEdit || owner || eventCreator,
     canChangeVisibility: profileOwner,
-    canTag: asset.source === "ARCHIVE" && (mine || owner),
   };
 }
 
@@ -110,6 +106,25 @@ export function visibleInTree(
         source: "PROFILE",
         owner: { memberships: { some: { treeId, personId: { not: null } } } },
         OR: [{ isVisible: true }, { ownerUserId: userId }],
+      },
+    ],
+  };
+}
+
+/**
+ * Tư liệu liệt kê trong kho lưu trữ của gia phả (danh sách, thống kê, album, chatbot): như
+ * `visibleInTree` nhưng tư liệu hồ sơ Riêng tư không bao giờ hiện, kể cả với chủ hồ sơ (họ xem
+ * và sửa ở trang hồ sơ).
+ */
+export function listedInTree(treeId: string): Prisma.AssetWhereInput {
+  return {
+    OR: [
+      { source: { in: ["ARCHIVE", "EVENT"] }, treeId },
+      { source: "PROFILE", isVisible: true, person: { familyTrees: { some: { treeId } } } },
+      {
+        source: "PROFILE",
+        isVisible: true,
+        owner: { memberships: { some: { treeId, personId: { not: null } } } },
       },
     ],
   };
@@ -143,14 +158,7 @@ export async function assetViews(
     row.personId ?? row.owner?.memberships[0]?.personId ?? null;
   let names = new Map<string, LinkedPerson>();
   if (viewer.treeId)
-    names = await linkedPersons(
-      db,
-      viewer.treeId,
-      rows.flatMap((row) => [
-        ownerPersonOf(row),
-        ...row.people.map((tag) => tag.personId),
-      ]),
-    );
+    names = await linkedPersons(db, viewer.treeId, rows.map(ownerPersonOf));
   return rows.map((row) => {
     const ownerPersonId = ownerPersonOf(row);
     return {
@@ -182,10 +190,6 @@ export async function assetViews(
       uploadedBy: row.uploadedBy,
       event: row.event ? { id: row.event.id, title: row.event.title } : null,
       person: ownerPersonId ? (names.get(ownerPersonId) ?? null) : null,
-      people: row.people
-        .map((tag) => names.get(tag.personId))
-        .filter((person): person is LinkedPerson => Boolean(person)),
-      events: row.events.map((tag) => tag.event),
       albumIds: row.albums.map((album) => album.albumId),
       ...assetPermissions(row, viewer),
     };

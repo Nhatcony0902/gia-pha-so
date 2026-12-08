@@ -156,8 +156,6 @@ export type SnapshotAsset = {
   eventTitle: string | null;
   /** Hồ sơ chứa tư liệu (PROFILE), hoặc null. */
   profilePersonId: string | null;
-  /** Người được gắn trong tư liệu (có trong gia phả này). */
-  taggedPersonIds: string[];
   albumIds: string[];
   uploadedByName: string | null;
 };

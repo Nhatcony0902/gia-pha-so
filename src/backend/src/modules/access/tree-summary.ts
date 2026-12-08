@@ -1,9 +1,10 @@
 import type { FamilyTreeSummary, GeoPoint } from "@family-tree/shared-types";
 import type { TreeRole, TreeStatus, TreeVisibility } from "@prisma/client";
 
-/** Kèm số người và Membership của chính user, dùng cho `treeSummary`. */
+/** Kèm số người, người tạo và Membership của chính user, dùng cho `treeSummary`. */
 export const summaryInclude = (userId: string) => ({
   _count: { select: { persons: true } },
+  createdBy: { select: { id: true, name: true } },
   memberships: {
     where: { userId },
     select: {
@@ -38,6 +39,7 @@ export function treeSummary(tree: {
   status: TreeStatus;
   updatedAt: Date;
   _count: { persons: number };
+  createdBy: { id: string; name: string };
   memberships: {
     role: TreeRole;
     personId: string | null;
@@ -58,6 +60,7 @@ export function treeSummary(tree: {
     location: treeLocation(tree),
     personCount: tree._count.persons,
     updatedAt: tree.updatedAt.toISOString(),
+    createdBy: { id: tree.createdBy.id, name: tree.createdBy.name },
     myRole: membership?.role ?? "GUEST",
     visibility: tree.visibility,
     myPersonId: membership?.personId ?? null,

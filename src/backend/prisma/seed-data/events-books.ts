@@ -37,7 +37,7 @@ import {
   type SeedEnv,
 } from "./helpers.js";
 import { buildLargeTree, HOANG } from "./large-tree.js";
-import { D, DANG, P, PHAM, T, TRAN, VU } from "./scenario-trees.js";
+import { DANG, PHAM, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
 // ── Ngày tháng ──────────────────────────────────────────────────────────────
@@ -931,19 +931,19 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
   const bin = daysSince(at(2025, 10, 20));
   return [
     // Giỗ ông Minh: 3 ảnh và văn khấn PDF.
-    image("seed-asset-pham-ev-gio-minh-1", PHAM.id, E.phamGioOngMinh, U.phamOwner, "sample", minh, { title: "Bàn thờ ông Minh", people: [P.minh] }),
-    image("seed-asset-pham-ev-gio-minh-2", PHAM.id, E.phamGioOngMinh, U.phamKhanh, "lady", minh, { title: "Bà Lành dâng hương", people: [P.lanh] }),
+    image("seed-asset-pham-ev-gio-minh-1", PHAM.id, E.phamGioOngMinh, U.phamOwner, "sample", minh, { title: "Bàn thờ ông Minh" }),
+    image("seed-asset-pham-ev-gio-minh-2", PHAM.id, E.phamGioOngMinh, U.phamKhanh, "lady", minh, { title: "Bà Lành dâng hương" }),
     image("seed-asset-pham-ev-gio-minh-3", PHAM.id, E.phamGioOngMinh, U.phamKhanh, "mountain", minh),
     pdf("seed-asset-pham-ev-gio-minh-van-khan", PHAM.id, E.phamGioOngMinh, U.phamOwner, "Văn khấn giỗ ông Phạm Quang Minh.pdf", minh + 3),
     // Khuyến học: 4 ảnh và danh sách khen thưởng.
-    image("seed-asset-pham-ev-khuyen-hoc-1", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "bike", scholarship, { title: "Trao thưởng cho các cháu", people: [P.huy, P.khanh] }),
+    image("seed-asset-pham-ev-khuyen-hoc-1", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "bike", scholarship, { title: "Trao thưởng cho các cháu" }),
     image("seed-asset-pham-ev-khuyen-hoc-2", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "beach", scholarship),
     image("seed-asset-pham-ev-khuyen-hoc-3", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "horses", scholarship),
     image("seed-asset-pham-ev-khuyen-hoc-4", PHAM.id, E.phamKhuyenHoc, U.phamOwner, "sample", scholarship, { title: "Ảnh tập thể" }),
     pdf("seed-asset-pham-ev-khuyen-hoc-danh-sach", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "Danh sách con cháu được khen thưởng 2025.pdf", scholarship + 2),
     // Sinh nhật bé Bin, Thanh minh.
-    image("seed-asset-pham-ev-bin-1", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "kitten", bin, { title: "Bin thổi nến", people: [P.bach] }),
-    image("seed-asset-pham-ev-bin-2", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "couple", bin, { people: [P.khanh, P.linh, P.bach] }),
+    image("seed-asset-pham-ev-bin-1", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "kitten", bin, { title: "Bin thổi nến" }),
+    image("seed-asset-pham-ev-bin-2", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "couple", bin),
     image("seed-asset-pham-ev-thanh-minh", PHAM.id, E.phamThanhMinh, U.phamKhanh, "mountain", daysSince(at(2026, 4, 5))),
     // Kho lưu trữ: thư mời gắn với giỗ cụ bà Duyên.
     {
@@ -955,16 +955,14 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
       title: "Thư mời dự giỗ cụ bà Ngô Thị Duyên",
       description: "Bản PDF gửi các chi, kèm sơ đồ đường về nhà thờ họ.",
       url: DEMO_PDF_URL,
-      people: [P.duyen],
-      events: [E.phamGioBaDuyen],
       createdDaysAgo: 3,
     },
     // Họ Trần.
-    image("seed-asset-tran-ev-cuoi-1", TRAN.id, E.tranCuoiHung, U.tranOwner, "couple", 90, { title: "Cô dâu chú rể", people: [T.hung, T.ha] }),
-    image("seed-asset-tran-ev-cuoi-2", TRAN.id, E.tranCuoiHung, U.tranHung, "woman", 90, { people: [T.ha] }),
+    image("seed-asset-tran-ev-cuoi-1", TRAN.id, E.tranCuoiHung, U.tranOwner, "couple", 90, { title: "Cô dâu chú rể" }),
+    image("seed-asset-tran-ev-cuoi-2", TRAN.id, E.tranCuoiHung, U.tranHung, "woman", 90),
     pdf("seed-asset-tran-ev-hop-bien-ban", TRAN.id, E.tranHopDauXuan, U.tranOwner, "Biên bản họp họ đầu xuân Bính Ngọ.pdf", daysSince(at(2026, 2, 22))),
     // Họ Đặng: tên tư liệu có thẻ HTML.
-    image("seed-asset-dang-ev-html", DANG.id, E.dangHtml, U.dangOwner, "bike", 1, { title: "Ảnh <b>đậm</b> & \"nháy\"", people: [D.dam, D.ut] }),
+    image("seed-asset-dang-ev-html", DANG.id, E.dangHtml, U.dangOwner, "bike", 1, { title: "Ảnh <b>đậm</b> & \"nháy\"" }),
     // Hoàng gia Anh.
     image("seed-asset-royal-ev-jubilee", ROYAL_TREE_ID, E.royalJubilee, adminId, "horses", 300, { title: "Duyệt binh ngày khai mạc" }),
     {
@@ -976,8 +974,6 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
       title: "Platinum Jubilee of Elizabeth II",
       url: "https://en.wikipedia.org/wiki/Platinum_Jubilee_of_Elizabeth_II",
       linkSiteName: "Wikipedia",
-      events: [E.royalJubilee, E.royalFuneral],
-      people: ["seed-person-elizabeth"],
       createdDaysAgo: 300,
     },
   ];

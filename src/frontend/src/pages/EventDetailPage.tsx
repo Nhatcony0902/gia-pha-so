@@ -33,12 +33,14 @@ import {
   UserRound,
   Users,
   X,
+  CheckCheck,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { useActiveTree } from "../components/navigation/useActiveTree";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { SelectionBar, selectionIconButtonClass } from "../components/SelectionBar";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import {
   addEventGuests,
@@ -69,7 +71,11 @@ import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
 import { localDateTimeText } from "../features/ai-assist/assist-context";
 import { deleteAsset, getArchive } from "../features/archive/api";
 import { assetTitle, documentIcon, fileSize } from "../features/archive/asset-utils";
-import { AssetTile } from "../features/archive/AssetTile";
+import {
+  AssetTile,
+  selectedRowClass,
+  selectRowDotClass,
+} from "../features/archive/AssetTile";
 import { AssetViewer } from "../features/archive/AssetViewer";
 import { LocationMap } from "../features/location/LocationMap";
 import { LocationPicker } from "../features/location/LocationPicker";
@@ -632,6 +638,7 @@ export function EventDetailPage() {
   const selectableAssets = assets.filter((asset) => asset.canDelete);
   const selectedAssets = selectableAssets.filter((asset) => selectedIds.has(asset.id));
   const selecting = selectedAssets.length > 0;
+  const clearSelectedAssets = useCallback(() => setSelectedIds(new Set()), []);
   const toggleAsset = (id: string) =>
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -1454,62 +1461,52 @@ export function EventDetailPage() {
           }
         />
       )}
+      {selecting && (
+        <SelectionBar count={selectedAssets.length} onClear={clearSelectedAssets}>
+          {selectableAssets.length > selectedAssets.length && (
+            <button
+              type="button"
+              className={selectionIconButtonClass}
+              disabled={removingAssets}
+              onClick={() => setSelectedIds(new Set(selectableAssets.map((asset) => asset.id)))}
+              aria-label="Chọn tất cả"
+              title="Chọn tất cả"
+            >
+              <CheckCheck size={18} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`${selectionIconButtonClass} hover:text-[#a33d32]`}
+            disabled={removingAssets}
+            onClick={() => void removeSelectedAssets()}
+            aria-label="Xóa các mục đã chọn"
+            title="Xóa"
+          >
+            <Trash2 size={18} />
+          </button>
+        </SelectionBar>
+      )}
       <div className="mb-4 flex min-h-9 flex-wrap items-center justify-between gap-3">
-        {selecting ? (
-          <>
-            <p className="m-0 text-sm font-bold text-ink">Đã chọn {selectedAssets.length} mục</p>
-            <div className="flex flex-wrap gap-2">
-              {selectableAssets.length > selectedAssets.length && (
-                <button
-                  type="button"
-                  className={compactSecondaryButtonClass}
-                  disabled={removingAssets}
-                  onClick={() =>
-                    setSelectedIds(new Set(selectableAssets.map((asset) => asset.id)))
-                  }
-                >
-                  <Check size={15} /> Chọn tất cả
-                </button>
-              )}
+        <CardHeader
+          Icon={Images}
+          title="Ảnh & tài liệu"
+          subtitle={assets.length ? `${assets.length} mục` : undefined}
+          className="w-full"
+          action={
+            detail.canUploadMedia && (
               <button
                 type="button"
-                className={compactDangerButtonClass}
-                disabled={removingAssets}
-                onClick={() => void removeSelectedAssets()}
+                className={compactPrimaryButtonClass}
+                disabled={upload.isPending}
+                onClick={() => fileRef.current?.click()}
               >
-                <Trash2 size={15} /> {removingAssets ? "Đang xóa…" : "Xóa"}
+                <Upload size={16} />
+                {upload.isPending ? "Đang tải…" : "Tải tư liệu"}
               </button>
-              <button
-                type="button"
-                className={compactSecondaryButtonClass}
-                disabled={removingAssets}
-                onClick={() => setSelectedIds(new Set())}
-              >
-                <X size={15} /> Bỏ chọn
-              </button>
-            </div>
-          </>
-        ) : (
-          <CardHeader
-            Icon={Images}
-            title="Ảnh & tài liệu"
-            subtitle={assets.length ? `${assets.length} mục` : undefined}
-            className="w-full"
-            action={
-              detail.canUploadMedia && (
-                <button
-                  type="button"
-                  className={compactPrimaryButtonClass}
-                  disabled={upload.isPending}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <Upload size={16} />
-                  {upload.isPending ? "Đang tải…" : "Tải tư liệu"}
-                </button>
-              )
-            }
-          />
-        )}
+            )
+          }
+        />
       </div>
       {media.isLoading ? (
         <p className={hintClass}>Đang tải tư liệu…</p>
@@ -1545,7 +1542,7 @@ export function EventDetailPage() {
                 return (
                   <li
                     key={asset.id}
-                    className={`group flex min-w-0 items-center gap-2 rounded-lg border bg-white py-2 pr-3 pl-2 ${chosen ? "border-focus ring-1 ring-focus" : "border-border-default hover:border-accent"}`}
+                    className={`group flex min-w-0 items-center gap-2 rounded-lg border py-2 pr-3 pl-2 transition-colors ${selectedRowClass(chosen)}`}
                   >
                     {asset.canDelete ? (
                       <button
@@ -1553,7 +1550,7 @@ export function EventDetailPage() {
                         onClick={() => toggleAsset(asset.id)}
                         aria-label={chosen ? "Bỏ chọn" : "Chọn"}
                         aria-pressed={chosen}
-                        className={`grid size-5 shrink-0 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${chosen ? "border-focus bg-focus text-white" : "border-border-control bg-white text-transparent"} ${selecting || chosen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+                        className={`grid size-5 shrink-0 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${selectRowDotClass(chosen)} ${selecting || chosen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
                       >
                         <Check size={12} />
                       </button>

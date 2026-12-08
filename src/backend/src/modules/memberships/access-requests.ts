@@ -29,7 +29,7 @@ export interface InvitationPayload {
 export const ACCESS_REQUEST_MAX_PENDING = 50;
 
 export const accessRequestUrl = (treeId: string, requestId: string) =>
-  `/trees/${treeId}/change-requests?tab=access&request=${requestId}`;
+  `/trees/${treeId}/history?view=access&request=${requestId}`;
 
 export const accessChangePayload = (row: AccessRequest) => {
   const payload = (row.payload ?? {}) as Partial<AccessChangePayload>;

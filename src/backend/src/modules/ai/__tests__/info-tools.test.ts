@@ -48,7 +48,6 @@ const asset = (id: string, extra: Partial<SnapshotAsset>): SnapshotAsset => ({
   eventId: null,
   eventTitle: null,
   profilePersonId: null,
-  taggedPersonIds: [],
   albumIds: [],
   uploadedByName: null,
   ...extra,
@@ -58,7 +57,6 @@ const assets = [
   asset("a1", {
     title: "Ảnh nhà thờ họ",
     takenAt: new Date("1990-05-01T00:00:00Z"),
-    taggedPersonIds: [P.khang],
     albumIds: ["al1"],
     uploadedByName: "Minh",
   }),
@@ -148,10 +146,11 @@ describe("search_archive", () => {
   const titles = (args: Record<string, unknown>) =>
     found(searchArchive(g, args)).map((i) => i.title);
 
-  it("theo chữ (không dấu), người có trong tư liệu, album, loại", () => {
+  it("theo chữ (không dấu), hồ sơ chứa tư liệu, album, loại", () => {
     assert.deepEqual(titles({ query: "nha tho" }), ["Ảnh nhà thờ họ"]);
-    assert.deepEqual(titles({ query: "Khang" }), ["Ảnh nhà thờ họ", "Bài văn tế"]);
-    assert.deepEqual(titles({ personId: P.khang }), ["Ảnh nhà thờ họ"]);
+    assert.deepEqual(titles({ query: "Khang" }), ["Bài văn tế"]);
+    assert.deepEqual(titles({ query: "Minh" }), ["Ảnh thẻ"]);
+    assert.deepEqual(titles({ personId: P.khang }), []);
     assert.deepEqual(titles({ personId: "me" }), ["Ảnh thẻ"]);
     assert.deepEqual(titles({ album: "ky niem" }), ["Ảnh nhà thờ họ"]);
     assert.deepEqual(titles({ kind: "DOCUMENT" }), ["Bài văn tế"]);
@@ -169,7 +168,6 @@ describe("search_archive", () => {
       ],
     );
     assert.ok(items.every((i) => !("url" in i)));
-    assert.deepEqual(items[0]!.people, ["Lê Đình Khang"]);
     assert.deepEqual(items[0]!.albums, ["Kỷ niệm dòng họ"]);
   });
 

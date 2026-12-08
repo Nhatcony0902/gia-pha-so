@@ -108,6 +108,15 @@ export class ArchiveController {
     return this.assets.list(treeId, request.user.userId, query);
   }
 
+  @Get("dates")
+  dates(
+    @Param("treeId") treeId: string,
+    @Query(valid(ArchiveQueryDto)) query: ArchiveQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.dates(treeId, request.user.userId, query);
+  }
+
   @Get("summary")
   summary(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {
     return this.assets.summary(treeId, request.user.userId);

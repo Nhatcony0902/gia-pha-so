@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  ClipboardCheck,
   Clock3,
   FolderTree,
   Gauge,
@@ -40,8 +39,8 @@ export const treeNavItems: TreeNavItem[] = [
   { view: "archive", label: "Kho lưu trữ", Icon: Images },
   { view: "chat", label: "Hỏi đáp AI", Icon: Sparkles },
   { view: "book", label: "Xuất gia phả", Icon: BookOpen },
+  // Trưởng họ duyệt yêu cầu chỉnh sửa, phân quyền ngay trong trang này.
   { view: "history", label: "Lịch sử thay đổi", Icon: History },
-  { view: "change-requests", label: "Yêu cầu chỉnh sửa", Icon: ClipboardCheck, ownerOnly: true },
   { view: "permissions", label: "Phân quyền", Icon: ShieldCheck, delegateOnly: true },
   { view: "rules", label: "Quy tắc gia phả", Icon: ListChecks },
 ];

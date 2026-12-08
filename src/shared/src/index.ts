@@ -129,6 +129,8 @@ export interface FamilyTreeSummary {
   location: GeoPoint | null;
   personCount: number;
   updatedAt: string;
+  /** Tài khoản tạo gia phả (cũng là trưởng họ). */
+  createdBy: { id: string; name: string };
   myRole: TreeRole;
   visibility: TreeVisibility;
   /** Hồ sơ của chính tài khoản trong gia phả này. */
@@ -453,8 +455,8 @@ export interface TimelineEntry {
   eventId: string | null;
   /** Ngày sinh, ngày mất: người có ngày đó. */
   personId: string | null;
-  /** Sự kiện: người tạo. Null với ngày sinh, ngày mất. */
-  createdBy: { id: string; name: string; avatarUrl: string | null } | null;
+  /** Sự kiện: người tạo (`code`: mã số hồ sơ của họ trong gia phả). Null với ngày sinh, ngày mất. */
+  createdBy: { id: string; name: string; avatarUrl: string | null; code: number | null } | null;
   /** Sự kiện: số người được mời và số người đã nhận lời. */
   invitedCount: number;
   acceptedCount: number;
@@ -1768,6 +1770,9 @@ export type KinshipRuleUpdateInput = Partial<KinshipRuleInput>;
 
 export type AssetKind = "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK";
 
+/** Nhóm loại tư liệu trên trang Kho lưu trữ. MEDIA: ảnh và video. */
+export type AssetKindGroup = "MEDIA" | "DOCUMENT" | "LINK";
+
 /** ARCHIVE: tải thẳng vào kho. EVENT: tư liệu sự kiện. PROFILE: hồ sơ người, trang cá nhân. */
 export type AssetSource = "ARCHIVE" | "EVENT" | "PROFILE";
 
@@ -1800,27 +1805,25 @@ export interface ArchiveAsset {
   event: { id: string; title: string } | null;
   /** Hồ sơ chứa tư liệu (PROFILE) trong gia phả đang xem. */
   person: LinkedPerson | null;
-  /** Người được gắn (tư liệu của kho). */
-  people: LinkedPerson[];
-  /** Sự kiện được gắn (tư liệu của kho). */
-  events: Array<{ id: string; title: string }>;
+  /** Album thường chứa tư liệu (chỉ tư liệu của kho). */
   albumIds: string[];
   /** Sửa tiêu đề, mô tả, ngày. */
   canEdit: boolean;
   canDelete: boolean;
   /** Bật/tắt hiển thị (chỉ chủ hồ sơ). */
   canChangeVisibility: boolean;
-  /** Gắn người, sự kiện (chỉ tư liệu của kho). */
-  canTag: boolean;
 }
 
 export type ArchiveSort = "newest" | "oldest";
 
 export interface ArchiveQuery {
-  kind?: AssetKind;
+  kind?: AssetKindGroup;
   source?: AssetSource;
+  /** Album hồ sơ: tư liệu trong hồ sơ người này và trên trang cá nhân của tài khoản đã liên kết. */
   personId?: string;
+  /** Album sự kiện: tư liệu tải lên trong sự kiện. */
   eventId?: string;
+  /** Album thường. */
   albumId?: string;
   uploadedById?: string;
   /** Ngày bắt đầu (YYYY-MM-DD hoặc ISO), tính cả ngày đó. */
@@ -1867,25 +1870,40 @@ export interface ArchiveSummary {
   /** Tải tư liệu thẳng vào kho, tạo album. */
   canContribute: boolean;
   total: number;
-  kinds: Record<AssetKind, number>;
-  sources: Record<AssetSource, number>;
+  kinds: Record<AssetKindGroup, number>;
+  /** Album thường. */
   albums: ArchiveAlbum[];
-  people: Array<{
-    person: LinkedPerson;
-    avatarUrl: string | null;
-    gender: Gender;
-    isDeceased: boolean;
-    count: number;
-  }>;
-  events: Array<{
+  /** Album sự kiện: mỗi sự kiện có tư liệu là một album. */
+  eventAlbums: Array<{
     id: string;
     title: string;
     startAt: string;
     coverUrl: string | null;
     count: number;
   }>;
-  uploaders: Array<{ id: string; name: string; count: number }>;
+  /** Album hồ sơ: mỗi người có tư liệu trong hồ sơ là một album. */
+  profileAlbums: Array<{
+    person: LinkedPerson;
+    avatarUrl: string | null;
+    gender: Gender;
+    isDeceased: boolean;
+    coverUrl: string | null;
+    count: number;
+  }>;
+  /** `code`: mã số hồ sơ của người tải lên trong gia phả (khách chưa liên kết thì null). */
+  uploaders: Array<{
+    id: string;
+    name: string;
+    avatarUrl: string | null;
+    code: number | null;
+    count: number;
+  }>;
   limits: ArchiveLimits;
+}
+
+/** `GET /trees/{treeId}/archive/dates`: ngày của mọi tư liệu khớp bộ lọc, theo thứ tự danh sách. */
+export interface ArchiveDatesResponse {
+  dates: string[];
 }
 
 /** Chữ ký để trình duyệt tải ảnh, video thẳng lên Cloudinary. */
@@ -1899,10 +1917,6 @@ export interface AssetMetaInput {
   title?: string | null;
   description?: string | null;
   takenAt?: string | null;
-  /** Chỉ tư liệu của kho. */
-  personIds?: string[];
-  /** Chỉ tư liệu của kho. */
-  eventIds?: string[];
   /** Thêm ngay vào album (tư liệu của kho). */
   albumId?: string | null;
   /** Chỉ tư liệu hồ sơ. Mặc định ẩn. */

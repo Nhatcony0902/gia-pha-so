@@ -837,7 +837,7 @@ function AccessRequestsCard({
     if (!data.pending.length) return null;
     return (
       <Link
-        to={`/trees/${treeId}/change-requests?tab=access`}
+        to={`/trees/${treeId}/history?view=access`}
         className={`${surfaceCardClass} flex items-center gap-3 p-4 text-ink no-underline hover:border-focus`}
       >
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#fff4e0] text-[#7a571e]">

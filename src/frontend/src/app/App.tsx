@@ -25,7 +25,6 @@ import { SettingsPage } from "../pages/SettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { TreeRulesPage } from "../pages/TreeRulesPage";
 import { TreeHistoryPage } from "../pages/TreeHistoryPage";
-import { ChangeRequestsPage } from "../pages/ChangeRequestsPage";
 import { PublicTreePage } from "../pages/PublicTreePage";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
@@ -60,6 +59,20 @@ function LegacyTreeRedirect() {
       replace
     />
   );
+}
+
+/** /change-requests?tab=access&request=… → /history?view=access&request=…; ?changeSet=… giữ nguyên. */
+function LegacyChangeRequestsRedirect() {
+  const { treeId = "" } = useParams();
+  const { search } = useLocation();
+  const old = new URLSearchParams(search);
+  const next = new URLSearchParams();
+  next.set("view", old.get("tab") === "access" ? "access" : "requests");
+  for (const key of ["changeSet", "request"]) {
+    const value = old.get(key);
+    if (value) next.set(key, value);
+  }
+  return <Navigate to={`/trees/${treeId}/history?${next}`} replace />;
 }
 
 /** Danh sách gia phả nay là trang chủ. Giữ query (ví dụ ?create=1). */
@@ -149,13 +162,10 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
+                  {/* Đường dẫn cũ của trang Yêu cầu chỉnh sửa (thông báo, email): nay nằm trong Lịch sử. */}
                   <Route
                     path="/trees/:treeId/change-requests"
-                    element={
-                      <ProtectedRoute>
-                        <ChangeRequestsPage />
-                      </ProtectedRoute>
-                    }
+                    element={<LegacyChangeRequestsRedirect />}
                   />
                   {/* Đường dẫn cũ của danh sách gia phả (link trong email, thông báo). */}
                   <Route path="/trees" element={<LegacyTreeListRedirect />} />

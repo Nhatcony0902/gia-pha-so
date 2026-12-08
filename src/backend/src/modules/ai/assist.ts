@@ -94,8 +94,6 @@ export const FIELD_SPECS: Record<AiAssistField, FieldSpec> = {
       title: "Tiêu đề",
       kind: "Loại tư liệu",
       date: "Ngày của tư liệu",
-      people: "Người trong tư liệu",
-      event: "Sự kiện liên quan",
     },
   },
   treeDescription: {

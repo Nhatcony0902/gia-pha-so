@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { visibleInTree } from "../archive/asset-view.js";
+import { listedInTree } from "../archive/asset-view.js";
 import {
   loadTreeSnapshot,
   type AskAccount,
@@ -13,14 +13,14 @@ import {
 
 /**
  * Dữ liệu thêm cho tool thông tin dòng họ, kho tư liệu và tài khoản (Task 10), tải mỗi lượt hỏi
- * cùng ảnh chụp. Tư liệu lọc đúng như trang Kho lưu trữ (visibleInTree): của kho và sự kiện, hồ sơ
- * đang hiện, hoặc hồ sơ người hỏi sửa được. Không tải URL hay nội dung file.
+ * cùng ảnh chụp. Tư liệu lọc đúng như trang Kho lưu trữ (listedInTree): của kho và sự kiện, tư
+ * liệu hồ sơ đang Công khai. Không tải URL hay nội dung file.
  */
 export async function loadTreeExtras(
   prisma: PrismaClient,
   snapshot: TreeSnapshot,
   userId: string,
-  viewer?: ViewerAccess,
+  _viewer?: ViewerAccess,
 ): Promise<{
   tree: SnapshotTreeInfo;
   assets: SnapshotAsset[];
@@ -29,9 +29,6 @@ export async function loadTreeExtras(
 }> {
   const treeId = snapshot.treeId;
   const inTree = new Set(snapshot.persons.map((p) => p.id));
-  const editable = viewer
-    ? snapshot.persons.filter((p) => viewer.canSeePrivate(p.id)).map((p) => p.id)
-    : [];
   const [tree, members, rows, albums, user, memberships] = await Promise.all([
     prisma.familyTree.findUniqueOrThrow({
       where: { id: treeId },
@@ -49,7 +46,8 @@ export async function loadTreeExtras(
     }),
     prisma.membership.count({ where: { treeId } }),
     prisma.asset.findMany({
-      where: visibleInTree(treeId, userId, editable),
+      // Cùng quy tắc với trang Kho lưu trữ: tư liệu hồ sơ Riêng tư không hiện.
+      where: listedInTree(treeId),
       orderBy: { sortDate: "desc" },
       select: {
         id: true,
@@ -62,7 +60,6 @@ export async function loadTreeExtras(
         eventId: true,
         personId: true,
         event: { select: { title: true } },
-        people: { select: { personId: true } },
         albums: { where: { album: { treeId } }, select: { albumId: true } },
         uploadedBy: { select: { name: true } },
         // Tư liệu trang cá nhân: hồ sơ của chủ tài khoản trong gia phả này.
@@ -117,7 +114,6 @@ export async function loadTreeExtras(
         eventId: row.eventId,
         eventTitle: row.event?.title ?? null,
         profilePersonId: profilePersonId && inTree.has(profilePersonId) ? profilePersonId : null,
-        taggedPersonIds: row.people.map((tag) => tag.personId).filter((id) => inTree.has(id)),
         albumIds: row.albums.map((album) => album.albumId),
         uploadedByName: row.uploadedBy?.name ?? null,
       };

@@ -39,6 +39,7 @@ import {
 import { destroyStoredFiles } from "../archive/assets.service.js";
 import { thumbnailOf } from "../archive/asset-rules.js";
 import { TreeAccessService } from "../access/tree-access.service.js";
+import { linkedPersons } from "../access/person-code.js";
 import { reactionSummary } from "./event-discussion.service.js";
 import { notificationCategory } from "@family-tree/shared-types/notifications";
 import {
@@ -217,6 +218,20 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           _count: { select: { comments: true } },
         },
       });
+    // Mã số hồ sơ của người tạo sự kiện trong gia phả (khách chưa liên kết thì không có).
+    const creatorIds = [...new Set(events.flatMap((event) => event.createdById ?? []))];
+    const creatorLinks = await this.prisma.membership.findMany({
+      where: { treeId, userId: { in: creatorIds }, personId: { not: null } },
+      select: { userId: true, personId: true },
+    });
+    const creatorNames = await linkedPersons(
+      this.prisma,
+      treeId,
+      creatorLinks.map((row) => row.personId),
+    );
+    const creatorCode = new Map(
+      creatorLinks.map((row) => [row.userId, creatorNames.get(row.personId!)?.code ?? null]),
+    );
     const entries: TimelineEntry[] = events.flatMap((event): TimelineEntry[] => {
       // Sự kiện ngày sinh, ngày mất: nội dung lấy từ hồ sơ; ẩn nếu ngày Riêng tư với người xem
       // hoặc hồ sơ không còn ngày đầy đủ.
@@ -264,7 +279,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           startAt: event.startAt.toISOString(),
           endAt: iso(event.endAt),
           personId: null,
-          createdBy: event.createdBy,
+          createdBy: event.createdBy
+            ? { ...event.createdBy, code: creatorCode.get(event.createdBy.id) ?? null }
+            : null,
           personGender: null,
           personDeceased: false,
         };

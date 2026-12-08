@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import { DialogShell } from "../family-tree/ManagementDialogs";
-import type { PickablePerson } from "../../components/ui/PersonPicker";
 import { Select } from "../../components/ui/Select";
 import {
   compactPrimaryButtonClass,
@@ -36,9 +35,7 @@ import {
   type AssetTarget,
 } from "./api";
 import { fileSize, kindIcon, kindLabel } from "./asset-utils";
-import { EventTagPicker, PeopleTagPicker, type PickableEvent } from "./TagPickers";
 import { AiAssistButton } from "../ai-assist/AiAssistButton";
-import { namesOf } from "../ai-assist/assist-context";
 
 type Item = {
   id: string;
@@ -61,7 +58,7 @@ const newLinkRow = (): LinkRow => ({ id: Math.random().toString(36).slice(2), ur
 
 /**
  * Tải ảnh, video, tài liệu hoặc thêm một hay nhiều liên kết, kèm mô tả chung (không bắt buộc).
- * - Kho của gia phả: gắn người, sự kiện, thêm vào album.
+ * - Kho của gia phả: thêm vào album thường.
  * - Hồ sơ, trang cá nhân: chọn Công khai hoặc Riêng tư (mặc định Riêng tư).
  */
 export function UploadDialog({
@@ -69,24 +66,16 @@ export function UploadDialog({
   limits,
   onClose,
   onUploaded,
-  persons,
-  events,
   albums,
   defaultAlbumId,
-  defaultPersonIds,
-  defaultEventIds,
 }: {
   target: AssetTarget;
   limits: ArchiveLimits;
   onClose: () => void;
   /** Gọi sau mỗi tư liệu thêm thành công. */
   onUploaded: (asset: ArchiveAsset) => void;
-  persons?: PickablePerson[];
-  events?: PickableEvent[];
   albums?: ArchiveAlbum[];
   defaultAlbumId?: string;
-  defaultPersonIds?: string[];
-  defaultEventIds?: string[];
 }) {
   const isArchive = target.type === "archive";
   const [tab, setTab] = useState<"files" | "link">("files");
@@ -94,8 +83,6 @@ export function UploadDialog({
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [description, setDescription] = useState("");
-  const [personIds, setPersonIds] = useState<string[]>(defaultPersonIds ?? []);
-  const [eventIds, setEventIds] = useState<string[]>(defaultEventIds ?? []);
   const [albumId, setAlbumId] = useState(defaultAlbumId ?? "");
   const [isVisible, setIsVisible] = useState(false);
   const [links, setLinks] = useState<LinkRow[]>(() => [newLinkRow()]);
@@ -104,9 +91,7 @@ export function UploadDialog({
 
   const meta = (): AssetMetaInput => ({
     description: description.trim() || null,
-    ...(isArchive
-      ? { personIds, eventIds, albumId: albumId || null }
-      : { isVisible }),
+    ...(isArchive ? { albumId: albumId || null } : { isVisible }),
   });
 
   const addFiles = (files: FileList | File[]) => {
@@ -226,13 +211,7 @@ export function UploadDialog({
                 className={`grid cursor-pointer place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-colors hover:border-focus focus-visible:border-focus focus-visible:outline-none ${dragging ? "border-focus bg-brand-50" : "border-border-default bg-white"} ${busy ? "cursor-default opacity-60" : ""}`}
               >
                 <Upload size={26} className="text-accent-deep" />
-                <p className="m-0 text-sm font-semibold">Bấm để chọn tệp, hoặc kéo thả tệp vào đây</p>
-                <p className="m-0 text-xs text-ink-subtle">
-                  Ảnh tối đa {Math.round(limits.imageBytes / 1048576)} MB, video{" "}
-                  {Math.round(limits.videoBytes / 1048576)} MB, tài liệu (
-                  {limits.documentFormats.join(", ")}){" "}
-                  {Math.round(limits.documentBytes / 1048576)} MB.
-                </p>
+                <p className="m-0 text-sm font-semibold">Chọn hoặc kéo thả tệp</p>
                 <input
                   ref={inputRef}
                   type="file"
@@ -357,8 +336,6 @@ export function UploadDialog({
                       ? items.map((item) => item.file.name).slice(0, 5).join(", ")
                       : "",
                   kind: tab === "link" ? "Liên kết" : "",
-                  people: namesOf(persons, personIds, (p) => p.fullName),
-                  event: namesOf(events, eventIds, (e) => e.title),
                 }}
               />
             </span>
@@ -372,42 +349,24 @@ export function UploadDialog({
             />
           </label>
           {isArchive ? (
-            <>
-              {persons && (
-                <PeopleTagPicker
-                  persons={persons}
-                  value={personIds}
-                  onChange={setPersonIds}
+            editableAlbums.length > 0 && (
+              <div className={formLabelClass}>
+                Album
+                <Select
+                  label="Album"
+                  value={albumId}
                   disabled={busy}
+                  onChange={setAlbumId}
+                  options={[
+                    { value: "", label: "Không thêm vào album" },
+                    ...editableAlbums.map((album) => ({
+                      value: album.id,
+                      label: album.name,
+                    })),
+                  ]}
                 />
-              )}
-              {events && (
-                <EventTagPicker
-                  events={events}
-                  value={eventIds}
-                  onChange={setEventIds}
-                  disabled={busy}
-                />
-              )}
-              {editableAlbums.length > 0 && (
-                <div className={formLabelClass}>
-                  Thêm vào album
-                  <Select
-                    label="Album"
-                    value={albumId}
-                    disabled={busy}
-                    onChange={setAlbumId}
-                    options={[
-                      { value: "", label: "Không thêm vào album" },
-                      ...editableAlbums.map((album) => ({
-                        value: album.id,
-                        label: album.name,
-                      })),
-                    ]}
-                  />
-                </div>
-              )}
-            </>
+              </div>
+            )
           ) : (
             <div className={formLabelClass}>
               Hiển thị

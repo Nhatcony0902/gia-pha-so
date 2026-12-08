@@ -1,4 +1,4 @@
-import type { ArchiveAlbum, ArchiveAsset } from "@family-tree/shared-types";
+import type { ArchiveAsset } from "@family-tree/shared-types";
 import {
   CalendarDays,
   Download,
@@ -6,23 +6,18 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
-  FolderPlus,
   Globe,
   Link2,
   Lock,
   Save,
-  Tag,
   Trash2,
   UserRound,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import type { PickablePerson } from "../../components/ui/PersonPicker";
 import { Badge } from "../../components/ui/Badge";
-import { StyledCheckbox } from "../family-tree/ListFilterControls";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
@@ -40,23 +35,12 @@ import {
   sourceIcon,
   sourceLabel,
 } from "./asset-utils";
-import { AssetEditFields, AssetStage, useAssetActions } from "./AssetViewer";
-import type { PickableEvent } from "./TagPickers";
-
-/** Một dòng thông tin: biểu tượng trong ô nhạt, tên trường nhỏ và giá trị. */
-function DetailRow({ Icon, label, children }: { Icon: LucideIcon; label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 py-2.5">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-neutral-150 text-ink-soft">
-        <Icon size={15} />
-      </span>
-      <div className="grid min-w-0 gap-0.5">
-        <dt className="text-xs text-ink-subtle">{label}</dt>
-        <dd className="m-0 text-sm font-medium break-words text-ink">{children}</dd>
-      </div>
-    </div>
-  );
-}
+import {
+  AssetEditFields,
+  AssetStage,
+  InfoRow as DetailRow,
+  useAssetActions,
+} from "./AssetViewer";
 
 /**
  * Hộp thông tin của một tài liệu hoặc liên kết: hiện giữa màn hình thay vì trình xem toàn màn
@@ -67,9 +51,6 @@ export function AssetDetailDialog({
   onClose,
   place,
   treeId,
-  persons,
-  events,
-  albums,
   onChanged,
   onDeleted,
 }: {
@@ -77,13 +58,10 @@ export function AssetDetailDialog({
   onClose: () => void;
   place: AssetPlace;
   treeId?: string | undefined;
-  persons?: PickablePerson[] | undefined;
-  events?: PickableEvent[] | undefined;
-  albums?: ArchiveAlbum[] | undefined;
   onChanged: (asset: ArchiveAsset) => void;
   onDeleted: (assetId: string) => void;
 }) {
-  const { editing, setEditing, busy, form, setForm, save, toggleVisible, remove, toggleAlbum, download } =
+  const { editing, setEditing, busy, form, setForm, save, toggleVisible, remove, download } =
     useAssetActions({ asset, place, onChanged, onDeleted });
   const [previewing, setPreviewing] = useState(false);
   useEffect(() => setPreviewing(false), [asset.id]);
@@ -99,7 +77,6 @@ export function AssetDetailDialog({
   const Icon = isLink ? Link2 : documentIcon(asset.format);
   const SourceIcon = sourceIcon[asset.source];
   const previewable = !isLink && canPreview(asset) && Boolean(asset.contentPath);
-  const editableAlbums = place === "me" ? [] : (albums ?? []).filter((album) => album.canEdit);
   const meta = isLink
     ? (asset.link?.siteName ?? asset.link?.host ?? null)
     : [asset.format?.toUpperCase(), fileSize(asset.bytes)].filter(Boolean).join(" · ");
@@ -158,13 +135,7 @@ export function AssetDetailDialog({
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {editing ? (
             <div className="grid gap-3">
-              <AssetEditFields
-                asset={asset}
-                form={form}
-                setForm={setForm}
-                persons={persons}
-                events={events}
-              />
+              <AssetEditFields asset={asset} form={form} setForm={setForm} />
             </div>
           ) : (
             <div className="grid gap-4">
@@ -231,72 +202,12 @@ export function AssetDetailDialog({
                 )}
                 {asset.source === "PROFILE" && (
                   <DetailRow Icon={asset.isVisible ? Globe : Lock} label="Hiển thị">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <Badge tone={asset.isVisible ? "success" : "accent"} icon={asset.isVisible ? Globe : Lock}>
-                        {asset.isVisible ? "Công khai" : "Riêng tư"}
-                      </Badge>
-                      <span className="text-xs font-normal text-ink-subtle">
-                        {asset.isVisible
-                          ? "Thành viên các gia phả có hồ sơ này xem được"
-                          : "Chỉ chủ hồ sơ thấy"}
-                      </span>
-                    </span>
-                  </DetailRow>
-                )}
-                {(asset.people.length > 0 || asset.events.length > 0) && (
-                  <DetailRow Icon={Tag} label="Gắn với">
-                    <span className="flex flex-wrap gap-1.5">
-                      {asset.people.map((person) =>
-                        treeId ? (
-                          <Link
-                            key={person.id}
-                            to={`/trees/${treeId}/persons/${person.id}`}
-                            className="no-underline"
-                          >
-                            <Badge icon={UserRound}>{personLabel(person)}</Badge>
-                          </Link>
-                        ) : (
-                          <Badge key={person.id} icon={UserRound}>
-                            {personLabel(person)}
-                          </Badge>
-                        ),
-                      )}
-                      {asset.events.map((event) =>
-                        treeId ? (
-                          <Link
-                            key={event.id}
-                            to={`/trees/${treeId}/events/${event.id}`}
-                            className="no-underline"
-                          >
-                            <Badge icon={CalendarDays}>{event.title}</Badge>
-                          </Link>
-                        ) : (
-                          <Badge key={event.id} icon={CalendarDays}>
-                            {event.title}
-                          </Badge>
-                        ),
-                      )}
-                    </span>
+                    <Badge tone={asset.isVisible ? "success" : "accent"} icon={asset.isVisible ? Globe : Lock}>
+                      {asset.isVisible ? "Công khai" : "Riêng tư"}
+                    </Badge>
                   </DetailRow>
                 )}
               </dl>
-              {editableAlbums.length > 0 && (
-                <section className="grid gap-1">
-                  <h3 className="m-0 flex items-center gap-1.5 text-sm font-bold text-ink-soft">
-                    <FolderPlus size={15} /> Album
-                  </h3>
-                  {editableAlbums.map((album) => (
-                    <StyledCheckbox
-                      key={album.id}
-                      className="rounded-lg px-2 py-1.5 text-sm hover:bg-surface-hover"
-                      checked={asset.albumIds.includes(album.id)}
-                      disabled={busy}
-                      onChange={() => void toggleAlbum(album)}
-                      label={album.name}
-                    />
-                  ))}
-                </section>
-              )}
             </div>
           )}
         </div>

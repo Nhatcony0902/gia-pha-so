@@ -131,18 +131,14 @@ export function searchArchive(graph: FamilyGraph, args: Record<string, unknown>)
 
   const matched = assets.filter((asset) => {
     if (kind && asset.kind !== kind) return false;
-    if (person && asset.profilePersonId !== person.id && !asset.taggedPersonIds.includes(person.id))
-      return false;
+    if (person && asset.profilePersonId !== person.id) return false;
     if (album && !asset.albumIds.some((id) => normalizeText(albumName.get(id) ?? "").includes(album)))
       return false;
     const day = describeDay(vietnamDay(asset.takenAt ?? asset.sortDate)).date;
     if (from && day < from) return false;
     if (to && day > to) return false;
     if (query) {
-      const people = [asset.profilePersonId, ...asset.taggedPersonIds]
-        .filter((id): id is string => Boolean(id))
-        .map((id) => graph.person(id).fullName)
-        .join(" ");
+      const people = asset.profilePersonId ? graph.person(asset.profilePersonId).fullName : "";
       const haystack = normalizeText(
         `${asset.title ?? ""} ${asset.description ?? ""} ${asset.eventTitle ?? ""} ${people}`,
       );
@@ -163,7 +159,6 @@ export function searchArchive(graph: FamilyGraph, args: Record<string, unknown>)
       ...(asset.takenAt ? {} : { dateIsUploadDate: true }),
       ...(asset.eventTitle ? { event: asset.eventTitle } : {}),
       ...(asset.profilePersonId ? { profileOf: name(asset.profilePersonId) } : {}),
-      ...(asset.taggedPersonIds.length ? { people: asset.taggedPersonIds.map(name) } : {}),
       ...(asset.albumIds.length
         ? { albums: asset.albumIds.map((id) => albumName.get(id)).filter(Boolean) }
         : {}),

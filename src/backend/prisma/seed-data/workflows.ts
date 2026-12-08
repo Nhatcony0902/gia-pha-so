@@ -8,9 +8,11 @@ import { personLabel } from "../../src/modules/access/person-code.js";
 import { storedOp, type DraftOpBody } from "../../src/modules/change-sets/ops.js";
 import { publicProfile, relationshipSnapshot, type PendingChange } from "../../src/modules/history/diff.js";
 import { profileShapeOf } from "../../src/modules/profile/profile-data.js";
-import { addDays, addHours, personCodes, type SeedEnv } from "./helpers.js";
+import { ROYAL_TREE_ID } from "./british-royal-family.js";
+import { addDays, addHours, createRng, personCodes, type Rng, type SeedEnv } from "./helpers.js";
+import { LE_DINH_TREE_ID } from "./le-dinh-family.js";
 import { A, TREE_A } from "./sample-trees.js";
-import { D, DANG, P, PHAM, T, TRAN } from "./scenario-trees.js";
+import { D, DANG, P, PHAM, T, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
 // ── Lời mời ─────────────────────────────────────────────────────────────────
@@ -686,9 +688,349 @@ async function seedHistory(env: SeedEnv) {
   }
 }
 
+// ── Lịch sử thay đổi bổ sung ────────────────────────────────────────────────
+// Họ Lê Đình, Hoàng gia Anh, họ Đặng, họ Vũ: tạo hồ sơ (trưởng họ nhập, nhập bằng AI, người quản
+// lý nhánh nhập trực tiếp, xuất bản bản nháp, được duyệt), liên kết tài khoản. Mọi gia phả trên
+// cùng họ Phạm, họ Trần: sửa hồ sơ nhiều trường, sửa quan hệ, xóa hồ sơ nhập trùng, xóa quan hệ
+// nhập nhầm. Nhiều người thao tác, rải từ lúc lập gia phả tới hôm nay.
+
+type HistoryActor = {
+  id: string;
+  name: string;
+  email: string;
+  role: "OWNER" | "MEMBER" | "GUEST";
+  requiresApproval: boolean;
+  personId: string | null;
+  joinedAt: Date;
+};
+
+async function historyActors(prisma: PrismaClient, treeId: string, fallbackOwner: string) {
+  // Chỉ tài khoản của seed (không đụng tới tài khoản tự tạo trên máy đang chạy).
+  const rows = await prisma.membership.findMany({
+    where: { treeId, userId: { startsWith: "seed-" } },
+    orderBy: { joinedAt: "asc" },
+    select: {
+      role: true,
+      requiresApproval: true,
+      personId: true,
+      joinedAt: true,
+      user: { select: { id: true, name: true, email: true, status: true } },
+    },
+  });
+  const actors = rows
+    .filter((row) => row.user.status === "ACTIVE")
+    .map(
+      (row): HistoryActor => ({
+        id: row.user.id,
+        name: row.user.name,
+        email: row.user.email,
+        role: row.role,
+        requiresApproval: row.requiresApproval,
+        personId: row.personId,
+        joinedAt: row.joinedAt,
+      }),
+    );
+  let owner = actors.find((actor) => actor.role === "OWNER");
+  if (!owner) {
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: fallbackOwner },
+      select: { id: true, name: true, email: true },
+    });
+    owner = { ...user, role: "OWNER", requiresApproval: false, personId: null, joinedAt: new Date(0) };
+  }
+  return { owner, others: actors.filter((actor) => actor.role !== "OWNER"), memberships: rows };
+}
+
+const OLD_OCCUPATIONS = ["Làm ruộng", "Buôn bán", "Thợ may", "Giáo viên", "Công nhân", "Bộ đội", "Thợ mộc"];
+const EDIT_FIELDS = ["occupation", "hometown", "birthPlace", "deathPlace", "burialPlace", "title", "preferredName", "biography", "notes", "birthDate", "avatarUrl"] as const;
+const PUBLISH_NOTES = ["Bổ sung nhánh nhà mình", "Thêm con cháu đời mới", "Cập nhật theo gia phả chữ Hán", "Nhập lại theo sổ của ông bác"];
+const APPROVAL_NOTES = ["Đề xuất bổ sung, nhờ trưởng họ xem giúp", "Sửa theo lời kể của các cụ", "Bổ sung thông tin còn thiếu"];
+
+/** Giá trị cũ hợp lý của một trường (trước khi sửa thành giá trị hiện tại). */
+function olderValue(field: string, value: unknown, rng: Rng): unknown {
+  if (field === "birthDate") {
+    const date = value as { year: number; month: number | null; day: number | null };
+    return date.month ? { year: date.year, month: null, day: null } : { year: date.year + rng.pick([-1, 1]), month: null, day: null };
+  }
+  if (field === "avatarUrl") return null;
+  if (typeof value !== "string") return null;
+  if (field === "biography" || field === "notes") {
+    const first = value.split(/(?<=[.!?])\s+/)[0];
+    return first && first !== value ? first : null;
+  }
+  if (field === "occupation") return rng.chance(0.4) ? null : rng.pick(OLD_OCCUPATIONS.filter((item) => item !== value));
+  if (value.includes(",") && rng.chance(0.6)) return value.split(",")[0]!.trim();
+  return null;
+}
+
+async function richHistory(
+  env: SeedEnv,
+  input: {
+    key: string;
+    treeId: string;
+    /** Ngày lập gia phả (bắt đầu nhập hồ sơ). */
+    start: Date;
+    /** Ghi lịch sử tạo hồ sơ và liên kết tài khoản (gia phả chưa có). */
+    create: boolean;
+    edits: number;
+    relationEdits: number;
+    deletes: boolean;
+  },
+) {
+  const { prisma, now } = env;
+  const rng = createRng([...input.key].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 0x01000193), 0x811c9dc5));
+  const tree = await loadHistoryTree(prisma, input.treeId);
+  const { owner, others, memberships } = await historyActors(prisma, input.treeId, env.adminId);
+  const end = new Date(now.getTime() - 3_600_000);
+  const between = (from: Date, to: Date) =>
+    new Date(Math.min(end.getTime(), from.getTime() + Math.floor(rng.next() * Math.max(0, to.getTime() - from.getTime()))));
+  /** Người thao tác ngoài trưởng họ: thành viên quản lý nhánh hoặc khách được giao nhánh. */
+  const helper = () => (others.length && rng.chance(0.45) ? rng.pick(others) : owner);
+  const sourceOf = (actor: HistoryActor): Batch["source"] =>
+    actor.id === owner.id ? "DIRECT" : actor.role === "GUEST" || actor.requiresApproval ? "APPROVED" : rng.chance(0.35) ? "PUBLISHED" : "DIRECT";
+  const write = (key: string, actor: HistoryActor, at: Date, changes: PendingChange[], forced?: Batch["source"]) => {
+    const source = forced ?? sourceOf(actor);
+    return writeBatch(prisma, input.treeId, {
+      key: `${input.key}-${key}`,
+      actor: { id: actor.id, name: actor.name, role: actor.role },
+      source,
+      ...(source === "APPROVED" ? { approvedBy: { id: owner.id, name: owner.name } } : {}),
+      ...(source === "PUBLISHED" ? { note: rng.pick(PUBLISH_NOTES) } : source === "APPROVED" ? { note: rng.pick(APPROVAL_NOTES) } : {}),
+      at,
+      changes,
+    });
+  };
+
+  const persons = [...tree.persons.values()].filter((person) => person.id.startsWith("seed-")).sort(
+    (a, b) => (a.birthYear ?? 9999) - (b.birthYear ?? 9999) || a.id.localeCompare(b.id),
+  );
+  /** Lúc hồ sơ được tạo: sửa, liên kết phải sau lúc này. */
+  const createdAt = new Map(persons.map((person) => [person.id, input.start]));
+  const createdOf = (personId: string) => createdAt.get(personId) ?? input.start;
+
+  if (input.create) {
+    // Trưởng họ nhập các đời đầu, mỗi tối vài người; một nhánh nhập từ ảnh gia phả bằng AI; phần
+    // còn lại do người quản lý nhánh nhập dần.
+    const ownerCount = Math.ceil(persons.length * 0.45);
+    const aiCount = Math.min(12, Math.floor(persons.length * 0.15));
+    const known = new Set<string>();
+    let cursor = new Date(input.start);
+    for (const [index, person] of persons.slice(0, ownerCount).entries()) {
+      cursor = index % 8 === 0 && index ? addDays(cursor, rng.int(1, 4)) : new Date(cursor.getTime() + rng.int(3, 25) * 60_000);
+      const relations = relationshipsCreated(tree, person.id, known);
+      const related = [...new Set(relations.flatMap((change) => change.personIds))].filter((id) => id !== person.id);
+      await write(`c-${index + 1}`, owner, cursor, [personCreated(tree, person.id, related), ...relations], "DIRECT");
+      known.add(person.id);
+      createdAt.set(person.id, cursor);
+    }
+    const aiPersons = persons.slice(ownerCount, ownerCount + aiCount);
+    if (aiPersons.length) {
+      cursor = addDays(cursor, rng.int(2, 6));
+      const imported: PendingChange[] = [];
+      for (const person of aiPersons) {
+        imported.push(personCreated(tree, person.id), ...relationshipsCreated(tree, person.id, known));
+        known.add(person.id);
+        createdAt.set(person.id, cursor);
+      }
+      await writeBatch(prisma, input.treeId, {
+        key: `${input.key}-ai`,
+        actor: { id: owner.id, name: owner.name, role: "OWNER" },
+        source: "AI_IMPORT",
+        note: "Nhập từ ảnh chụp trang gia phả viết tay",
+        at: cursor,
+        changes: imported,
+      });
+    }
+    const rest = persons.slice(ownerCount + aiCount);
+    const restStart = addDays(cursor, 3);
+    const restEnd = new Date(Math.max(restStart.getTime() + 86_400_000, input.start.getTime() + (now.getTime() - input.start.getTime()) * 0.7));
+    const times = rest.map(() => between(restStart, restEnd)).sort((a, b) => a.getTime() - b.getTime());
+    for (const [index, person] of rest.entries()) {
+      const at = times[index]!;
+      const relations = relationshipsCreated(tree, person.id, known);
+      const related = [...new Set(relations.flatMap((change) => change.personIds))].filter((id) => id !== person.id);
+      await write(`n-${index + 1}`, helper(), at, [personCreated(tree, person.id, related), ...relations]);
+      known.add(person.id);
+      createdAt.set(person.id, at);
+    }
+    // Tài khoản liên kết hồ sơ của mình sau khi hồ sơ đã có.
+    for (const membership of memberships) {
+      if (!membership.personId || !tree.persons.has(membership.personId)) continue;
+      const created = createdOf(membership.personId);
+      const joined = membership.joinedAt > created && membership.joinedAt < addDays(now, -1) ? membership.joinedAt : between(addDays(created, 1), end);
+      await write(
+        `link-${membership.personId}`,
+        { id: membership.user.id, name: membership.user.name, email: membership.user.email, role: membership.role, requiresApproval: false, personId: membership.personId, joinedAt: membership.joinedAt },
+        joined,
+        [accountLinked(tree, membership.personId, { email: membership.user.email, name: membership.user.name })],
+        "ACCOUNT",
+      );
+    }
+  }
+
+  // Sửa hồ sơ: chỉ hồ sơ chưa liên kết tài khoản (hồ sơ đã liên kết do chính chủ sửa ở trang cá nhân).
+  const mapped = new Set(memberships.flatMap((row) => row.personId ?? []));
+  const editable = persons.filter((person) => !mapped.has(person.id));
+  for (let index = 0; index < input.edits && editable.length; index++) {
+    const person = rng.pick(editable);
+    const { values } = publicProfile(profileShapeOf(person));
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    if (person.isDeceased && rng.chance(0.2)) {
+      before.isDeceased = false;
+      after.isDeceased = true;
+      if (values.deathDate) {
+        before.deathDate = null;
+        after.deathDate = values.deathDate;
+      }
+      if (values.burialPlace) {
+        before.burialPlace = null;
+        after.burialPlace = values.burialPlace;
+      }
+    } else {
+      const fields = EDIT_FIELDS.filter((field) => values[field] !== undefined)
+        .sort(() => rng.next() - 0.5)
+        .slice(0, rng.int(1, 3));
+      for (const field of fields) {
+        before[field] = olderValue(field, values[field], rng);
+        after[field] = values[field];
+      }
+    }
+    // Trường Riêng tư (điện thoại, email, địa chỉ): lịch sử chỉ ghi tên trường.
+    const hidden = (person.privateFields ?? []).filter((field) => ["phone", "email", "address"].includes(field));
+    const privateFields = hidden.length && rng.chance(0.25) ? [rng.pick(hidden)] : [];
+    if (!Object.keys(after).length && !privateFields.length) continue;
+    const created = createdOf(person.id);
+    await write(`e-${index + 1}`, helper(), between(addDays(created, 2), end), [
+      {
+        kind: "PERSON_UPDATED",
+        entityType: "PERSON",
+        entityId: person.id,
+        entityLabel: tree.labels.get(person.id)!,
+        personIds: [person.id],
+        before,
+        after,
+        details: { names: names(tree, [person.id]), privateFields },
+      },
+    ]);
+  }
+
+  // Sửa quan hệ: tình trạng hôn nhân, thứ tự con, bố/mẹ nuôi.
+  type RelationEdit = {
+    edge: HistoryTree["relationships"][number];
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+  };
+  const seedEdges = tree.relationships.filter(
+    (edge) => edge.id.startsWith("seed-") && createdAt.has(edge.fromPersonId) && createdAt.has(edge.toPersonId),
+  );
+  const relationChanges = seedEdges.flatMap((edge): RelationEdit[] => {
+    if (edge.typeCode === "SPOUSE" && edge.marriageStatus && edge.marriageStatus !== "MARRIED")
+      return [{ edge, before: { marriageStatus: "MARRIED" }, after: { marriageStatus: edge.marriageStatus } }];
+    if (edge.typeCode === "PARENT_CHILD" && edge.parentKind === "ADOPTIVE")
+      return [{ edge, before: { parentKind: "BIOLOGICAL" }, after: { parentKind: "ADOPTIVE" } }];
+    if (edge.typeCode === "PARENT_CHILD" && edge.birthOrder)
+      return [{ edge, before: { birthOrder: edge.birthOrder + 1 }, after: { birthOrder: edge.birthOrder } }];
+    if (edge.typeCode === "SPOUSE" && edge.marriageOrder && edge.marriageOrder > 1)
+      return [{ edge, before: { marriageOrder: 1 }, after: { marriageOrder: edge.marriageOrder } }];
+    return [];
+  });
+  const statusFirst = relationChanges.sort((a, b) => Number("marriageStatus" in b.after) - Number("marriageStatus" in a.after) || rng.next() - 0.5);
+  for (const [index, { edge, before, after }] of statusFirst.slice(0, input.relationEdits).entries()) {
+    const created = new Date(Math.max(createdOf(edge.fromPersonId).getTime(), createdOf(edge.toPersonId).getTime()));
+    await write(`r-${index + 1}`, helper(), between(addDays(created, 1), end), [
+      {
+        kind: "RELATIONSHIP_UPDATED",
+        entityType: "RELATIONSHIP",
+        entityId: edge.id,
+        entityLabel: `${tree.labels.get(edge.fromPersonId)} – ${tree.labels.get(edge.toPersonId)}`,
+        personIds: [edge.fromPersonId, edge.toPersonId],
+        before,
+        after,
+        details: { names: names(tree, [edge.fromPersonId, edge.toPersonId]) },
+      },
+    ]);
+  }
+
+  if (!input.deletes || persons.length < 4) return;
+  // Hồ sơ nhập trùng rồi xóa (giữ người khác), và một người nhập thử bị xóa cùng hai người bị tách ra.
+  const duplicate = rng.pick(persons);
+  const duplicateAt = between(addDays(input.start, 10), end);
+  const duplicateId = `seed-${input.key}-trung-1`;
+  await write("d-trung", owner, duplicateAt, [
+    {
+      kind: "PERSON_DELETED",
+      entityType: "PERSON",
+      entityId: duplicateId,
+      entityLabel: duplicate.fullName,
+      personIds: [duplicateId],
+      before: { fullName: duplicate.fullName, gender: duplicate.gender, ...(duplicate.birthYear ? { birthDate: { year: duplicate.birthYear, month: null, day: null } } : {}) },
+      after: null,
+      details: { names: {}, mode: "keep", removedWith: [], privateFields: [] },
+    },
+  ], "DIRECT");
+  const testIds = [1, 2, 3].map((n) => `seed-${input.key}-thu-${n}`);
+  const testNames = ["Nguyễn Văn Thử", "Nguyễn Thị Thử", "Nguyễn Văn Bé"];
+  await write("d-thu", owner, between(addDays(input.start, 5), end), [
+    {
+      kind: "PERSON_DELETED",
+      entityType: "PERSON",
+      entityId: testIds[0]!,
+      entityLabel: testNames[0]!,
+      personIds: [testIds[0]!],
+      before: { fullName: testNames[0], gender: "MALE" },
+      after: null,
+      details: { names: {}, mode: "cascade", removedWith: testIds.slice(1), privateFields: [] },
+    },
+    ...testIds.slice(1).map((id, index) => ({
+      kind: "PERSON_DELETED" as const,
+      entityType: "PERSON" as const,
+      entityId: id,
+      entityLabel: testNames[index + 1]!,
+      personIds: [id],
+      before: { fullName: testNames[index + 1], gender: index === 0 ? "FEMALE" : "MALE" },
+      after: null,
+      details: { names: {}, removedWithOther: true, privateFields: [] },
+    })),
+  ], "DIRECT");
+  // Quan hệ bố/mẹ – con nhập nhầm rồi xóa.
+  const related = new Set(tree.relationships.map((edge) => [edge.fromPersonId, edge.toPersonId].sort().join()));
+  const pairs = persons.flatMap((parent) =>
+    persons
+      .filter((child) => parent.birthYear && child.birthYear && child.birthYear - parent.birthYear >= 18 && child.birthYear - parent.birthYear <= 45)
+      .filter((child) => !related.has([parent.id, child.id].sort().join()))
+      .map((child) => [parent, child] as const),
+  );
+  if (!pairs.length) return;
+  const [parent, child] = rng.pick(pairs);
+  const wrongId = `seed-${input.key}-rel-nham`;
+  const snapshot = { type: "PARENT_CHILD", fromPersonId: parent.id, toPersonId: child.id, parentKind: "BIOLOGICAL", birthOrder: null };
+  const wrongAt = between(new Date(Math.max(createdOf(parent.id).getTime(), createdOf(child.id).getTime()) + 86_400_000), addDays(end, -3));
+  const pairNames = names(tree, [parent.id, child.id]);
+  const label = `${tree.labels.get(parent.id)} – ${tree.labels.get(child.id)}`;
+  const actor = helper();
+  await write("q-nham", actor, wrongAt, [
+    { kind: "RELATIONSHIP_CREATED", entityType: "RELATIONSHIP", entityId: wrongId, entityLabel: label, personIds: [parent.id, child.id], before: null, after: snapshot, details: { names: pairNames } },
+  ]);
+  await write("q-xoa", owner, between(addDays(wrongAt, 1), end), [
+    { kind: "RELATIONSHIP_DELETED", entityType: "RELATIONSHIP", entityId: wrongId, entityLabel: label, personIds: [parent.id, child.id], before: snapshot, after: null, details: { names: pairNames, mode: null } },
+  ], "DIRECT");
+}
+
+async function seedMoreHistory(env: SeedEnv) {
+  const { now } = env;
+  await richHistory(env, { key: "le", treeId: LE_DINH_TREE_ID, start: new Date(2023, 9, 5, 20), create: true, edits: 45, relationEdits: 8, deletes: true });
+  await richHistory(env, { key: "royal", treeId: ROYAL_TREE_ID, start: addDays(now, -420), create: true, edits: 15, relationEdits: 4, deletes: true });
+  await richHistory(env, { key: "dang", treeId: DANG.id, start: addDays(now, -210), create: true, edits: 12, relationEdits: 3, deletes: true });
+  await richHistory(env, { key: "vu", treeId: VU.id, start: addDays(now, -330), create: true, edits: 6, relationEdits: 2, deletes: false });
+  await richHistory(env, { key: "pham-more", treeId: PHAM.id, start: addDays(now, -298), create: false, edits: 20, relationEdits: 4, deletes: true });
+  await richHistory(env, { key: "tran-more", treeId: TRAN.id, start: addDays(now, -148), create: false, edits: 15, relationEdits: 3, deletes: true });
+}
+
 export async function seedWorkflows(env: SeedEnv) {
   await seedInvitations(env);
   await seedAccessRequests(env);
   await seedChangeSets(env);
   await seedHistory(env);
+  await seedMoreHistory(env);
 }

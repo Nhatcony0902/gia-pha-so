@@ -1,17 +1,13 @@
 import type { ArchiveAsset, ArchiveLimits } from "@family-tree/shared-types";
-import { Check, Images, Link2, Plus, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check, Images, Link2, Plus, Trash2 } from "lucide-react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../../app/providers/NotificationProvider";
-import {
-  compactDangerButtonClass,
-  compactPrimaryButtonClass,
-  compactSecondaryButtonClass,
-  surfaceCardClass,
-} from "../../lib/ui-classes";
+import { SelectionBar, selectionIconButtonClass } from "../../components/SelectionBar";
+import { compactPrimaryButtonClass, surfaceCardClass } from "../../lib/ui-classes";
 import { deleteAsset, placeOf, type AssetTarget } from "./api";
 import { assetTitle, documentIcon, fileSize, formatShortDate, localDayKey } from "./asset-utils";
-import { AssetTile, PrivacyIcon } from "./AssetTile";
+import { AssetTile, PrivacyIcon, selectedRowClass, selectRowDotClass } from "./AssetTile";
 import { AssetDetailDialog } from "./AssetDetailDialog";
 import { AssetViewer } from "./AssetViewer";
 import { StyledCheckbox } from "../family-tree/ListFilterControls";
@@ -96,7 +92,7 @@ function SelectBox({
       onClick={onToggle}
       aria-label={selected ? "Bỏ chọn" : "Chọn"}
       aria-pressed={selected}
-      className={`grid size-5 shrink-0 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${selected ? "border-focus bg-focus text-white" : "border-border-control bg-white text-transparent"} ${visible || selected ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+      className={`grid size-5 shrink-0 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${selectRowDotClass(selected)} ${visible || selected ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
     >
       <Check size={12} />
     </button>
@@ -124,7 +120,7 @@ function AssetRow({
       : [asset.format?.toUpperCase(), fileSize(asset.bytes)].filter(Boolean).join(" · ");
   return (
     <div
-      className={`group flex min-w-0 items-center gap-2 rounded-lg border bg-white py-2 pr-3 pl-2 ${selected ? "border-focus ring-1 ring-focus" : "border-border-default hover:border-accent"}`}
+      className={`group flex min-w-0 items-center gap-2 rounded-lg border py-2 pr-3 pl-2 transition-colors ${selectedRowClass(selected)}`}
     >
       {onToggleSelect ? (
         <SelectBox selected={selected} visible={selecting} onToggle={onToggleSelect} />
@@ -228,7 +224,7 @@ export function ProfileAssets({
       return next;
     });
   };
-  const clearSelection = () => setSelectedIds(new Set());
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
   /** Chạy một thao tác cho các mục được phép, báo lại số mục bỏ qua hoặc lỗi. */
   const runBulk = async (
@@ -276,48 +272,38 @@ export function ProfileAssets({
 
   return (
     <section className={`${surfaceCardClass} p-5`}>
+      {selecting && (
+        <SelectionBar count={selected.length} onClear={clearSelection}>
+          <button
+            type="button"
+            className={`${selectionIconButtonClass} hover:text-[#a33d32]`}
+            disabled={busy || !canRemove}
+            onClick={() => void removeSelected()}
+            aria-label="Xóa các mục đã chọn"
+            title="Xóa"
+          >
+            <Trash2 size={18} />
+          </button>
+        </SelectionBar>
+      )}
       <div className="mb-4 flex min-h-9 flex-wrap items-center justify-between gap-3">
-        {selecting ? (
-          <>
-            <p className="m-0 text-sm font-bold text-ink">Đã chọn {selected.length} mục</p>
-            <div className="flex flex-wrap gap-2">
+        <CardHeader
+          Icon={Images}
+          title={title}
+          subtitle={assets.length > 0 ? `${assets.length} mục` : undefined}
+          className="w-full"
+          action={
+            canUpload && (
               <button
                 type="button"
-                className={compactDangerButtonClass}
-                disabled={busy || !canRemove}
-                onClick={() => void removeSelected()}
+                className={compactPrimaryButtonClass}
+                onClick={() => setUploading(true)}
               >
-                <Trash2 size={15} /> Xóa
+                <Plus size={16} /> Thêm
               </button>
-              <button
-                type="button"
-                className={compactSecondaryButtonClass}
-                disabled={busy}
-                onClick={clearSelection}
-              >
-                <X size={15} /> Bỏ chọn
-              </button>
-            </div>
-          </>
-        ) : (
-          <CardHeader
-            Icon={Images}
-            title={title}
-            subtitle={assets.length > 0 ? `${assets.length} mục` : undefined}
-            className="w-full"
-            action={
-              canUpload && (
-                <button
-                  type="button"
-                  className={compactPrimaryButtonClass}
-                  onClick={() => setUploading(true)}
-                >
-                  <Plus size={16} /> Thêm
-                </button>
-              )
-            }
-          />
-        )}
+            )
+          }
+        />
       </div>
       {hint && <div className="mt-0 mb-3 text-xs text-ink-subtle">{hint}</div>}
       {assets.length ? (

@@ -1,5 +1,5 @@
 import type { ArchiveAsset } from "@family-tree/shared-types";
-import { Check, Globe, Link2, Lock, Play } from "lucide-react";
+import { Check, FolderOpen, Globe, Link2, Lock, Play } from "lucide-react";
 import {
   assetTitle,
   documentIcon,
@@ -8,6 +8,16 @@ import {
   sourceIcon,
   sourceLabel,
 } from "./asset-utils";
+
+/** Ô chọn tròn của tư liệu (ô lưới, hàng tài liệu): dùng chung ở kho, hồ sơ, sự kiện. */
+export const selectDotClass = (selected: boolean) =>
+  selected ? "border-white bg-brand-700 text-white shadow-sm" : "border-white bg-black/25 text-transparent";
+/** Ô chọn tròn trên hàng tài liệu, liên kết (nền trắng). */
+export const selectRowDotClass = (selected: boolean) =>
+  selected ? "border-brand-700 bg-brand-700 text-white" : "border-border-control bg-white text-transparent";
+/** Hàng tài liệu, liên kết đang chọn: nền xám nhạt, viền giữ nguyên. */
+export const selectedRowClass = (selected: boolean) =>
+  selected ? "border-border-default bg-neutral-100" : "border-border-default bg-white hover:border-accent";
 
 /** Biểu tượng tròn nhỏ: khóa là Riêng tư, quả cầu là Công khai. */
 export function PrivacyIcon({ isPublic, className = "" }: { isPublic: boolean; className?: string }) {
@@ -30,29 +40,52 @@ export function AssetTile({
   selecting = false,
   onToggleSelect,
   showSource = true,
+  albumNames,
   privacyIcon = false,
 }: {
   asset: ArchiveAsset;
   onOpen: () => void;
   selected?: boolean;
-  /** Đang ở chế độ chọn nhiều: bấm là chọn, không mở. */
+  /** Đã chọn ít nhất một tư liệu: bấm là chọn, không mở. */
   selecting?: boolean;
   onToggleSelect?: () => void;
+  /** Hiện nhãn nơi chứa: album, hồ sơ, sự kiện. */
   showSource?: boolean;
+  /** Tên các album thường chứa tư liệu này. */
+  albumNames?: string[];
   /** Tư liệu hồ sơ: chỉ hiện biểu tượng khóa (Riêng tư) hoặc quả cầu (Công khai). */
   privacyIcon?: boolean;
 }) {
   const title = assetTitle(asset);
-  const SourceIcon = sourceIcon[asset.source];
+  // Nhãn nơi chứa tư liệu: album thường (tư liệu của kho), hồ sơ, hoặc sự kiện.
+  const tag = !showSource
+    ? null
+    : asset.source === "ARCHIVE"
+      ? albumNames?.length
+        ? {
+            Icon: FolderOpen,
+            label: `${albumNames[0]}${albumNames.length > 1 ? ` +${albumNames.length - 1}` : ""}`,
+            title: `Album: ${albumNames.join(", ")}`,
+          }
+        : null
+      : {
+          Icon: sourceIcon[asset.source],
+          label:
+            (asset.source === "PROFILE" ? asset.person?.fullName : asset.event?.title) ??
+            sourceLabel[asset.source],
+          title: `${sourceLabel[asset.source]}: ${
+            (asset.source === "PROFILE" ? asset.person?.fullName : asset.event?.title) ?? ""
+          }`,
+        };
   const DocIcon = documentIcon(asset.format);
   const hidden = asset.source === "PROFILE" && !asset.isVisible;
   return (
     <div
-      className={`group relative aspect-square overflow-hidden rounded-lg border bg-neutral-150 ${selected ? "border-focus ring-2 ring-focus" : "border-border-default"}`}
+      className="group relative aspect-square overflow-hidden rounded-lg border border-border-default bg-neutral-150"
     >
       <button
         type="button"
-        className="block size-full cursor-pointer border-0 bg-transparent p-0 text-left"
+        className="block size-full cursor-pointer overflow-hidden border-0 bg-transparent p-0 text-left"
         onClick={selecting && onToggleSelect ? onToggleSelect : onOpen}
         aria-label={`${kindLabel[asset.kind]}: ${title}`}
         title={title}
@@ -113,14 +146,14 @@ export function AssetTile({
           </span>
         </span>
       )}
-      <span className="pointer-events-none absolute bottom-1.5 left-1.5 flex gap-1">
-        {showSource && asset.source !== "ARCHIVE" && (
+      <span className="pointer-events-none absolute right-1.5 bottom-1.5 left-1.5 flex min-w-0 gap-1">
+        {tag && (
           <span
-            className="inline-flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white"
-            title={sourceLabel[asset.source]}
+            className="inline-flex min-w-0 items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white"
+            title={tag.title}
           >
-            <SourceIcon size={11} />
-            {sourceLabel[asset.source]}
+            <tag.Icon size={11} className="shrink-0" />
+            <span className="truncate">{tag.label}</span>
           </span>
         )}
         {privacyIcon && asset.source === "PROFILE" ? (
@@ -136,13 +169,15 @@ export function AssetTile({
           )
         )}
       </span>
+      {/* Đã chọn: chỉ phủ tối nhẹ và dấu tick đầy, không đổi viền hay cỡ ô. */}
+      {selected && <span className="pointer-events-none absolute inset-0 bg-black/25" />}
       {onToggleSelect && (
         <button
           type="button"
           onClick={onToggleSelect}
           aria-label={selected ? "Bỏ chọn" : "Chọn"}
           aria-pressed={selected}
-          className={`absolute top-1.5 left-1.5 grid size-6 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${selected ? "border-focus bg-focus text-white opacity-100" : "border-white bg-black/30 text-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100"} ${selecting ? "opacity-100" : ""}`}
+          className={`absolute top-1.5 left-1.5 grid size-6 cursor-pointer place-items-center rounded-full border-2 transition-opacity ${selectDotClass(selected)} ${selected ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"} ${selecting ? "opacity-100" : ""}`}
         >
           <Check size={14} />
         </button>

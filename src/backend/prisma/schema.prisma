@@ -352,8 +352,6 @@ model Asset {
   person       Person?       @relation(fields: [personId], references: [id], onDelete: Cascade)
   owner        User?         @relation("AssetOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   uploadedBy   User?         @relation("AssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  people       AssetPerson[]
-  events       AssetEvent[]
   albums       AlbumAsset[]
   coverOf      Album[]       @relation("AlbumCover")
 
@@ -363,28 +361,8 @@ model Asset {
   @@index([ownerUserId, sortDate])
 }
 
-/// Người được gắn với một tư liệu của kho (ai có trong ảnh, tài liệu nói về ai).
-model AssetPerson {
-  assetId  String
-  personId String
-  asset    Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-
-  @@id([assetId, personId])
-  @@index([personId])
-}
-
-/// Sự kiện được gắn với một tư liệu của kho.
-model AssetEvent {
-  assetId String
-  eventId String
-  asset   Asset       @relation(fields: [assetId], references: [id], onDelete: Cascade)
-  event   FamilyEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
-
-  @@id([assetId, eventId])
-  @@index([eventId])
-}
-
+/// Album thường của kho: chỉ chứa tư liệu tải thẳng vào kho (ARCHIVE). Sự kiện và hồ sơ là
+/// album riêng, tính từ Asset.eventId và Asset.personId/ownerUserId, không lưu ở đây.
 model Album {
   id           String       @id @default(cuid())
   treeId       String
@@ -444,7 +422,6 @@ model FamilyEvent {
   person          Person?         @relation(fields: [personId], references: [id], onDelete: Cascade)
   guests          EventGuest[]
   media           Asset[]
-  taggedAssets    AssetEvent[]
   reactions       EventReaction[]
   comments        EventComment[]
 
@@ -878,7 +855,6 @@ model Person {
   relationshipsFrom Relationship[]     @relation("RelationshipFrom")
   relationshipsTo   Relationship[]     @relation("RelationshipTo")
   assets            Asset[]
-  taggedAssets      AssetPerson[]
   memberships       Membership[]
   invitations       Invitation[]
   embedding         PersonEmbedding?

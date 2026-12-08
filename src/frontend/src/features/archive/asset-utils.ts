@@ -1,6 +1,7 @@
 import type {
   ArchiveAsset,
   AssetKind,
+  AssetKindGroup,
   AssetSource,
 } from "@family-tree/shared-types";
 import {
@@ -27,6 +28,19 @@ export const kindLabel: Record<AssetKind, string> = {
 export const kindIcon: Record<AssetKind, LucideIcon> = {
   IMAGE: ImageIcon,
   VIDEO: Film,
+  DOCUMENT: FileText,
+  LINK: Link2,
+};
+
+/** Ba nhóm loại tư liệu trên trang Kho lưu trữ. */
+export const kindGroupLabel: Record<AssetKindGroup, string> = {
+  MEDIA: "Ảnh/video",
+  DOCUMENT: "Tài liệu",
+  LINK: "Liên kết",
+};
+
+export const kindGroupIcon: Record<AssetKindGroup, LucideIcon> = {
+  MEDIA: ImageIcon,
   DOCUMENT: FileText,
   LINK: Link2,
 };

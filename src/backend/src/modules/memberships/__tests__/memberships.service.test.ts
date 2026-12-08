@@ -271,7 +271,7 @@ describe("MembershipsService.updateAccess: chế độ duyệt", () => {
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0]!.userId, "owner");
     assert.match(notifications[0]!.message, /thu hồi nhánh #3 hung, bật chế độ cần duyệt cho c/);
-    assert.match(notifications[0]!.actionUrl!, /change-requests\?tab=access&request=r-1/);
+    assert.match(notifications[0]!.actionUrl!, /history\?view=access&request=r-1/);
   });
 
   it("người đang cần duyệt vẫn bị chặn việc mình không được làm, không lưu yêu cầu", async () => {

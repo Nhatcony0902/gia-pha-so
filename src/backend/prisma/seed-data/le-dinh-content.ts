@@ -34,7 +34,7 @@ import {
   type DemoVideo,
   type SeedEnv,
 } from "./helpers.js";
-import { LE_DINH_TREE_ID, leDinhPeople, leDinhPersonId } from "./le-dinh-family.js";
+import { LE_DINH_TREE_ID, leDinhPeople } from "./le-dinh-family.js";
 
 const TREE = LE_DINH_TREE_ID;
 const HALL = "Nhà thờ họ Lê Đình, làng An Phú, Nam Định";
@@ -1350,7 +1350,7 @@ function threads(now: Date): Thread[] {
 
 // ── Tư liệu ─────────────────────────────────────────────────────────────────
 
-type Pic = [picture: DemoImage, title?: string, people?: string[]];
+type Pic = [picture: DemoImage, title?: string];
 
 function assets(now: Date, events: Map<string, { id: string; start: Date }>, uploaders: Map<string, string>): AssetSeed[] {
   const user = (key: string) => {
@@ -1359,7 +1359,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     return id;
   };
   const daysAgo = (date: Date) => Math.max(1, daysBetween(date, now));
-  const people = (keys?: string[]) => keys?.map(leDinhPersonId);
   const event = (key: string) => {
     const found = events.get(key);
     if (!found) throw new Error(`Seed: không có sự kiện ${key}`);
@@ -1368,7 +1367,7 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   /** Ảnh của sự kiện, tải lên ngay sau sự kiện. */
   const pics = (key: string, by: string, items: Pic[]): AssetSeed[] => {
     const { id, start } = event(key);
-    return items.map(([picture, title, who], index) => ({
+    return items.map(([picture, title], index) => ({
       id: `seed-asset-le-ev-${key}-${index + 1}`,
       kind: "IMAGE",
       source: "EVENT",
@@ -1377,7 +1376,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       uploadedById: user(by),
       image: picture,
       title,
-      people: people(who),
       takenAt: new Date(start.getTime() + (index + 1) * 600_000),
       createdDaysAgo: daysAgo(start),
     }));
@@ -1404,23 +1402,19 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       createdDaysAgo: daysAgo(start),
     };
   };
-  type ArchiveItem = Omit<AssetSeed, "source" | "treeId" | "uploadedById" | "createdDaysAgo" | "people" | "events"> & {
+  type ArchiveItem = Omit<AssetSeed, "source" | "treeId" | "uploadedById" | "createdDaysAgo"> & {
     by: string;
-    people?: string[];
-    events?: string[];
     /** Ngày tải lên. Mặc định ngày `takenAt` (hoặc 30 ngày trước). */
     uploadedAt?: Date;
   };
   const archive = (item: ArchiveItem): AssetSeed => {
-    const { by, people: who, events: tagged, uploadedAt, ...rest } = item;
+    const { by, uploadedAt, ...rest } = item;
     const uploaded = uploadedAt ?? (rest.takenAt && rest.takenAt.getFullYear() >= 2023 ? rest.takenAt : addDays(now, -400));
     return {
       ...rest,
       source: "ARCHIVE",
       treeId: TREE,
       uploadedById: user(by),
-      people: people(who),
-      events: tagged?.map((key) => event(key).id),
       isPrivate: rest.isPrivate ?? rest.document?.endsWith("-private"),
       createdDaysAgo: daysAgo(uploaded),
     };
@@ -1430,9 +1424,9 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   return [
     // ── Tư liệu của sự kiện ──
     ...pics("cuoi-nam-anh", "thao", [
-      ["couple", "Cô dâu chú rể", ["nam", "anh"]],
+      ["couple", "Cô dâu chú rể"],
       ["flowers", "Cổng hoa nhà trai"],
-      ["woman", "Cô dâu Lưu Thị Ánh", ["anh"]],
+      ["woman", "Cô dâu Lưu Thị Ánh"],
       ["kitchen-bar", "Tiệc mừng"],
     ]),
     eventFile("cuoi-nam-anh", "video", "linh", "Video lễ đón dâu", { video: "sea-turtle" }),
@@ -1444,28 +1438,28 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     eventFile("hop-xuan-2024", "bien-ban", "tuan", "Biên bản họp họ đầu xuân Giáp Thìn.pdf", { document: "pdf" }),
     ...pics("thanh-minh-2024", "tuan", [["nature-mountains", "Khu mộ tổ"], ["mountain"]]),
     ...pics("day-thang-an-nhien", "nam", [
-      ["cld-sample", "Bé An Nhiên tròn một tháng", ["an-nhien"]],
+      ["cld-sample", "Bé An Nhiên tròn một tháng"],
       ["flowers", "Mâm cúng mụ"],
-      ["dessert", undefined, ["nam", "anh", "an-nhien"]],
+      ["dessert"],
     ]),
     eventFile("hop-ban-lien-lac-2024", "bien-ban", "tuan", "Biên bản họp ban liên lạc 16/6/2024.pdf", { document: "pdf-w3c" }),
     eventFile("hop-ban-lien-lac-2024", "hang-muc", "ngoc", "Dự kiến hạng mục tu bổ nhà thờ họ.docx", { document: "docx-private" }),
     ...pics("khuyen-hoc-2024", "tuan", [
-      ["boy-snow-hoodie", "Các cháu nhận thưởng", ["huy", "ngan", "bao", "vy"]],
-      ["girl-urban-view", "Cháu Ngân nhận giấy khen", ["ngan"]],
+      ["boy-snow-hoodie", "Các cháu nhận thưởng"],
+      ["girl-urban-view", "Cháu Ngân nhận giấy khen"],
       ["family-bench", "Ảnh chung ban khuyến học và các cháu"],
     ]),
     eventFile("khuyen-hoc-2024", "danh-sach", "tuan", "Danh sách khen thưởng năm học 2023–2024.pdf", { document: "pdf" }),
-    ...pics("gio-khang-2024", "hung", [["sample", "Bàn thờ cụ tổ", ["khang"]], ["architecture-signs", "Nhà thờ họ trước khi tu bổ"]]),
+    ...pics("gio-khang-2024", "hung", [["sample", "Bàn thờ cụ tổ"], ["architecture-signs", "Nhà thờ họ trước khi tu bổ"]]),
     eventFile("gio-khang-2024", "van-khan", "hung", "Văn khấn giỗ cụ tổ Lê Đình Khang.pdf", { document: "pdf-multi" }),
-    ...pics("gio-tam-2024", "tuan", [["sample", "Bàn thờ bà Tâm", ["tam"]], ["kitchen-bar", "Mâm cỗ"]]),
+    ...pics("gio-tam-2024", "tuan", [["sample", "Bàn thờ bà Tâm"], ["kitchen-bar", "Mâm cỗ"]]),
     ...pics("tong-ket-2024", "tuan", [["jazz", "Họp tổng kết cuối năm"]]),
     eventFile("tong-ket-2024", "bao-cao", "tuan", "Báo cáo tổng kết năm 2024.pdf", { document: "pdf" }),
-    ...pics("gio-loc-2025", "ngoc", [["yellow-tulip", "Hoa dâng ông Lộc", ["loc"]], ["smiling-man", "Học trò cũ của ông về thắp hương"]]),
+    ...pics("gio-loc-2025", "ngoc", [["yellow-tulip", "Hoa dâng ông Lộc"], ["smiling-man", "Học trò cũ của ông về thắp hương"]]),
     ...pics("mung-tho-tho-80", "thao", [
-      ["smiling-man", "Ông Thọ trong ngày mừng thọ 80", ["tho"]],
-      ["couple", "Ông bà Thọ – Hoa", ["tho", "hoa"]],
-      ["family-bench", "Ông bà và các con", ["tho", "hoa", "minh", "quang", "thao"]],
+      ["smiling-man", "Ông Thọ trong ngày mừng thọ 80"],
+      ["couple", "Ông bà Thọ – Hoa"],
+      ["family-bench", "Ông bà và các con"],
       ["jazz", "Văn nghệ của các cháu"],
       ["dessert", "Bánh thọ"],
     ]),
@@ -1479,8 +1473,8 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     eventFile("dong-tho-2025", "ban-ve", "ngoc", "Bản vẽ thiết kế tu bổ nhà thờ họ.pdf", { document: "pdf-multi" }),
     ...pics("thanh-minh-2025", "tuan", [["nature-mountains", "Lối đi mới vào khu mộ tổ"], ["mountain"]]),
     ...pics("tot-nghiep-phong", "thao", [
-      ["girl-urban-view", "Phong nhận bằng tốt nghiệp", ["phong"]],
-      ["smiling-man", "Bố mẹ chúc mừng Phong", ["quang", "van", "phong"]],
+      ["girl-urban-view", "Phong nhận bằng tốt nghiệp"],
+      ["smiling-man", "Bố mẹ chúc mừng Phong"],
       ["cld-sample-3"],
     ]),
     ...pics("khanh-thanh-2025", "hung", [
@@ -1492,15 +1486,15 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     ]),
     eventFile("khanh-thanh-2025", "video", "toan", "Video toàn cảnh nhà thờ họ sau tu bổ", { video: "elephants" }),
     ...pics("khuyen-hoc-2025", "thao", [
-      ["boy-snow-hoodie", "Các cháu nhận thưởng", ["vy", "bao", "ngan", "phong"]],
-      ["girl-urban-view", "Vy nhận giấy khen", ["vy"]],
+      ["boy-snow-hoodie", "Các cháu nhận thưởng"],
+      ["girl-urban-view", "Vy nhận giấy khen"],
       ["bicycle"],
       ["family-bench", "Ảnh chung"],
     ]),
     eventFile("khuyen-hoc-2025", "danh-sach", "tuan", "Danh sách khen thưởng năm học 2024–2025.pdf", { document: "pdf" }),
     ...pics("gio-khang-2025", "hung", [["architecture-signs", "Giỗ cụ ở nhà thờ mới"], ["sample", "Dâng hương"]]),
     eventFile("tong-ket-2025", "bao-cao", "tuan", "Báo cáo thu chi năm 2025.pdf", { document: "pdf" }),
-    ...pics("gio-loc-2026", "ngoc", [["yellow-tulip", undefined, ["loc"]]]),
+    ...pics("gio-loc-2026", "ngoc", [["yellow-tulip"]]),
     ...pics("hop-xuan-2026", "thao", [
       ["family-bench", "Ảnh toàn họ trước sân nhà thờ"],
       ["jazz", "Văn nghệ đầu xuân"],
@@ -1512,27 +1506,27 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     ...pics("ve-nguon-2026", "thao", [
       ["nature-mountains", "Đền Trần"],
       ["beach-boat", "Nghỉ trưa"],
-      ["bicycle", "Các cháu đạp xe quanh chùa Phổ Minh", ["trang", "huy", "vy"]],
+      ["bicycle", "Các cháu đạp xe quanh chùa Phổ Minh"],
       ["girl-urban-view", "Tháp chùa Phổ Minh"],
       ["family-bench", "Ảnh chung cả đoàn"],
     ]),
     eventFile("ve-nguon-2026", "video", "huy", "Video chuyến về nguồn", { video: "sea-turtle" }),
     ...pics("sinh-nhat-gia-4", "khoi", [
-      ["dessert", "Bánh sinh nhật", ["gia"]],
-      ["cld-sample", "Bé Gia thổi nến", ["gia"]],
-      ["family-bench", undefined, ["khoi", "my", "gia"]],
+      ["dessert", "Bánh sinh nhật"],
+      ["cld-sample", "Bé Gia thổi nến"],
+      ["family-bench"],
     ]),
     eventFile("hop-ban-khuyen-hoc-2026", "ho-so", "tuan", "Tổng hợp hồ sơ xét thưởng 2025–2026.xlsx", { document: "xlsx-private" }),
     ...pics("khuyen-hoc-2026", "thao", [
-      ["boy-snow-hoodie", "Các cháu nhận thưởng", ["bao", "ngan", "vy", "huy"]],
-      ["girl-urban-view", "Bảo nhận thưởng Huy chương Bạc Olympic", ["bao"]],
+      ["boy-snow-hoodie", "Các cháu nhận thưởng"],
+      ["girl-urban-view", "Bảo nhận thưởng Huy chương Bạc Olympic"],
       ["bicycle"],
       ["family-bench", "Ảnh chung"],
     ]),
     eventFile("khuyen-hoc-2026", "danh-sach", "tuan", "Danh sách khen thưởng năm học 2025–2026.pdf", { document: "pdf" }),
     ...pics("gio-khang-2026", "tuan", [["architecture-signs"], ["sample", "Đọc tiểu sử cụ cho các cháu"]]),
     ...pics("gio-tam-2026", "tuan", [
-      ["sample", "Bàn thờ bà Tâm", ["tam"]],
+      ["sample", "Bàn thờ bà Tâm"],
       ["kitchen-bar", "Mâm cỗ"],
       ["family-bench", "Con cháu dâng hương"],
     ]),
@@ -1546,7 +1540,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       description: "Ảnh chụp ở hiệu ảnh phố Hàng Thao, Nam Định khoảng năm 1960. Bản gốc do ông Thọ giữ, cháu Thảo scan lại.",
       image: "face-top",
       takenAt: at(1960, 1, 1),
-      people: ["khang"],
       uploadedAt: at(2024, 2, 20, 21),
     }),
     archive({
@@ -1557,7 +1550,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       description: "Cụ Khang (ngồi giữa) cùng học viên lớp bình dân học vụ, khoảng năm 1956.",
       image: "jazz",
       takenAt: at(1956, 1, 1),
-      people: ["khang"],
       uploadedAt: at(2024, 2, 20, 21, 10),
     }),
     archive({
@@ -1567,7 +1559,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Cụ Khang và cụ Hiền ngày Tết",
       image: "couple",
       takenAt: at(1972, 2, 15),
-      people: ["khang", "hien"],
       uploadedAt: at(2024, 2, 20, 21, 20),
     }),
     archive({
@@ -1577,7 +1568,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Ảnh cưới ông Phúc và bà Tâm",
       image: "woman",
       takenAt: at(1950, 1, 1),
-      people: ["phuc", "tam"],
       uploadedAt: at(2024, 3, 2, 20),
     }),
     archive({
@@ -1588,7 +1578,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       description: "Chú Dũng chụp năm 1977, một năm trước khi lên đường.",
       image: "smiling-man",
       takenAt: at(1977, 1, 1),
-      people: ["dung"],
       uploadedAt: at(2024, 3, 2, 20, 15),
     }),
     archive({
@@ -1598,7 +1587,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Giấy báo tử liệt sĩ Lê Đình Dũng (bản scan)",
       ...doc("pdf-multi"),
       takenAt: at(1979, 4, 1),
-      people: ["dung"],
       uploadedAt: at(2024, 3, 2, 20, 30),
     }),
     archive({
@@ -1608,7 +1596,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Gia phả chữ Hán Nôm do cụ Khang chép (bản chụp)",
       ...doc("pdf"),
       takenAt: at(1935, 1, 1),
-      people: ["khang"],
       uploadedAt: at(2024, 5, 10, 21),
     }),
     archive({
@@ -1619,7 +1606,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       description: "Thầy Nguyễn Văn Tùng (Viện Hán Nôm) dịch năm 2024.",
       ...doc("docx"),
       takenAt: at(2024, 9, 15),
-      people: ["khang"],
     }),
     archive({
       id: "seed-asset-le-may-khau-ba-mai",
@@ -1628,7 +1614,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Chiếc máy khâu của bà Mai",
       image: "sample-webp",
       takenAt: gioAt("mai", 2025, 16),
-      people: ["mai"],
     }),
     archive({
       id: "seed-asset-le-loc-dung-lop",
@@ -1637,7 +1622,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Thầy Lộc đứng lớp chuyên Toán khóa 1985",
       image: "smiling-man",
       takenAt: at(1986, 10, 1),
-      people: ["loc"],
       uploadedAt: at(2026, 2, 7, 20),
     }),
     archive({
@@ -1647,49 +1631,48 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Thuyền trưởng Đinh Văn Kiên trên tàu viễn dương",
       image: "beach-boat",
       takenAt: at(1995, 6, 1),
-      people: ["kien"],
       uploadedAt: at(2024, 7, 1, 21),
     }),
 
     // ── Kho: minh chứng khuyến học ──
-    archive({ id: "seed-asset-le-kh-giay-bao-huy", kind: "IMAGE", by: "long", title: "Giấy báo trúng tuyển Đại học Hàng hải của Đinh Gia Huy", image: "sample-png", takenAt: at(2024, 8, 20), people: ["huy"] }),
-    archive({ id: "seed-asset-le-kh-ngan-tieng-anh", kind: "IMAGE", by: "huong", title: "Giấy chứng nhận giải Nhì HSG tỉnh môn Tiếng Anh của Mai Thị Ngân", image: "sample", takenAt: at(2024, 3, 25), people: ["ngan"] }),
-    archive({ id: "seed-asset-le-kh-bao-lop-8", kind: "IMAGE", by: "tuan", title: "Giấy khen học sinh giỏi lớp 8 của Lê Đình Bảo", image: "sample-png", takenAt: at(2024, 5, 28), people: ["bao"] }),
-    archive({ id: "seed-asset-le-kh-vy-lop-5", kind: "IMAGE", by: "diep", title: "Giấy khen học sinh xuất sắc lớp 5 của Lê Thị Vy", image: "sample-gif", takenAt: at(2024, 5, 30), people: ["vy"] }),
-    archive({ id: "seed-asset-le-kh-bao-toan-tinh", kind: "IMAGE", by: "tuan", title: "Giấy chứng nhận giải Ba HSG tỉnh môn Toán của Lê Đình Bảo", image: "sample", takenAt: at(2025, 3, 20), people: ["bao"] }),
-    archive({ id: "seed-asset-le-kh-ngan-chuyen-anh", kind: "IMAGE", by: "huong", title: "Giấy báo trúng tuyển lớp chuyên Anh của Mai Thị Ngân", image: "sample-webp", takenAt: at(2025, 7, 1), people: ["ngan"] }),
-    archive({ id: "seed-asset-le-kh-bang-phong", kind: "IMAGE", by: "quang", title: "Bằng kỹ sư loại giỏi của Lê Đình Phong", image: "cld-sample-4", takenAt: at(2025, 7, 12), people: ["phong"], events: ["tot-nghiep-phong"] }),
-    archive({ id: "seed-asset-le-kh-bao-olympic", kind: "IMAGE", by: "tuan", title: "Huy chương Bạc Olympic Toán 30/4 của Lê Đình Bảo", image: "cld-sample-5", takenAt: at(2026, 4, 12), people: ["bao"] }),
-    archive({ id: "seed-asset-le-kh-ngan-ielts", kind: "DOCUMENT", by: "huong", title: "Chứng chỉ IELTS 7.5 của Mai Thị Ngân.pdf", ...doc("pdf-w3c"), takenAt: at(2026, 5, 18), people: ["ngan"] }),
-    archive({ id: "seed-asset-le-kh-vy-lop-7", kind: "IMAGE", by: "diep", title: "Giấy khen học sinh xuất sắc lớp 7 của Lê Thị Vy", image: "sample-gif", takenAt: at(2026, 5, 29), people: ["vy"] }),
-    archive({ id: "seed-asset-le-kh-huy-hoc-bong", kind: "IMAGE", by: "long", title: "Quyết định học bổng loại giỏi của Đinh Gia Huy", image: "sample-png", takenAt: at(2026, 7, 10), people: ["huy"] }),
+    archive({ id: "seed-asset-le-kh-giay-bao-huy", kind: "IMAGE", by: "long", title: "Giấy báo trúng tuyển Đại học Hàng hải của Đinh Gia Huy", image: "sample-png", takenAt: at(2024, 8, 20) }),
+    archive({ id: "seed-asset-le-kh-ngan-tieng-anh", kind: "IMAGE", by: "huong", title: "Giấy chứng nhận giải Nhì HSG tỉnh môn Tiếng Anh của Mai Thị Ngân", image: "sample", takenAt: at(2024, 3, 25) }),
+    archive({ id: "seed-asset-le-kh-bao-lop-8", kind: "IMAGE", by: "tuan", title: "Giấy khen học sinh giỏi lớp 8 của Lê Đình Bảo", image: "sample-png", takenAt: at(2024, 5, 28) }),
+    archive({ id: "seed-asset-le-kh-vy-lop-5", kind: "IMAGE", by: "diep", title: "Giấy khen học sinh xuất sắc lớp 5 của Lê Thị Vy", image: "sample-gif", takenAt: at(2024, 5, 30) }),
+    archive({ id: "seed-asset-le-kh-bao-toan-tinh", kind: "IMAGE", by: "tuan", title: "Giấy chứng nhận giải Ba HSG tỉnh môn Toán của Lê Đình Bảo", image: "sample", takenAt: at(2025, 3, 20) }),
+    archive({ id: "seed-asset-le-kh-ngan-chuyen-anh", kind: "IMAGE", by: "huong", title: "Giấy báo trúng tuyển lớp chuyên Anh của Mai Thị Ngân", image: "sample-webp", takenAt: at(2025, 7, 1) }),
+    archive({ id: "seed-asset-le-kh-bang-phong", kind: "IMAGE", by: "quang", title: "Bằng kỹ sư loại giỏi của Lê Đình Phong", image: "cld-sample-4", takenAt: at(2025, 7, 12) }),
+    archive({ id: "seed-asset-le-kh-bao-olympic", kind: "IMAGE", by: "tuan", title: "Huy chương Bạc Olympic Toán 30/4 của Lê Đình Bảo", image: "cld-sample-5", takenAt: at(2026, 4, 12) }),
+    archive({ id: "seed-asset-le-kh-ngan-ielts", kind: "DOCUMENT", by: "huong", title: "Chứng chỉ IELTS 7.5 của Mai Thị Ngân.pdf", ...doc("pdf-w3c"), takenAt: at(2026, 5, 18) }),
+    archive({ id: "seed-asset-le-kh-vy-lop-7", kind: "IMAGE", by: "diep", title: "Giấy khen học sinh xuất sắc lớp 7 của Lê Thị Vy", image: "sample-gif", takenAt: at(2026, 5, 29) }),
+    archive({ id: "seed-asset-le-kh-huy-hoc-bong", kind: "IMAGE", by: "long", title: "Quyết định học bổng loại giỏi của Đinh Gia Huy", image: "sample-png", takenAt: at(2026, 7, 10) }),
     archive({ id: "seed-asset-le-kh-so-quy", kind: "DOCUMENT", by: "tuan", title: "Sổ quỹ khuyến học 2024–2026.xlsx", description: "Thu, chi, số dư quỹ khuyến học theo từng năm học.", ...doc("xlsx-private"), takenAt: at(2026, 8, 23, 15) }),
-    archive({ id: "seed-asset-le-kh-bien-nhan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên nhận tiền thưởng của các cháu năm 2025.docx", ...doc("docx-private"), takenAt: at(2025, 8, 24, 14), events: ["khuyen-hoc-2025"] }),
+    archive({ id: "seed-asset-le-kh-bien-nhan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên nhận tiền thưởng của các cháu năm 2025.docx", ...doc("docx-private"), takenAt: at(2025, 8, 24, 14) }),
     archive({ id: "seed-asset-le-kh-quy-che", kind: "DOCUMENT", by: "hung", title: "Mức thưởng khuyến học của dòng họ (áp dụng từ 2024).pdf", ...doc("pdf"), takenAt: at(2024, 2, 13, 15) }),
 
     // ── Kho: thu chi quỹ họ ──
-    archive({ id: "seed-asset-le-tc-so-2024", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2024.xlsx", ...doc("xlsx-private"), takenAt: at(2024, 12, 29, 12), events: ["tong-ket-2024"] }),
-    archive({ id: "seed-asset-le-tc-so-2025", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2025.xlsx", ...doc("xlsx-private"), takenAt: at(2025, 12, 28, 12), events: ["tong-ket-2025"] }),
-    archive({ id: "seed-asset-le-tc-so-2026", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2026 (đến tháng 11).xlsx", ...doc("xlsx-private"), takenAt: at(2026, 11, 30, 21), events: ["tong-ket-sap-toi"] }),
-    archive({ id: "seed-asset-le-tc-cong-khai-2024", kind: "DOCUMENT", by: "tuan", title: "Bảng công khai thu chi năm 2024.pdf", description: "Thu 96,5 triệu, chi 81,2 triệu, tồn quỹ 15,3 triệu đồng.", ...doc("pdf"), takenAt: at(2024, 12, 29, 12, 30), events: ["tong-ket-2024"] }),
-    archive({ id: "seed-asset-le-tc-cong-khai-2025", kind: "DOCUMENT", by: "tuan", title: "Bảng công khai thu chi năm 2025.pdf", description: "Thu 412,6 triệu (có 386 triệu công đức tu bổ), chi 398,2 triệu, tồn quỹ 29,7 triệu đồng.", ...doc("pdf"), takenAt: at(2025, 12, 28, 12, 30), events: ["tong-ket-2025"] }),
+    archive({ id: "seed-asset-le-tc-so-2024", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2024.xlsx", ...doc("xlsx-private"), takenAt: at(2024, 12, 29, 12) }),
+    archive({ id: "seed-asset-le-tc-so-2025", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2025.xlsx", ...doc("xlsx-private"), takenAt: at(2025, 12, 28, 12) }),
+    archive({ id: "seed-asset-le-tc-so-2026", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2026 (đến tháng 11).xlsx", ...doc("xlsx-private"), takenAt: at(2026, 11, 30, 21) }),
+    archive({ id: "seed-asset-le-tc-cong-khai-2024", kind: "DOCUMENT", by: "tuan", title: "Bảng công khai thu chi năm 2024.pdf", description: "Thu 96,5 triệu, chi 81,2 triệu, tồn quỹ 15,3 triệu đồng.", ...doc("pdf"), takenAt: at(2024, 12, 29, 12, 30) }),
+    archive({ id: "seed-asset-le-tc-cong-khai-2025", kind: "DOCUMENT", by: "tuan", title: "Bảng công khai thu chi năm 2025.pdf", description: "Thu 412,6 triệu (có 386 triệu công đức tu bổ), chi 398,2 triệu, tồn quỹ 29,7 triệu đồng.", ...doc("pdf"), takenAt: at(2025, 12, 28, 12, 30) }),
     archive({ id: "seed-asset-le-tc-danh-sach-dong-gop", kind: "DOCUMENT", by: "tuan", title: "Danh sách các hộ đóng góp quỹ họ 2026.csv", ...doc("csv"), takenAt: at(2026, 3, 1) }),
-    archive({ id: "seed-asset-le-tc-phieu-thu", kind: "IMAGE", by: "tuan", title: "Phiếu thu đóng góp quỹ họ đầu xuân Bính Ngọ", image: "sample-png", takenAt: at(2026, 2, 21, 11), events: ["hop-xuan-2026"] }),
+    archive({ id: "seed-asset-le-tc-phieu-thu", kind: "IMAGE", by: "tuan", title: "Phiếu thu đóng góp quỹ họ đầu xuân Bính Ngọ", image: "sample-png", takenAt: at(2026, 2, 21, 11) }),
     archive({ id: "seed-asset-le-tc-phieu-chi-duong", kind: "IMAGE", by: "tuan", title: "Phiếu chi sửa đường vào nghĩa trang (18 triệu đồng)", image: "sample-webp", takenAt: at(2026, 9, 14) }),
     archive({ id: "seed-asset-le-tc-sao-ke", kind: "IMAGE", by: "tuan", title: "Sao kê tài khoản quỹ họ tháng 1/2026", image: "sample", takenAt: at(2026, 2, 1), isPrivate: false }),
-    archive({ id: "seed-asset-le-tc-hoa-don-co", kind: "IMAGE", by: "tuan", title: "Hóa đơn đặt cỗ giỗ bà Tâm năm 2026", image: "sample-gif", takenAt: new Date(event("gio-tam-2026").start.getTime() - 2 * DAY_MS), events: ["gio-tam-2026"] }),
+    archive({ id: "seed-asset-le-tc-hoa-don-co", kind: "IMAGE", by: "tuan", title: "Hóa đơn đặt cỗ giỗ bà Tâm năm 2026", image: "sample-gif", takenAt: new Date(event("gio-tam-2026").start.getTime() - 2 * DAY_MS) }),
 
     // ── Kho: tu bổ nhà thờ họ ──
-    archive({ id: "seed-asset-le-tb-truoc", kind: "IMAGE", by: "hung", title: "Nhà thờ họ trước khi tu bổ", description: "Mái ngói vỡ nhiều chỗ, tiền đường dột khi mưa.", image: "architecture-signs", takenAt: at(2024, 6, 10), events: ["hop-ban-lien-lac-2024"] }),
+    archive({ id: "seed-asset-le-tb-truoc", kind: "IMAGE", by: "hung", title: "Nhà thờ họ trước khi tu bổ", description: "Mái ngói vỡ nhiều chỗ, tiền đường dột khi mưa.", image: "architecture-signs", takenAt: at(2024, 6, 10) }),
     archive({ id: "seed-asset-le-tb-du-toan", kind: "DOCUMENT", by: "ngoc", title: "Dự toán tu bổ nhà thờ họ.xlsx", ...doc("xlsx-private"), takenAt: at(2024, 11, 5) }),
     archive({ id: "seed-asset-le-tb-hop-dong", kind: "DOCUMENT", by: "hung", title: "Hợp đồng thi công với hợp tác xã xây dựng An Phú.pdf", ...doc("pdf-multi"), takenAt: at(2025, 2, 25) }),
-    archive({ id: "seed-asset-le-tb-cong-duc", kind: "DOCUMENT", by: "tuan", title: "Danh sách công đức tu bổ nhà thờ họ.docx", description: "Tổng 386 triệu đồng của 63 hộ.", ...doc("docx-private"), takenAt: at(2025, 8, 9), events: ["khanh-thanh-2025"] }),
+    archive({ id: "seed-asset-le-tb-cong-duc", kind: "DOCUMENT", by: "tuan", title: "Danh sách công đức tu bổ nhà thờ họ.docx", description: "Tổng 386 triệu đồng của 63 hộ.", ...doc("docx-private"), takenAt: at(2025, 8, 9) }),
     archive({ id: "seed-asset-le-tb-thi-cong", kind: "IMAGE", by: "toan", title: "Đang lợp lại mái nhà thờ", image: "mountain", takenAt: at(2025, 5, 18) }),
-    archive({ id: "seed-asset-le-tb-sau", kind: "IMAGE", by: "ngoc", title: "Nhà thờ họ sau tu bổ", image: "architecture-signs", takenAt: at(2025, 8, 9, 16), events: ["khanh-thanh-2025"] }),
+    archive({ id: "seed-asset-le-tb-sau", kind: "IMAGE", by: "ngoc", title: "Nhà thờ họ sau tu bổ", image: "architecture-signs", takenAt: at(2025, 8, 9, 16) }),
 
     // ── Kho: văn bản và liên kết ──
-    archive({ id: "seed-asset-le-thu-moi-hop-xuan-2026", kind: "DOCUMENT", by: "tuan", title: "Thư mời họp họ đầu xuân Bính Ngọ.pdf", ...doc("pdf"), takenAt: at(2026, 2, 5), events: ["hop-xuan-2026"] }),
-    archive({ id: "seed-asset-le-bien-ban-hop-xuan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên bản họp họ đầu xuân Ất Tỵ.docx", ...doc("docx"), takenAt: tetDay(2025, 5, 12), events: ["hop-xuan-2025"] }),
+    archive({ id: "seed-asset-le-thu-moi-hop-xuan-2026", kind: "DOCUMENT", by: "tuan", title: "Thư mời họp họ đầu xuân Bính Ngọ.pdf", ...doc("pdf"), takenAt: at(2026, 2, 5) }),
+    archive({ id: "seed-asset-le-bien-ban-hop-xuan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên bản họp họ đầu xuân Ất Tỵ.docx", ...doc("docx"), takenAt: tetDay(2025, 5, 12) }),
     archive({ id: "seed-asset-le-so-do-duong", kind: "IMAGE", by: "thao", title: "Sơ đồ đường về nhà thờ họ", image: "girl-urban-view", takenAt: at(2025, 8, 1) }),
     archive({
       id: "seed-asset-le-link-den-tran",
@@ -1699,7 +1682,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       url: "https://vi.wikipedia.org/wiki/%C4%90%E1%BB%81n_Tr%E1%BA%A7n_(Nam_%C4%90%E1%BB%8Bnh)",
       linkSiteName: "Wikipedia",
       linkImageUrl: demoImageInfo("nature-mountains").url,
-      events: ["ve-nguon-2026"],
       uploadedAt: at(2026, 6, 1, 20),
     }),
     archive({
@@ -1709,7 +1691,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       title: "Bình dân học vụ – Wikipedia",
       url: "https://vi.wikipedia.org/wiki/B%C3%ACnh_d%C3%A2n_h%E1%BB%8Dc_v%E1%BB%A5",
       linkSiteName: "Wikipedia",
-      people: ["khang"],
       uploadedAt: at(2024, 2, 21, 9),
     }),
   ];
@@ -1717,10 +1698,9 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
 
 type AlbumSeed = { id: string; name: string; description?: string; cover: string; assets: string[]; by: string; createdAt: Date };
 
+/** Album thường chỉ chứa tư liệu của kho; ảnh, tài liệu sự kiện đã nằm trong album sự kiện. */
 function albums(all: AssetSeed[]): AlbumSeed[] {
   const ids = (prefix: string) => all.filter((asset) => asset.id.startsWith(prefix)).map((asset) => asset.id);
-  const evPics = (...keys: string[]) =>
-    keys.flatMap((key) => all.filter((a) => a.id.startsWith(`seed-asset-le-ev-${key}-`) && a.kind !== "DOCUMENT").map((a) => a.id));
   return [
     {
       id: "seed-album-le-anh-xua",
@@ -1748,13 +1728,7 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       name: "Minh chứng khuyến học",
       description: "Giấy khen, giấy báo trúng tuyển, chứng chỉ của các cháu và danh sách khen thưởng từng năm học, làm căn cứ xét thưởng.",
       cover: "seed-asset-le-kh-bao-olympic",
-      assets: [
-        ...ids("seed-asset-le-kh-"),
-        "seed-asset-le-ev-khuyen-hoc-2024-danh-sach",
-        "seed-asset-le-ev-khuyen-hoc-2025-danh-sach",
-        "seed-asset-le-ev-khuyen-hoc-2026-danh-sach",
-        "seed-asset-le-ev-hop-ban-khuyen-hoc-2026-ho-so",
-      ],
+      assets: ids("seed-asset-le-kh-"),
       by: "tuan",
       createdAt: at(2024, 8, 20, 20),
     },
@@ -1763,11 +1737,7 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       name: "Thu chi quỹ họ",
       description: "Sổ thu chi, bảng công khai cuối năm, phiếu thu, phiếu chi, sao kê tài khoản của quỹ họ.",
       cover: "seed-asset-le-tc-phieu-thu",
-      assets: [
-        ...ids("seed-asset-le-tc-"),
-        "seed-asset-le-ev-tong-ket-2024-bao-cao",
-        "seed-asset-le-ev-tong-ket-2025-bao-cao",
-      ],
+      assets: ids("seed-asset-le-tc-"),
       by: "tuan",
       createdAt: at(2024, 12, 29, 13),
     },
@@ -1776,44 +1746,17 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       name: "Tu bổ nhà thờ họ 2025",
       description: "Từ khi bàn kế hoạch (6/2024), động thổ (3/2025) đến khánh thành (8/2025): bản vẽ, dự toán, hợp đồng, công đức, ảnh thi công.",
       cover: "seed-asset-le-tb-sau",
-      assets: [
-        ...ids("seed-asset-le-tb-"),
-        "seed-asset-le-ev-hop-ban-lien-lac-2024-hang-muc",
-        "seed-asset-le-ev-dong-tho-2025-ban-ve",
-        ...evPics("dong-tho-2025", "khanh-thanh-2025"),
-      ],
+      assets: ids("seed-asset-le-tb-"),
       by: "hung",
       createdAt: at(2024, 6, 17, 21),
     },
     {
-      id: "seed-album-le-gio-ta-mo",
-      name: "Giỗ tổ và tảo mộ",
-      description: "Ảnh các lần giỗ cụ tổ, giỗ các ông bà và tảo mộ Thanh minh hằng năm.",
-      cover: "seed-asset-le-ev-gio-khang-2025-1",
-      assets: [
-        ...evPics("gio-khang-2024", "gio-khang-2025", "gio-khang-2026", "gio-tam-2024", "gio-tam-2026", "gio-loc-2025", "gio-loc-2026"),
-        ...evPics("thanh-minh-2024", "thanh-minh-2025", "thanh-minh-2026"),
-        "seed-asset-le-ev-gio-khang-2024-van-khan",
-      ],
-      by: "tuan",
-      createdAt: at(2024, 4, 4, 20),
-    },
-    {
-      id: "seed-album-le-hy-su",
-      name: "Hỷ sự: cưới hỏi, đầy tháng, mừng thọ",
-      cover: "seed-asset-le-ev-cuoi-nam-anh-1",
-      assets: evPics("cuoi-nam-anh", "day-thang-an-nhien", "mung-tho-tho-80", "tot-nghiep-phong", "sinh-nhat-gia-4"),
-      by: "thao",
-      createdAt: at(2023, 12, 18, 21),
-    },
-    {
       id: "seed-album-le-hop-xuan",
       name: "Họp họ đầu xuân",
-      description: "Ảnh, biên bản, thư mời các buổi họp họ mùng 4 – mùng 6 Tết.",
-      cover: "seed-asset-le-ev-hop-xuan-2026-1",
+      description: "Phiếu thu, biên bản, thư mời các buổi họp họ mùng 4 – mùng 6 Tết.",
+      cover: "seed-asset-le-tc-phieu-thu",
       assets: [
-        ...evPics("hop-xuan-2024", "hop-xuan-2025", "hop-xuan-2026"),
-        "seed-asset-le-ev-hop-xuan-2024-bien-ban",
+        "seed-asset-le-tc-phieu-thu",
         "seed-asset-le-bien-ban-hop-xuan-2025",
         "seed-asset-le-thu-moi-hop-xuan-2026",
       ],
@@ -1824,8 +1767,8 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       id: "seed-album-le-ve-nguon-2026",
       name: "Về nguồn hè 2026",
       description: "Chuyến về nguồn thăm đền Trần và chùa Phổ Minh ngày 14/6/2026.",
-      cover: "seed-asset-le-ev-ve-nguon-2026-1",
-      assets: [...evPics("ve-nguon-2026"), "seed-asset-le-link-den-tran", "seed-asset-le-so-do-duong"],
+      cover: "seed-asset-le-so-do-duong",
+      assets: ["seed-asset-le-so-do-duong", "seed-asset-le-link-den-tran"],
       by: "thao",
       createdAt: at(2026, 6, 15, 21),
     },
@@ -1969,9 +1912,14 @@ export async function seedLeDinhContent(env: SeedEnv) {
   const assetIds = new Set(assetList.map((asset) => asset.id));
   if (assetIds.size !== assetList.length) throw new Error("Seed: trùng id tư liệu họ Lê Đình");
   await writeAssets(env, assetList);
+  // Hai album cũ chỉ có ảnh sự kiện: nay đã là album sự kiện.
+  await prisma.album.deleteMany({ where: { id: { in: ["seed-album-le-gio-ta-mo", "seed-album-le-hy-su"] } } });
+  const archiveIds = new Set(assetList.filter((asset) => asset.source === "ARCHIVE").map((asset) => asset.id));
   for (const album of albums(assetList)) {
-    for (const id of [album.cover, ...album.assets])
+    for (const id of [album.cover, ...album.assets]) {
       if (!assetIds.has(id)) throw new Error(`Seed: album ${album.id} có tư liệu không tồn tại ${id}`);
+      if (!archiveIds.has(id)) throw new Error(`Seed: album ${album.id} có tư liệu không phải của kho ${id}`);
+    }
     const data = {
       treeId: TREE,
       name: album.name,

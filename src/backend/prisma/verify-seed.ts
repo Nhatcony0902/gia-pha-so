@@ -72,8 +72,6 @@ async function counts() {
     FamilyEvent: prisma.familyEvent.count(),
     EventGuest: prisma.eventGuest.count(),
     Asset: prisma.asset.count(),
-    AssetPerson: prisma.assetPerson.count(),
-    AssetEvent: prisma.assetEvent.count(),
     Album: prisma.album.count(),
     AlbumAsset: prisma.albumAsset.count(),
     FamilyBookFile: prisma.familyBookFile.count(),
@@ -168,8 +166,21 @@ async function coverage() {
   await atLeast("Bản nháp bị từ chối", prisma.changeSet.count({ where: { status: "DRAFT", decisionNote: { not: null } } }));
   for (const source of ["DIRECT", "PUBLISHED", "APPROVED", "AI_IMPORT", "ACCOUNT"])
     await atLeast(`Lịch sử nguồn ${source}`, prisma.treeChange.count({ where: { source } }));
-  for (const kind of ["PERSON_CREATED", "PERSON_UPDATED", "PERSON_DELETED", "RELATIONSHIP_CREATED", "RELATIONSHIP_UPDATED", "ACCOUNT_LINKED", "ACCOUNT_UNLINKED"])
+  for (const kind of ["PERSON_CREATED", "PERSON_UPDATED", "PERSON_DELETED", "RELATIONSHIP_CREATED", "RELATIONSHIP_UPDATED", "RELATIONSHIP_DELETED", "ACCOUNT_LINKED", "ACCOUNT_UNLINKED"])
     await atLeast(`Lịch sử loại ${kind}`, prisma.treeChange.count({ where: { kind } }));
+  const historyTrees = await prisma.treeChange.groupBy({ by: ["treeId"], _count: { _all: true } });
+  check("Lịch sử thay đổi ở ít nhất 6 gia phả", historyTrees.length >= 6, `${historyTrees.length}`);
+  const leActors = await prisma.treeChange.findMany({ where: { treeId: LE_DINH_TREE_ID }, distinct: ["actorId"], select: { actorId: true } });
+  check("Lịch sử họ Lê Đình có nhiều người thao tác", leActors.length >= 5, `${leActors.length} người`);
+  for (const source of ["DIRECT", "PUBLISHED", "APPROVED", "AI_IMPORT", "ACCOUNT"])
+    await atLeast(`Lịch sử họ Lê Đình nguồn ${source}`, prisma.treeChange.count({ where: { treeId: LE_DINH_TREE_ID, source } }));
+  const leSpan = await prisma.treeChange.aggregate({ where: { treeId: LE_DINH_TREE_ID }, _min: { createdAt: true }, _max: { createdAt: true } });
+  check(
+    "Lịch sử họ Lê Đình trải hơn 2 năm",
+    Boolean(leSpan._min.createdAt && leSpan._max.createdAt && leSpan._max.createdAt.getTime() - leSpan._min.createdAt.getTime() > 2 * 365 * 86_400_000),
+  );
+  const futureChanges = await prisma.treeChange.count({ where: { createdAt: { gt: new Date() } } });
+  check("Không có thay đổi trong tương lai", futureChanges === 0, `${futureChanges}`);
 
   console.log("Sự kiện, tư liệu:");
   const now = new Date();
@@ -189,8 +200,10 @@ async function coverage() {
   await atLeast("Tư liệu riêng tư", prisma.asset.count({ where: { isPrivate: true } }));
   await atLeast("Tư liệu hồ sơ đang ẩn", prisma.asset.count({ where: { source: "PROFILE", isVisible: false } }));
   await atLeast("Tư liệu trang cá nhân tài khoản", prisma.asset.count({ where: { ownerUserId: { not: null } } }));
-  await atLeast("Tư liệu gắn người", prisma.assetPerson.count());
-  await atLeast("Tư liệu gắn sự kiện", prisma.assetEvent.count());
+  check(
+    "Album thường chỉ chứa tư liệu của kho",
+    (await prisma.albumAsset.count({ where: { asset: { source: { not: "ARCHIVE" } } } })) === 0,
+  );
   await atLeast("Album trống", prisma.album.count({ where: { assets: { none: {} } } }));
   await atLeast("Album có ảnh bìa", prisma.album.count({ where: { coverAssetId: { not: null } } }));
   const timed = await prisma.familyEvent.findMany({ where: { endAt: { not: null } }, select: { startAt: true, endAt: true } });
@@ -210,12 +223,12 @@ async function coverage() {
   const archivePerTree = await prisma.asset.groupBy({ by: ["treeId"], where: { source: "ARCHIVE" }, _count: { _all: true } });
   check("Kho của một gia phả hơn 60 tư liệu (phân trang)", archivePerTree.some((row) => row._count._all > 60), `${Math.max(...archivePerTree.map((row) => row._count._all))}`);
   const profileTrees = await prisma.familyTree.findMany({
-    where: { id: { in: ["seed-tree-tran-kim-son", "seed-tree-pham-dong-ngac", "seed-tree-dang-quy-tac", "seed-tree-vu-bi-khoa", "seed-tree-hoang-lon", ROYAL_TREE_ID] } },
+    where: { id: { in: ["seed-tree-tran-kim-son", "seed-tree-pham-dong-ngac", "seed-tree-dang-quy-tac", "seed-tree-vu-bi-khoa", "seed-tree-hoang-lon", ROYAL_TREE_ID, LE_DINH_TREE_ID] } },
     select: { id: true, name: true },
   });
   for (const tree of profileTrees) {
     const [persons, accounts] = await Promise.all([
-      prisma.familyTreePerson.findMany({ where: { treeId: tree.id }, select: { personId: true } }),
+      prisma.familyTreePerson.findMany({ where: { treeId: tree.id, personId: { startsWith: "seed-" } }, select: { personId: true } }),
       prisma.membership.findMany({ where: { treeId: tree.id, personId: { not: null } }, select: { personId: true, userId: true } }),
     ]);
     const accountOf = new Map(accounts.map((row) => [row.personId!, row.userId]));
@@ -385,7 +398,7 @@ async function chatbotEval() {
   await atLeast("Trả lời bình luận", prisma.eventComment.count({ where: { event: { treeId: LE_DINH_TREE_ID }, parentId: { not: null } } }), 20);
   await atLeast("Album", prisma.album.count({ where: { treeId: LE_DINH_TREE_ID } }), 6);
   const khang = await prisma.asset.count({
-    where: { treeId: LE_DINH_TREE_ID, kind: "IMAGE", people: { some: { personId: "seed-le-khang" } }, title: { contains: "Chân dung" } },
+    where: { treeId: LE_DINH_TREE_ID, kind: "IMAGE", title: { contains: "Chân dung cụ đồ Lê Đình Khang" } },
   });
   check("Kho có ảnh chân dung cụ Khang (Q48)", khang === 1, `${khang}`);
   const adminTrees = await prisma.membership.findMany({ where: { user: { email: "admin@example.com" } }, select: { treeId: true, role: true } });

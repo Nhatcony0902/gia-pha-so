@@ -1,17 +1,17 @@
-import type { AssetKind } from "@family-tree/shared-types";
+import type { AssetKindGroup } from "@family-tree/shared-types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Images } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { surfaceCardClass } from "../../lib/ui-classes";
 import { getArchive, getArchiveSummary } from "../archive/api";
-import { kindLabel } from "../archive/asset-utils";
+import { kindGroupLabel } from "../archive/asset-utils";
 import { AssetTile } from "../archive/AssetTile";
 import { AssetViewer } from "../archive/AssetViewer";
 import { CardHeader } from "./CardHeader";
 
 const LIMIT = 6;
-const kinds: AssetKind[] = ["IMAGE", "VIDEO", "DOCUMENT", "LINK"];
+const kinds: AssetKindGroup[] = ["MEDIA", "DOCUMENT", "LINK"];
 
 /** Thẻ "Kho lưu trữ" ở trang Tổng quan: vài ảnh, tài liệu, liên kết mới nhất, bấm để xem nhanh. */
 export function LatestAssets({ treeId }: { treeId: string }) {
@@ -37,7 +37,7 @@ export function LatestAssets({ treeId }: { treeId: string }) {
   const counts = summary.data
     ? kinds
         .filter((kind) => summary.data.kinds[kind])
-        .map((kind) => `${summary.data.kinds[kind]} ${kindLabel[kind].toLocaleLowerCase("vi")}`)
+        .map((kind) => `${summary.data.kinds[kind]} ${kindGroupLabel[kind].toLocaleLowerCase("vi")}`)
         .join(" · ")
     : null;
 

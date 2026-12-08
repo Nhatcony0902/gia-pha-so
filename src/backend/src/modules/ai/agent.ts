@@ -346,12 +346,12 @@ export const infoToolDeclarations: FunctionDeclaration[] = [
   {
     name: "search_archive",
     description:
-      'Tìm trong kho tư liệu của dòng họ (ảnh, video, tài liệu, liên kết; của kho, của sự kiện, của hồ sơ) những gì người hỏi xem được, theo chữ trong tên/mô tả, người có trong tư liệu, album, loại, khoảng ngày. Dùng cho "có ảnh nào của cụ A", "tài liệu về nhà thờ họ", "album đám cưới". listAlbums: true để liệt kê các album. Chỉ có thông tin mô tả và link, không đọc được nội dung file.',
+      'Tìm trong kho tư liệu của dòng họ (ảnh, video, tài liệu, liên kết; của kho, của sự kiện, của hồ sơ) những gì người hỏi xem được, theo chữ trong tên/mô tả, hồ sơ chứa tư liệu, album, loại, khoảng ngày. Dùng cho "có ảnh nào của cụ A", "tài liệu về nhà thờ họ", "album đám cưới". listAlbums: true để liệt kê các album. Chỉ có thông tin mô tả và link, không đọc được nội dung file.',
     parametersJsonSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Chữ có trong tên, mô tả, sự kiện hoặc tên người" },
-        personId: { type: "string", description: `${personIdHint} Tư liệu có người này.` },
+        query: { type: "string", description: "Chữ có trong tên, mô tả, sự kiện hoặc tên chủ hồ sơ" },
+        personId: { type: "string", description: `${personIdHint} Tư liệu trong hồ sơ người này.` },
         album: { type: "string", description: "Tên album (một phần)" },
         kind: { type: "string", enum: [...ARCHIVE_KINDS] },
         from: { type: "string", description: "Từ ngày YYYY-MM-DD" },

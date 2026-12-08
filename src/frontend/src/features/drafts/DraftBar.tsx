@@ -60,7 +60,7 @@ export function DraftMenu({
   if (view.changeSetId)
     return (
       <div className="flex shrink-0 items-center gap-1.5">
-        <Link className={smallSecondary} to={`/trees/${treeId}/change-requests?changeSet=${view.changeSetId}`}>
+        <Link className={smallSecondary} to={`/trees/${treeId}/history?view=requests&changeSet=${view.changeSetId}`}>
           <ClipboardCheck size={14} /> Về trang duyệt
         </Link>
         <button type="button" className={smallSecondary} onClick={() => view.setDraft(false)}>

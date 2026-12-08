@@ -19,16 +19,6 @@ export class AssetMetaDto {
   @IsOptional() @IsString() @MaxLength(300) title?: string | null;
   @IsOptional() @IsString() @MaxLength(5000) description?: string | null;
   @IsOptional() @IsISO8601() takenAt?: string | null;
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(100)
-  @IsString({ each: true })
-  personIds?: string[];
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(50)
-  @IsString({ each: true })
-  eventIds?: string[];
   @IsOptional() @IsString() @MaxLength(100) albumId?: string | null;
   @IsOptional() @IsBoolean() isVisible?: boolean;
 }
@@ -60,16 +50,6 @@ export class AssetUpdateDto {
   @IsOptional() @IsString() @MaxLength(300) title?: string | null;
   @IsOptional() @IsString() @MaxLength(5000) description?: string | null;
   @IsOptional() @IsISO8601() takenAt?: string | null;
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(100)
-  @IsString({ each: true })
-  personIds?: string[];
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(50)
-  @IsString({ each: true })
-  eventIds?: string[];
   @IsOptional() @IsBoolean() isVisible?: boolean;
 }
 
@@ -79,8 +59,8 @@ const emptyToUndefined = ({ value }: { value: unknown }) =>
 export class ArchiveQueryDto {
   @IsOptional()
   @Transform(emptyToUndefined)
-  @IsIn(["IMAGE", "VIDEO", "DOCUMENT", "LINK"])
-  kind?: "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK";
+  @IsIn(["MEDIA", "DOCUMENT", "LINK"])
+  kind?: "MEDIA" | "DOCUMENT" | "LINK";
   @IsOptional()
   @Transform(emptyToUndefined)
   @IsIn(["ARCHIVE", "EVENT", "PROFILE"])

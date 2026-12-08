@@ -7,13 +7,14 @@
  * - Tư liệu hồ sơ: mọi người trong 6 gia phả trên đều có 1–6 ảnh, tài liệu, video, liên kết, ngày
  *   nằm trong đời người đó. Người đã liên kết tài khoản: tư liệu nằm ở trang cá nhân của tài khoản
  *   (như khi chủ hồ sơ tự tải lên); chưa liên kết: nằm ở hồ sơ người, do trưởng họ tải lên.
+ * - Tư liệu hồ sơ đợt hai: ảnh cưới, giấy khen, thư tay, video đám cưới, bài báo… cho 6 gia phả
+ *   trên và mọi người họ Lê Đình (2–6 mục mỗi người).
  * Không thêm vào Cây mẫu A, B, C (bộ test case cần #12 "Chưa có ảnh hoặc tài liệu"). Kho của họ
  * Lê Đình ở le-dinh-content.ts. Mọi id cố định, sinh lại ra đúng dữ liệu cũ: chạy lại seed không tạo trùng.
  */
 import { PRIVACY_FIELDS } from "@family-tree/shared-types/person";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";
-import { EVENTS, writeAssets, type AssetSeed } from "./content.js";
-import { MORE_EVENTS } from "./events-books.js";
+import { writeAssets, type AssetSeed } from "./content.js";
 import {
   createRng,
   DAY_MS,
@@ -25,7 +26,8 @@ import {
   type SeedEnv,
 } from "./helpers.js";
 import { buildLargeTree, HOANG } from "./large-tree.js";
-import { D, DANG, P, PHAM, T, TRAN, VU } from "./scenario-trees.js";
+import { LE_DINH_TREE_ID } from "./le-dinh-family.js";
+import { DANG, PHAM, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
 // ── Công cụ ─────────────────────────────────────────────────────────────────
@@ -139,8 +141,6 @@ function phamArchive(now: Date): AssetSeed[] {
       ? image("hop-ho-2020", "Họp họ trực tuyến năm 2020 (mùa dịch), ảnh chụp màn hình", "sample-webp", day(2020, 12, 27), { uploadedById: U.phamKhanh, description: "Lần đầu họp họ qua Zoom, 46 người tham dự." })
       : image(`hop-ho-${year}`, `Ảnh họp họ cuối năm ${year}`, pictures[index]!, day(year, 12, 20 + (index % 7)), {
           uploadedById: index % 2 ? U.phamKhanh : U.phamOwner,
-          people: index % 3 === 0 ? [P.huy, P.khanh] : [P.huy],
-          ...(year === 2024 ? { events: [EVENTS.phamReunion] } : {}),
         });
   });
   return archiveOf(now, PHAM.id, "pham", [
@@ -149,22 +149,19 @@ function phamArchive(now: Date): AssetSeed[] {
     }),
     doc("danh-sach-do-dat", "Danh sách người trong họ đỗ đạt thời Nguyễn (bản dịch)", "pdf-multi", day(1919, 1, 1), {
       description: "Trích từ gia phả chữ Hán, nhiều trang.",
-      people: [P.tien],
     }),
     image("lang-1945", "Làng Đông Ngạc năm 1945", "architecture-signs", day(1945, 9, 2)),
     doc("thu-cu-cu", "Thư cụ Cử gửi con trai đi học (đánh máy lại)", "txt-private", day(1954, 10, 10), {
       description: "File giả: hiện trong danh sách nhưng không mở được.",
-      people: [P.tien, P.minh],
     }),
-    image("ong-minh-du-hoc", "Ông Minh trước khi đi du học Liên Xô", "smiling-man", day(1962, 8, 15), { people: [P.minh] }),
-    doc("giay-nhap-ngu", "Giấy báo nhập ngũ ông Đinh Văn Sáng", "pdf-w3c", day(1968, 5, 1), { people: [P.sang] }),
-    image("gia-dinh-ong-minh", "Gia đình ông Minh – bà Lành", "family-bench", day(1975, 2, 11), { people: [P.minh, P.lanh, P.huy, P.trang] }),
+    image("ong-minh-du-hoc", "Ông Minh trước khi đi du học Liên Xô", "smiling-man", day(1962, 8, 15)),
+    doc("giay-nhap-ngu", "Giấy báo nhập ngũ ông Đinh Văn Sáng", "pdf-w3c", day(1968, 5, 1)),
+    image("gia-dinh-ong-minh", "Gia đình ông Minh – bà Lành", "family-bench", day(1975, 2, 11)),
     doc("so-cong-duc-1986", "Sổ công đức xây lại cổng nhà thờ họ (1986)", "xlsx-private", day(1986, 4, 1)),
-    image("dam-tang-cu-ba", "Lễ tang cụ bà Ngô Thị Duyên", "mountain", day(1990, 6, 28), { people: [P.duyen] }),
+    image("dam-tang-cu-ba", "Lễ tang cụ bà Ngô Thị Duyên", "mountain", day(1990, 6, 28)),
     image("tranh-son-mai", "Tranh sơn mài \"Làng quê\" của ông Lâm", "flowers", day(1999, 11, 20), {
       uploadedById: U.phamKhanh,
       description: "Tranh được Bảo tàng Mỹ thuật Việt Nam mượn trưng bày năm 2001.",
-      people: [P.lam],
     }),
     video("hop-ho-2005", "Video họp họ năm 2005 (số hóa từ băng VHS)", "elephants", day(2005, 12, 18), { uploadedById: U.phamKhanh }),
     image("ban-do-mo-to", "Sơ đồ khu mộ tổ ở nghĩa trang làng", "nature-mountains", day(2010, 3, 30), { uploadedById: U.phamOwner }),
@@ -172,23 +169,18 @@ function phamArchive(now: Date): AssetSeed[] {
     doc("dong-gop-khuyen-hoc-2019", "Danh sách đóng góp quỹ khuyến học 2019", "csv", day(2019, 8, 1), { uploadedById: U.phamKhanh }),
     doc("dong-gop-khuyen-hoc-2025", "Danh sách đóng góp quỹ khuyến học 2025", "csv", day(2025, 8, 20), {
       uploadedById: U.phamKhanh,
-      events: [MORE_EVENTS.phamKhuyenHoc],
     }),
-    image("cu-tien-tho-70", "Cụ Cử ngày mừng thọ 70 tuổi", "lady", day(1980, 1, 20), { people: [P.tien], events: [MORE_EVENTS.phamThoCuTien] }),
+    image("cu-tien-tho-70", "Cụ Cử ngày mừng thọ 70 tuổi", "lady", day(1980, 1, 20)),
     image("giao-thua-2026", "Giao thừa Tết Bính Ngọ ở nhà thờ họ", "sample-gif", day(2026, 2, 16), {
       uploadedById: U.phamKhanh,
-      people: [P.huy, P.khanh, P.bach],
-      events: [MORE_EVENTS.phamGiaoThua],
     }),
     doc("trinh-chieu", "Bài trình chiếu giới thiệu dòng họ", "pptx-private", day(2021, 1, 15), { uploadedById: U.phamKhanh }),
     doc("ho-so-trung-tu", "Hồ sơ thiết kế trùng tu nhà thờ họ (bản vẽ nén)", "zip-private", day(2023, 6, 5), {
       description: "Bản vẽ kiến trúc, dự toán, ảnh hiện trạng. File giả: không tải được.",
-      people: [P.huy],
-      events: [EVENTS.phamCeremony],
     }),
     doc("quy-uoc-word", "Quy ước dòng họ (bản Word)", "docx", day(2024, 1, 20)),
     // Ba tư liệu cùng một ngày.
-    image("thanh-minh-2025-1", "Thanh minh 2025: phát cỏ khu mộ", "nature-mountains", day(2025, 4, 4), { uploadedById: U.phamKhanh, people: [P.khanh] }),
+    image("thanh-minh-2025-1", "Thanh minh 2025: phát cỏ khu mộ", "nature-mountains", day(2025, 4, 4), { uploadedById: U.phamKhanh }),
     image("thanh-minh-2025-2", "Thanh minh 2025: thắp hương", "yellow-tulip", day(2025, 4, 4), { uploadedById: U.phamKhanh }),
     video("thanh-minh-2025-3", "Thanh minh 2025: video ngắn", "dog-webm", day(2025, 4, 4), { uploadedById: U.tranHung, description: "Anh Hưng (khách) quay giúp." }),
     image("nen-tri-an", "Ảnh động: thắp nến tri ân", "sample-gif", day(2025, 7, 27), { uploadedById: U.phamDiep }),
@@ -215,15 +207,13 @@ function phamArchive(now: Date): AssetSeed[] {
 
 function tranArchive(now: Date): AssetSeed[] {
   return archiveOf(now, TRAN.id, "tran", [
-    doc("giay-di-cu", "Giấy tờ cụ Lực vào Kim Sơn lập nghiệp (1945)", "pdf", day(1945, 4, 10), { people: [T.luc] }),
-    image("xuong-det", "Xưởng dệt chiếu cói của cụ Lực", "bicycle", day(1960, 7, 1), { people: [T.luc, T.gai] }),
-    image("day-thang-hung", "Đầy tháng anh Hưng", "boy-snow-hoodie", day(1978, 6, 19), { uploadedById: U.tranHung, people: [T.hung, T.hieu, T.thanh] }),
-    image("dung-nha-tho", "Dựng nhà thờ chi họ năm 1990", "architecture-signs", day(1990, 3, 1), { people: [T.luc, T.hieu] }),
-    image("dam-tang-cu-luc", "Lễ tang cụ Trần Văn Lực", "mountain", day(1998, 8, 31), { people: [T.luc] }),
+    doc("giay-di-cu", "Giấy tờ cụ Lực vào Kim Sơn lập nghiệp (1945)", "pdf", day(1945, 4, 10)),
+    image("xuong-det", "Xưởng dệt chiếu cói của cụ Lực", "bicycle", day(1960, 7, 1)),
+    image("day-thang-hung", "Đầy tháng anh Hưng", "boy-snow-hoodie", day(1978, 6, 19), { uploadedById: U.tranHung }),
+    image("dung-nha-tho", "Dựng nhà thờ chi họ năm 1990", "architecture-signs", day(1990, 3, 1)),
+    image("dam-tang-cu-luc", "Lễ tang cụ Trần Văn Lực", "mountain", day(1998, 8, 31)),
     image("cuoi-hung-ha", "Ảnh cưới anh Hưng – chị Hà (ảnh gia đình giữ)", "couple", day(2004, 12, 12), {
       uploadedById: U.tranHung,
-      people: [T.hung, T.ha],
-      events: [MORE_EVENTS.tranCuoiHung],
     }),
     video("nghe-det-chieu", "Nghề dệt chiếu cói Kim Sơn", "sea-turtle", day(2010, 9, 9), { uploadedById: U.tranHung }),
     doc("so-quy-2015", "Sổ quỹ họ năm 2015", "xlsx-private", day(2015, 12, 31)),
@@ -231,9 +221,9 @@ function tranArchive(now: Date): AssetSeed[] {
     doc("so-do-dat", "Giấy chứng nhận quyền sử dụng đất nhà thờ chi họ", "pdf-multi", day(2020, 10, 12), {
       description: "Bản scan nhiều trang. Chỉ trưởng họ giữ bản gốc.",
     }),
-    image("tet-2024", "Tết Giáp Thìn ở nhà thờ chi họ", "cld-sample-3", day(2024, 2, 11), { uploadedById: U.tranHong, people: [T.hong, T.hieu] }),
+    image("tet-2024", "Tết Giáp Thìn ở nhà thờ chi họ", "cld-sample-3", day(2024, 2, 11), { uploadedById: U.tranHong }),
     doc("ban-thao-loi-gioi-thieu", "Bản thảo lời giới thiệu gia phả", "odt-private", day(2025, 5, 5), { uploadedById: U.tranCollaborator }),
-    image("anh-duc-tot-nghiep-thpt", "Đức tốt nghiệp THPT", "girl-urban-view", day(2023, 6, 2), { uploadedById: U.tranDuc, people: [T.duc] }),
+    image("anh-duc-tot-nghiep-thpt", "Đức tốt nghiệp THPT", "girl-urban-view", day(2023, 6, 2), { uploadedById: U.tranDuc }),
     link("ban-do-kim-son", "Nhà thờ chi họ trên Google Maps", mapsSearch("Kim Chính, Kim Sơn, Ninh Bình"), "Google Maps", null, { uploadedById: U.tranHung }),
     link("bao-chieu-coi", "Bài báo về làng nghề chiếu cói", newsSearch("chiếu cói Kim Sơn"), "VnExpress", "bicycle"),
   ], U.tranOwner);
@@ -243,14 +233,13 @@ function dangArchive(now: Date): AssetSeed[] {
   return archiveOf(now, DANG.id, "dang", [
     image("html", "<img src=x onerror=alert(1)> Ảnh \"nháy kép\" & 'nháy đơn' <b>đậm</b>", "kitten", day(2001, 1, 1), {
       description: "<script>alert('xss')</script> phải hiện đúng dạng chữ.",
-      people: [D.dam],
     }),
     image("gioi-han", fit("Ảnh có tiêu đề dài đúng 300 ký tự để kiểm tra giao diện: con cháu họ Đặng Thanh Liêm chụp chung trước từ đường", 300), "jazz", day(2016, 5, 19), {
       description: fit("Mô tả dài đúng 5000 ký tự. Ảnh chụp toàn thể con cháu họ Đặng nhân dịp giỗ cụ Đặng Văn Cự, có mặt đủ các chi từ Thanh Liêm, Phủ Lý, Hà Nội.", 5000, "\n"),
     }),
-    image("rat-cu", "Ảnh cụ Đặng Văn Cự (khoảng năm 1890)", "face-top", day(1890, 1, 1), { people: [D.cu] }),
+    image("rat-cu", "Ảnh cụ Đặng Văn Cự (khoảng năm 1890)", "face-top", day(1890, 1, 1)),
     image("nam-1900", "Từ đường họ Đặng đầu thế kỷ 20", "architecture-signs", day(1900, 1, 1)),
-    doc("rtf", "Ghi chép của ông Nhất (RTF)", "rtf-private", day(1975, 4, 30), { people: [D.nhat] }),
+    doc("rtf", "Ghi chép của ông Nhất (RTF)", "rtf-private", day(1975, 4, 30)),
     doc("doc-cu", "Tộc ước cũ (Word 97)", "doc-private", day(1998, 1, 1)),
     image("khach-tai", "Ảnh do khách tải lên", "dessert", day(2025, 9, 2), { uploadedById: U.restored }),
     link("khong-ton-tai", "Liên kết tới trang không tồn tại", "https://khong-ton-tai-abc123.vn", null, null),
@@ -266,12 +255,12 @@ function vuArchive(now: Date): AssetSeed[] {
 
 function royalArchive(now: Date, adminId: string): AssetSeed[] {
   return archiveOf(now, ROYAL_TREE_ID, "royal", [
-    image("buckingham", "Cung điện Buckingham", "architecture-signs", day(1953, 6, 2), { people: ["seed-person-elizabeth", "seed-person-philip"] }),
-    image("windsor-1969", "Gia đình Hoàng gia ở Windsor", "family-bench", day(1969, 6, 21), { people: ["seed-person-elizabeth", "seed-person-charles", "seed-person-anne"] }),
+    image("buckingham", "Cung điện Buckingham", "architecture-signs", day(1953, 6, 2)),
+    image("windsor-1969", "Gia đình Hoàng gia ở Windsor", "family-bench", day(1969, 6, 21)),
     video("trooping", "Trooping the Colour (video minh họa)", "dog", day(2019, 6, 8)),
     doc("line-of-succession", "Thứ tự kế vị ngai vàng (PDF)", "pdf-w3c", day(2023, 5, 6)),
     doc("lich-cong-du", "Lịch công du của gia đình (bảng tính)", "xlsx-private", day(2025, 1, 10)),
-    image("sandringham", "Giáng sinh ở Sandringham", "flowers", day(2024, 12, 25), { people: ["seed-person-william", "seed-person-catherine", "seed-person-george"] }),
+    image("sandringham", "Giáng sinh ở Sandringham", "flowers", day(2024, 12, 25)),
     link("westminster", "Westminster Abbey", "https://en.wikipedia.org/wiki/Westminster_Abbey", "Wikipedia", "architecture-signs"),
     link("royal-uk", "The Royal Family (trang chính thức)", "https://www.royal.uk/", "royal.uk", null),
   ], adminId);
@@ -311,12 +300,13 @@ function hoangArchive(now: Date): AssetSeed[] {
     if (index % 20 === 19) takenAt = null;
     if (takenAt && takenAt > now) takenAt = day(now.getFullYear(), 1, 1);
     const alive = aliveIn(takenAt?.getFullYear() ?? 2000);
-    const people = rng.chance(0.6) && alive.length ? [...new Set(Array.from({ length: rng.int(1, 3) }, () => rng.pick(alive).id))] : undefined;
+    // Trước đây chọn người gắn vào tư liệu ở đây: vẫn rút số như cũ để các tư liệu sinh ra không đổi.
+    if (rng.chance(0.6) && alive.length) Array.from({ length: rng.int(1, 3) }, () => rng.pick(alive));
     const topic = rng.pick(topics);
     const roll = rng.next();
     const uploadedById = rng.pick(uploaders);
     const label = takenAt ? `${topic} năm ${takenAt.getFullYear()}` : `${topic} (chưa rõ năm)`;
-    const extra: Partial<Item> = { uploadedById, ...(people ? { people } : {}) };
+    const extra: Partial<Item> = { uploadedById };
     if (roll < 0.62) items.push(image(String(index), rng.chance(0.9) ? label : undefined, rng.pick(pictures), takenAt, extra));
     else if (roll < 0.72 && takenAt && takenAt.getFullYear() >= FIRST_VIDEO_YEAR) items.push(video(String(index), `Video ${label.toLowerCase()}`, rng.pick(["dog", "dog-webm", "elephants", "sea-turtle"] as const), takenAt, extra));
     else if (roll < 0.87) {
@@ -519,6 +509,133 @@ async function profileAssets(env: SeedEnv): Promise<AssetSeed[]> {
   return assets;
 }
 
+// ── Tư liệu hồ sơ đợt hai: loại tư liệu khác, thêm họ Lê Đình ────────────────
+
+/**
+ * Số tư liệu đợt hai trong hồ sơ mỗi người. Họ Lê Đình chưa có tư liệu hồ sơ ở đợt một nên
+ * nhiều nhất. Dãy số ngẫu nhiên riêng (`:extra`), nên tư liệu đợt một không đổi.
+ */
+const EXTRA_PROFILE_COUNT: Record<string, [number, number]> = {
+  [LE_DINH_TREE_ID]: [2, 6],
+  [PHAM.id]: [1, 3],
+  [TRAN.id]: [1, 3],
+  [ROYAL_TREE_ID]: [1, 3],
+  [DANG.id]: [0, 2],
+  [VU.id]: [0, 2],
+  [HOANG.id]: [0, 1],
+};
+
+const WEDDING: DemoImage[] = ["couple", "flowers", "yellow-tulip", "cld-sample-2"];
+const HOMEPLACE: DemoImage[] = ["architecture-signs", "nature-mountains", "mountain", "beach-boat", "cld-sample"];
+const GATHERING: DemoImage[] = ["kitchen-bar", "dessert", "family-bench", "cld-sample-4"];
+
+function extraProfileCandidates(person: ProfilePerson, rng: Rng, now: Date, treeId: string): Item[] {
+  const born = person.birthYear;
+  const lastYear = person.isDeceased ? (person.deathYear ?? (born !== null ? born + 60 : null)) : now.getFullYear();
+  const lifespan = born !== null && lastYear !== null ? lastYear - born : null;
+  const atAge = (age: number) => {
+    if (born === null || lifespan === null || age > lifespan) return null;
+    const value = day(born + age, rng.int(1, 12), rng.int(1, 28));
+    return value > now ? null : value;
+  };
+  const between = (min: number, max: number) => atAge(rng.int(min, Math.max(min, Math.min(max, lifespan ?? max))));
+  const filmed = (value: Date | null) => (value && value.getFullYear() >= FIRST_VIDEO_YEAR ? value : null);
+  const place = person.hometown ?? (treeId === ROYAL_TREE_ID ? "London" : "Việt Nam");
+  const items: Item[] = [];
+  const add = (when: Date | null | "any", item: (takenAt: Date | null) => Item) => {
+    if (when !== null) items.push(item(when === "any" ? null : when));
+  };
+
+  // Ảnh
+  add(atAge(rng.int(20, 30)), (at) => image("anh-cuoi", "Ảnh cưới", rng.pick(WEDDING), at, { description: "Ảnh chụp ở nhà trai ngày đón dâu." }));
+  add(person.occupation ? atAge(22) : null, (at) => image("tot-nghiep", "Ảnh ngày tốt nghiệp", rng.pick(["girl-urban-view", "smiling-man", "cld-sample-5"] as const), at));
+  add(atAge(60), (at) => image("nghi-huu", "Ảnh ngày nghỉ hưu", rng.pick(["family-bench", "flowers", "jazz"] as const), at));
+  add(between(10, 80), (at) => image("que-nha", `Quê nhà ${place}`, rng.pick(HOMEPLACE), at));
+  const soldier = person.gender === "MALE" && born !== null && born >= 1925 && born <= 1960;
+  add(soldier ? atAge(rng.int(18, 24)) : null, (at) => image("bo-doi", "Ảnh thời đi bộ đội", rng.pick(["face-top", "smiling-man"] as const), at, { description: "Ảnh chụp ở đơn vị, gửi về cho gia đình." }));
+  add(atAge(rng.int(55, 85)), (at) => image("con-chau", "Ảnh cùng con cháu", rng.pick(GATHERING), at));
+  // Tài liệu
+  add(atAge(rng.int(8, 16)), (at) => doc("giay-khen", "Giấy khen học sinh giỏi", "pdf-w3c", at));
+  add(born !== null && born < 1955 ? atAge(rng.int(35, 55)) : null, (at) => doc("huan-chuong", "Bằng huân chương kháng chiến (bản scan)", "pdf-multi", at));
+  add(between(20, 70), (at) => doc("thu-tay", "Thư tay gửi gia đình (đánh máy lại)", rng.pick(["txt-private", "rtf-private"] as const), at));
+  add(person.occupation ? atAge(22) : null, (at) => doc("bang-diem", "Bảng điểm đại học", "xlsx-private", at));
+  add(atAge(rng.pick([70, 80])), (at) => doc("phat-bieu", "Bài phát biểu ngày mừng thọ", "docx", at));
+  add(atAge(rng.int(20, 30)), (at) => doc("khach-moi", "Danh sách khách mời đám cưới", "csv", at));
+  add(between(25, 60), (at) => doc("ho-khau", "Sổ hộ khẩu cũ (bản scan)", "pdf", at));
+  // Video
+  add(filmed(atAge(rng.int(20, 30))), (at) => video("video-cuoi", "Video đám cưới", rng.pick(["sea-turtle", "dog-webm"] as const), at));
+  add(person.isDeceased ? null : filmed(between(1, 90)), (at) => video("chuc-tet", "Video chúc Tết cả nhà", rng.pick(["dog", "elephants"] as const), at));
+  // Liên kết
+  add("any", () => link("bai-bao", `Bài báo nhắc tới ${person.fullName}`, newsSearch(person.fullName), "VnExpress", rng.chance(0.4) ? rng.pick(HOMEPLACE) : null));
+  add(person.isDeceased ? null : "any", () => link("google-photos", "Album ảnh gia đình trên Google Photos", "https://photos.google.com/", "Google Photos", null));
+  add(treeId === ROYAL_TREE_ID ? "any" : null, () => link("youtube", `Video về ${person.fullName}`, youtubeSearch(person.fullName), "YouTube", null));
+  return items;
+}
+
+async function extraProfileAssets(env: SeedEnv): Promise<AssetSeed[]> {
+  const { prisma, now } = env;
+  const treeIds = Object.keys(EXTRA_PROFILE_COUNT);
+  const [trees, rows, links] = await Promise.all([
+    prisma.familyTree.findMany({ where: { id: { in: treeIds } }, select: { id: true, createdById: true } }),
+    // Chỉ người, tài khoản của seed (không đụng tới dữ liệu tự nhập trên máy đang chạy).
+    prisma.familyTreePerson.findMany({
+      where: { treeId: { in: treeIds }, personId: { startsWith: "seed-" } },
+      select: {
+        treeId: true,
+        person: {
+          select: {
+            id: true,
+            fullName: true,
+            gender: true,
+            birthYear: true,
+            isDeceased: true,
+            deathYear: true,
+            occupation: true,
+            hometown: true,
+            burialPlace: true,
+            privateFields: true,
+          },
+        },
+      },
+      orderBy: { personId: "asc" },
+    }),
+    prisma.membership.findMany({
+      where: { treeId: { in: treeIds }, personId: { not: null }, userId: { startsWith: "seed-" } },
+      select: { personId: true, userId: true },
+    }),
+  ]);
+  const ownerOf = new Map(trees.map((tree) => [tree.id, tree.createdById]));
+  const accountOf = new Map(links.map((row) => [row.personId!, row.userId]));
+  const assets: AssetSeed[] = [];
+  const seen = new Set<string>();
+  for (const { treeId, person } of rows) {
+    // Một người có ở nhiều gia phả thì chỉ sinh một lần.
+    if (seen.has(person.id)) continue;
+    seen.add(person.id);
+    const rng = createRng(hashOf(`${person.id}:extra`));
+    const [min, max] = EXTRA_PROFILE_COUNT[treeId]!;
+    const picked = shuffle(extraProfileCandidates(person, rng, now, treeId), rng).slice(0, rng.int(min, max));
+    const account = accountOf.get(person.id);
+    const allPrivate = PRIVACY_FIELDS.every((field) => person.privateFields.includes(field));
+    picked.forEach((item, index) => {
+      const { key, createdDaysAgo: _unused, ...rest } = item;
+      assets.push({
+        ...rest,
+        id: `seed-asset-hs2-${person.id}-${key}`,
+        source: "PROFILE",
+        ...(account ? { ownerUserId: account } : { personId: person.id }),
+        uploadedById: account ?? ownerOf.get(treeId)!,
+        isVisible: !allPrivate && !rng.chance(0.15),
+        // Sau tư liệu đợt một (tối đa vài chục mục).
+        sortOrder: 50 + index,
+        createdDaysAgo: 0,
+        createdAt: uploadedAt(now, rng, rest.takenAt, 700),
+      });
+    });
+  }
+  return assets;
+}
+
 // ── Ghi dữ liệu ─────────────────────────────────────────────────────────────
 
 export async function seedArchiveAndProfiles(env: SeedEnv) {
@@ -531,7 +648,7 @@ export async function seedArchiveAndProfiles(env: SeedEnv) {
     ...royalArchive(now, adminId),
     ...hoangArchive(now),
   ];
-  const profiles = await profileAssets(env);
+  const profiles = [...(await profileAssets(env)), ...(await extraProfileAssets(env))];
   const all = [...archive, ...profiles];
   if (new Set(all.map((asset) => asset.id)).size !== all.length) throw new Error("Seed: trùng id tư liệu");
   for (const asset of all) {

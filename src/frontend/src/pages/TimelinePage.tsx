@@ -27,6 +27,7 @@ import {
   SearchX,
   SlidersHorizontal,
   Users,
+  UsersRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -784,7 +785,10 @@ export function TimelinePage() {
   const invitedCount = entries.filter((entry) => entry.myInvitationStatus).length;
   /** Người tạo sự kiện: mình trước, còn lại theo tên. */
   const creators = useMemo(() => {
-    const result = new Map<string, { id: string; name: string; count: number }>();
+    const result = new Map<
+      string,
+      NonNullable<TimelineEntry["createdBy"]> & { count: number }
+    >();
     for (const entry of entries) {
       if (!entry.createdBy) continue;
       const current = result.get(entry.createdBy.id);
@@ -996,11 +1000,14 @@ export function TimelinePage() {
                 value: "",
                 label: "Tất cả",
                 description: `${creators.reduce((sum, item) => sum + item.count, 0)} sự kiện`,
+                icon: UsersRound,
               },
               ...creators.map((item) => ({
                 value: item.id,
                 label: item.id === user?.id ? `${item.name} (Tôi)` : item.name,
                 description: `${item.count} sự kiện`,
+                avatar: { name: item.name, src: item.avatarUrl },
+                code: item.code,
               })),
             ]}
           />
