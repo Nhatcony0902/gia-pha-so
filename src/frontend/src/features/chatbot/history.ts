@@ -3,8 +3,20 @@ import type {
   ChatChoice,
   ChatFeedbackValue,
   ChatPersonRef,
+  ChatPhotoRef,
   ChatStoredMessage,
 } from "@family-tree/shared-types";
+
+/** Ảnh có mặt người được nhận ra, gom theo người (giữ thứ tự xuất hiện). */
+export function photosByPerson(photos: ChatPhotoRef[]) {
+  const groups: Array<{ personId: string; name: string; link: string; photos: ChatPhotoRef[] }> = [];
+  for (const photo of photos) {
+    const group = groups.find((item) => item.personId === photo.personId);
+    if (group) group.photos.push(photo);
+    else groups.push({ personId: photo.personId, name: photo.name, link: photo.link, photos: [photo] });
+  }
+  return groups;
+}
 
 export type ChatMessage = {
   /** Id trên máy chủ (có sau sự kiện `start`), hoặc id tạm khi chưa lưu. */
@@ -25,6 +37,8 @@ export type ChatMessage = {
   about?: ChatAbout;
   /** Chatbot hỏi lại: `text` là câu hỏi lại, mỗi lựa chọn hiện thành một nút. */
   choices?: ChatChoice[];
+  /** Ảnh có mặt người chatbot nhận ra trong ảnh gửi kèm. */
+  photos?: ChatPhotoRef[];
   feedback?: ChatFeedbackValue | null;
   /** Thời điểm hỏi / trả lời (ISO). Tin vừa gửi lấy giờ máy, tin tải lại lấy giờ máy chủ. */
   createdAt?: string;
@@ -42,6 +56,7 @@ export function fromStored(
     status: message.status,
     ...(message.persons.length ? { persons: message.persons } : {}),
     ...(message.choices?.length ? { choices: message.choices } : {}),
+    ...(message.photos?.length ? { photos: message.photos } : {}),
     ...(message.hasImage ? { hasImage: true } : {}),
     ...(message.fileName ? { fileName: message.fileName } : {}),
     ...(thumbnail ? { image: thumbnail } : {}),

@@ -135,7 +135,7 @@ export function AssetDetailDialog({
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {editing ? (
             <div className="grid gap-3">
-              <AssetEditFields asset={asset} form={form} setForm={setForm} />
+              <AssetEditFields asset={asset} form={form} setForm={setForm} treeId={treeId} />
             </div>
           ) : (
             <div className="grid gap-4">

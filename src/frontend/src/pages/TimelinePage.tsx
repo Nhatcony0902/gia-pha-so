@@ -495,10 +495,13 @@ function EventPost({
   onOpenMedia,
   openingMedia,
   focused,
+  readOnly,
 }: {
   entry: TimelineEntry;
   treeId: string;
   now: Date;
+  /** Người ngoài xem gia phả công khai: chỉ xem, không bày tỏ cảm xúc, bình luận. */
+  readOnly: boolean;
   userId?: string;
   respond: (entry: TimelineEntry, accept: boolean) => void;
   responding: boolean;
@@ -660,7 +663,9 @@ function EventPost({
         <div className="h-3" />
       )}
       <footer className="mx-4 flex flex-wrap items-center gap-1 border-t border-border-default py-1">
-        <ReactionButton mine={entry.reactions.mine} onChange={(type) => onReact(entry, type)} />
+        {!readOnly && (
+          <ReactionButton mine={entry.reactions.mine} onChange={(type) => onReact(entry, type)} />
+        )}
         <button
           type="button"
           className={postActionClass}
@@ -673,7 +678,9 @@ function EventPost({
           <CalendarDays size={16} /> Xem chi tiết
         </Link>
       </footer>
-      {commentsOpen && entry.eventId && <EventComments treeId={treeId} eventId={entry.eventId} />}
+      {commentsOpen && entry.eventId && (
+        <EventComments treeId={treeId} eventId={entry.eventId} readOnly={readOnly} />
+      )}
     </article>
   );
 }
@@ -939,6 +946,7 @@ export function TimelinePage() {
       onOpenMedia={(target, assetId) => void openMedia(target, assetId)}
       openingMedia={openingMedia === entry.eventId}
       focused={focusedPost === entry.eventId}
+      readOnly={Boolean(query.data?.tree.publicView)}
     />
   );
 

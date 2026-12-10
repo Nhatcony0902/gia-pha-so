@@ -40,7 +40,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../app/providers/AuthProvider";
 import { useActiveTree } from "../components/navigation/useActiveTree";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
-import { SelectionBar, selectionIconButtonClass } from "../components/SelectionBar";
+import {
+  SelectionBar,
+  selectionDangerButtonClass,
+  selectionIconButtonClass,
+} from "../components/SelectionBar";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import {
   addEventGuests,
@@ -68,6 +72,7 @@ import { dateFormat, dateTimeText, lunarOf, timeFormat } from "../features/event
 import { EventComments, patchTimelineEvent } from "../features/events/EventComments";
 import { ReactionButton, ReactionCounts, applyReaction } from "../features/events/Reactions";
 import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
+import { usePublicView } from "../features/family-tree/usePublicView";
 import { localDateTimeText } from "../features/ai-assist/assist-context";
 import { deleteAsset, getArchive } from "../features/archive/api";
 import { assetTitle, documentIcon, fileSize } from "../features/archive/asset-utils";
@@ -291,6 +296,8 @@ export function EventDetailPage() {
   const notice = useNotifications();
   const { user } = useAuth();
   const { tree: activeTree } = useActiveTree();
+  // Người ngoài xem gia phả công khai: chỉ xem, không cảm xúc, bình luận, khách mời.
+  const publicView = usePublicView(treeId) === true;
   /** Gợi ý địa điểm của dòng họ (quê gốc, nhà thờ họ ở trang Tổng quan) khi chọn địa điểm. */
   const locationPresets = activeTree?.originPlace?.trim()
     ? [
@@ -1203,20 +1210,22 @@ export function EventDetailPage() {
           // Cùng hàng với tiêu đề, bên phải: số cảm xúc (bấm để xem ai) và nút Thích.
           <span className="flex items-center gap-1">
             <ReactionCounts summary={detail.reactions} source={{ treeId, eventId: detail.id }} />
-            <ReactionButton
-              variant="inline"
-              mine={detail.reactions.mine}
-              disabled={react.isPending}
-              onChange={(type) => react.mutate(type)}
-            />
+            {!publicView && (
+              <ReactionButton
+                variant="inline"
+                mine={detail.reactions.mine}
+                disabled={react.isPending}
+                onChange={(type) => react.mutate(type)}
+              />
+            )}
           </span>
         }
       />
-      <EventComments treeId={treeId} eventId={detail.id} className="" />
+      <EventComments treeId={treeId} eventId={detail.id} className="" readOnly={publicView} />
     </section>
   ) : null;
 
-  const guestsCard = detail ? (
+  const guestsCard = detail && !publicView ? (
     <section className={`${surfaceCardClass} p-5 max-lg:order-3`}>
       <CardHeader
         Icon={Users}
@@ -1477,7 +1486,7 @@ export function EventDetailPage() {
           )}
           <button
             type="button"
-            className={`${selectionIconButtonClass} hover:text-[#a33d32]`}
+            className={selectionDangerButtonClass}
             disabled={removingAssets}
             onClick={() => void removeSelectedAssets()}
             aria-label="Xóa các mục đã chọn"
@@ -1732,7 +1741,6 @@ export function EventDetailPage() {
           onClose={() => setPreviewIndex(null)}
           place={{ treeId }}
           treeId={treeId}
-          allowEdit={false}
           onChanged={() => void refreshMedia()}
           onDeleted={() => {
             void Promise.all([refresh(), refreshMedia()]);

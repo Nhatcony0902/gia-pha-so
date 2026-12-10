@@ -33,8 +33,8 @@ Trong lúc bạn soạn, người khác có thể đã ghi thay đổi vào gia 
 - **Lỗi** (không còn ghi được): ví dụ người đó đã bị xóa. Phải bỏ các thay đổi này (nút **Bỏ N thay đổi không còn ghi được**) mới ghi được phần còn lại.
 
 ## Trưởng họ duyệt
-Trưởng họ mở **Yêu cầu chỉnh sửa** trên menu (có thông báo khi có yêu cầu mới).
-- Thẻ **Chỉnh sửa gia phả**: chọn một yêu cầu để xem danh sách thay đổi, bấm **Xem trên cây**, **Thành viên** hoặc **Quan hệ** để xem bản nháp đó (chỉ đọc). Nếu nhiều bản nháp cùng sửa một người, ứng dụng ghi "Còn N bản nháp khác cùng sửa". Bấm **Duyệt và ghi vào gia phả**, hoặc nhập lý do rồi **Từ chối**. Trưởng họ duyệt hoặc từ chối cả bản nháp, không chọn từng thay đổi.
-- Thẻ **Phân quyền và lời mời**: việc giao, thu hồi nhánh, bật/tắt chế độ duyệt và lời mời do tài khoản cần duyệt gửi. Bấm **Duyệt và đổi quyền** (hoặc **Duyệt và gửi lời mời**) hay **Từ chối**.
+Trưởng họ mở **Yêu cầu chỉnh sửa** trên menu (có thông báo khi có yêu cầu mới; mục menu hiện số yêu cầu đang chờ duyệt). Các yêu cầu nằm ở đầu trang, phía trên lịch sử thay đổi, mỗi yêu cầu hiện luôn người gửi, ghi chú, danh sách thay đổi (giá trị trước → sau) và nút duyệt. Bấm tên người để mở hồ sơ. Nếu nhiều bản nháp cùng sửa một người, ứng dụng ghi "Còn N bản nháp khác cùng sửa". Bấm biểu tượng dấu tích (**Duyệt**) cạnh tên người gửi rồi xác nhận, hoặc dấu ✕ (**Từ chối**) rồi nhập lý do (không bắt buộc) trong hộp xác nhận. Trưởng họ duyệt hoặc từ chối cả bản nháp, không chọn từng thay đổi.
+
+Yêu cầu giao, thu hồi nhánh, bật/tắt chế độ duyệt và lời mời liên kết tài khoản không nằm ở đây mà ở thẻ **Yêu cầu phân quyền** đầu trang **Phân quyền & liên kết**.
 
 Bị từ chối thì bản nháp trở lại cho người gửi, kèm lý do, để sửa rồi gửi lại. Thay đổi đã duyệt hiện trong **Lịch sử thay đổi** với dòng "Trưởng họ … đã duyệt thay đổi của …".

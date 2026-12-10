@@ -28,9 +28,21 @@ export type ChatMessageRow = {
   replyToId: string | null;
   persons: unknown;
   choices: unknown;
+  /** Tham chiếu ảnh có mặt người được nhận ra: [{ assetId, personId }]. */
+  photos?: unknown;
   feedback: "UP" | "DOWN" | null;
   createdAt: Date;
 };
+
+/** Tham chiếu ảnh đã lưu của một câu trả lời (đường dẫn và quyền xem tính lại khi đọc). */
+export const asPhotoRefs = (value: unknown): Array<{ assetId: string; personId: string }> =>
+  Array.isArray(value)
+    ? value.flatMap((item) =>
+        item && typeof item.assetId === "string" && typeof item.personId === "string"
+          ? [{ assetId: item.assetId as string, personId: item.personId as string }]
+          : [],
+      )
+    : [];
 
 export type ConversationRow = {
   id: string;

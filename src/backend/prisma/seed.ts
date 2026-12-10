@@ -9,6 +9,7 @@ import { SAMPLE_PASSWORD, SEED_PASSWORD, type SeedEnv } from "./seed-data/helper
 import { seedLargeTree } from "./seed-data/large-tree.js";
 import { enrichLeDinhFamily, enrichRoyalFamily } from "./seed-data/legacy-enrichment.js";
 import { seedLeDinhContent } from "./seed-data/le-dinh-content.js";
+import { seedLeDinhFaces } from "./seed-data/le-dinh-faces.js";
 import { seedLeDinhFamily } from "./seed-data/le-dinh-family.js";
 import { seedSampleTrees } from "./seed-data/sample-trees.js";
 import { seedScenarioTrees } from "./seed-data/scenario-trees.js";
@@ -32,8 +33,9 @@ const ADMIN_ID = "seed-user-admin";
 
 async function step(name: string, run: () => Promise<unknown>) {
   const started = Date.now();
-  await run();
-  console.log(`  ✓ ${name} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+  const note = await run();
+  const detail = typeof note === "string" ? `, ${note}` : "";
+  console.log(`  ✓ ${name} (${((Date.now() - started) / 1000).toFixed(1)}s${detail})`);
 }
 
 async function main() {
@@ -91,10 +93,11 @@ async function main() {
   await step("Kho lưu trữ và tư liệu hồ sơ bổ sung", () => seedArchiveAndProfiles(env));
   await step("Lời mời, yêu cầu duyệt, bản nháp, lịch sử", () => seedWorkflows(env));
   await step("Thông báo, email, nhật ký, xưng hô, chatbot", () => seedSystem(env));
+  await step("Khuôn mặt họ Lê Đình", () => seedLeDinhFaces(prisma));
 }
 
 main()
-  .then(() => console.log("Seed xong. Kiểm tra dữ liệu: npm run db:seed:verify"))
+  .then(() => console.log("Seed xong. Kiểm tra dữ liệu: npm run db:seed:verify -w @family-tree/api"))
   .catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;

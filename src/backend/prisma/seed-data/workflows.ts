@@ -1,7 +1,7 @@
 /**
  * Quy trình: lời mời, yêu cầu duyệt phân quyền (AccessRequest), bản nháp (ChangeSet, ChangeOp) và
- * lịch sử thay đổi (TreeChange). Chủ yếu ở họ Trần – Kim Sơn; Cây mẫu A, họ Phạm chỉ có lịch sử
- * tạo hồ sơ như khi trưởng họ tự nhập trên giao diện.
+ * lịch sử thay đổi (TreeChange). Chủ yếu ở họ Trần – Kim Sơn và họ Lê Đình (dữ liệu của họ Lê Đình
+ * ở le-dinh-content.ts); Cây mẫu A, họ Phạm chỉ có lịch sử tạo hồ sơ như khi trưởng họ tự nhập.
  */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { personLabel } from "../../src/modules/access/person-code.js";
@@ -10,6 +10,7 @@ import { publicProfile, relationshipSnapshot, type PendingChange } from "../../s
 import { profileShapeOf } from "../../src/modules/profile/profile-data.js";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";
 import { addDays, addHours, createRng, personCodes, type Rng, type SeedEnv } from "./helpers.js";
+import { leDinhWorkflows } from "./le-dinh-content.js";
 import { LE_DINH_TREE_ID } from "./le-dinh-family.js";
 import { A, TREE_A } from "./sample-trees.js";
 import { D, DANG, P, PHAM, T, TRAN, VU } from "./scenario-trees.js";
@@ -17,7 +18,7 @@ import { U } from "./users.js";
 
 // ── Lời mời ─────────────────────────────────────────────────────────────────
 
-type InvitationSeed = {
+export type InvitationSeed = {
   id: string;
   treeId: string;
   email: string;
@@ -50,6 +51,8 @@ export const INVITATIONS: InvitationSeed[] = [
   { id: "seed-inv-tran-toan", treeId: TRAN.id, email: "toan.pham@example.com", personId: T.toan, canContributeArchive: false, status: "ACCEPTED", inviteeUserId: U.tranToan, createdById: U.tranOwner, createdDaysAgo: 18, respondedDaysAgo: 17 },
   { id: "seed-inv-tran-my", treeId: TRAN.id, email: "my.tran@example.com", personId: T.my, branchGrantIds: [T.my], status: "ACCEPTED", inviteeUserId: U.tranMy, createdById: U.tranOwner, createdDaysAgo: 9, respondedDaysAgo: 8 },
   { id: "seed-inv-tran-congtac", treeId: TRAN.id, email: "congtac.tran@example.com", branchGrantIds: [T.nghia], status: "ACCEPTED", inviteeUserId: U.tranCollaborator, createdById: U.tranOwner, createdDaysAgo: 96, respondedDaysAgo: 95 },
+  // Gửi khi trưởng họ duyệt yêu cầu mời của cộng tác viên (ACCESS_REQUESTS.approvedInvite); đã hết hạn.
+  { id: "seed-inv-tran-hang", treeId: TRAN.id, email: "hang.vu@example.com", personId: T.hang, status: "PENDING", createdById: U.tranCollaborator, createdDaysAgo: 40, expiresInDays: -26 },
   // Họ Phạm
   { id: "seed-inv-pham-pending", treeId: PHAM.id, email: "chau.ngoai@example.com", personId: P.nhat, status: "PENDING", createdById: U.phamOwner, createdDaysAgo: 3, expiresInDays: 7 },
   { id: "seed-inv-pham-khanh", treeId: PHAM.id, email: "khanh.pham@example.com", personId: P.khanh, branchGrantIds: [P.khanh], canCreateEvent: true, status: "ACCEPTED", inviteeUserId: U.phamKhanh, createdById: U.phamOwner, createdDaysAgo: 272, respondedDaysAgo: 270 },
@@ -57,9 +60,9 @@ export const INVITATIONS: InvitationSeed[] = [
   { id: "seed-inv-dang-special", treeId: DANG.id, email: "ten.dacbiet@example.com", personId: D.khue, status: "PENDING", createdById: U.dangOwner, createdDaysAgo: 2, expiresInDays: 5 },
 ];
 
-async function seedInvitations(env: SeedEnv) {
+async function writeInvitations(env: SeedEnv, list: InvitationSeed[]) {
   const { prisma, now } = env;
-  for (const item of INVITATIONS) {
+  for (const item of list) {
     const createdAt = addDays(now, -item.createdDaysAgo);
     const data = {
       treeId: item.treeId,
@@ -82,19 +85,166 @@ async function seedInvitations(env: SeedEnv) {
 
 // ── Yêu cầu duyệt phân quyền ────────────────────────────────────────────────
 
+/**
+ * Họ Trần có đủ các dạng yêu cầu (người gửi đều đang cần duyệt: Hồng, cộng tác viên Cộng):
+ * - Đổi quyền: giao nhánh, thu hồi nhánh, bật chế độ duyệt, tắt chế độ duyệt, gộp nhiều việc.
+ * - Lời mời: chỉ giao nhánh, chỉ liên kết hồ sơ, liên kết hồ sơ kèm giao nhánh. (Mời người chỉ xem
+ *   thì chỉ trưởng họ làm được nên không bao giờ thành yêu cầu.)
+ * - Trạng thái: chờ duyệt, đã duyệt, bị từ chối (có và không có lý do), người gửi đã rút lại.
+ * Các yêu cầu đang chờ đều duyệt được thật (đúng phạm vi người gửi), trừ `pendingChange` có từ trước.
+ */
 export const ACCESS_REQUESTS = {
   pendingChange: "seed-ar-tran-pending-change",
   pendingInvite: "seed-ar-tran-pending-invite",
   approved: "seed-ar-tran-approved",
   rejected: "seed-ar-tran-rejected",
   cancelled: "seed-ar-tran-cancelled",
+  pendingRemove: "seed-ar-tran-pending-remove",
+  pendingApprovalOn: "seed-ar-tran-pending-approval-on",
+  pendingInvitePerson: "seed-ar-tran-pending-invite-person",
+  pendingInvitePersonBranch: "seed-ar-tran-pending-invite-person-branch",
+  approvedGrantAn: "seed-ar-tran-approved-grant-an",
+  approvedInvite: "seed-ar-tran-approved-invite",
+  rejectedApprovalOff: "seed-ar-tran-rejected-approval-off",
+  cancelledInvite: "seed-ar-tran-cancelled-invite",
+  cancelledCombo: "seed-ar-tran-cancelled-combo",
 } as const;
 
-async function seedAccessRequests(env: SeedEnv) {
+export type AccessRequestSeed = {
+  id: string;
+  treeId: string;
+  requesterId: string;
+  kind: "ACCESS_CHANGE" | "INVITATION";
+  targetUserId: string | null;
+  payload: Record<string, unknown>;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+  decidedById?: string;
+  decidedAt?: Date;
+  decisionNote?: string;
+  createdAt: Date;
+};
+
+async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
   const { prisma, now } = env;
-  const rows = [
+  // Quyền nhánh bé Bảo An cộng tác viên đã giao cho Mỹ (scenario-trees.ts): yêu cầu thu hồi cần id.
+  const anGrant = await prisma.treeGrant.findUniqueOrThrow({
+    where: { treeId_userId_personId: { treeId: TRAN.id, userId: U.tranMy, personId: T.an } },
+    select: { id: true },
+  });
+  const removeAn = [{ id: anGrant.id, personId: T.an }];
+  return [
+    // ── Đang chờ ──
+    {
+      // Cộng tác viên xin thu hồi nhánh bé Bảo An đã giao cho Mỹ.
+      id: ACCESS_REQUESTS.pendingRemove,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "ACCESS_CHANGE",
+      targetUserId: U.tranMy,
+      payload: { addBranchIds: [], removeGrants: removeAn },
+      status: "PENDING",
+      createdAt: addHours(now, -5),
+    },
+    {
+      // Cộng tác viên (người giao nhánh cho Mỹ) xin bật chế độ cần duyệt cho Mỹ.
+      id: ACCESS_REQUESTS.pendingApprovalOn,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "ACCESS_CHANGE",
+      targetUserId: U.tranMy,
+      payload: { addBranchIds: [], removeGrants: [], requiresApproval: true },
+      status: "PENDING",
+      createdAt: addDays(now, -3),
+    },
+    {
+      // Lời mời chỉ liên kết hồ sơ (bà Nga, vợ trước ông Nghĩa), không giao nhánh.
+      id: ACCESS_REQUESTS.pendingInvitePerson,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "nga.do@example.com", personId: T.nga, branchGrantIds: [], expiresInDays: 14 },
+      status: "PENDING",
+      createdAt: addHours(now, -20),
+    },
+    {
+      // Lời mời liên kết hồ sơ anh Khải kèm giao nhánh của anh.
+      id: ACCESS_REQUESTS.pendingInvitePersonBranch,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "khai.tran@example.com", personId: T.khai, branchGrantIds: [T.khai], expiresInDays: 7 },
+      status: "PENDING",
+      createdAt: addHours(now, -30),
+    },
+    // ── Đã xử lý ──
+    {
+      // Tạo ra quyền nhánh bé Bảo An của Mỹ (scenario-trees.ts).
+      id: ACCESS_REQUESTS.approvedGrantAn,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "ACCESS_CHANGE",
+      targetUserId: U.tranMy,
+      payload: { addBranchIds: [T.an], removeGrants: [] },
+      status: "APPROVED",
+      decidedById: U.tranOwner,
+      decidedAt: addDays(now, -29),
+      createdAt: addDays(now, -30),
+    },
+    {
+      // Lời mời bà Hằng đã được duyệt và gửi đi (INVITATIONS: seed-inv-tran-hang), nay đã hết hạn.
+      id: ACCESS_REQUESTS.approvedInvite,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "hang.vu@example.com", personId: T.hang, branchGrantIds: [], expiresInDays: 14 },
+      status: "APPROVED",
+      decidedById: U.tranOwner,
+      decidedAt: addDays(now, -40),
+      createdAt: addDays(now, -41),
+    },
+    {
+      // Bị từ chối, không ghi lý do.
+      id: ACCESS_REQUESTS.rejectedApprovalOff,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "ACCESS_CHANGE",
+      targetUserId: U.leftTree,
+      payload: { addBranchIds: [], removeGrants: [], requiresApproval: false },
+      status: "REJECTED",
+      decidedById: U.tranOwner,
+      decidedAt: addDays(now, -65),
+      createdAt: addDays(now, -66),
+    },
+    {
+      // Hồng mời chồng, rồi rút lại để chờ bản nháp thêm chồng được duyệt rồi mời liên kết hồ sơ.
+      id: ACCESS_REQUESTS.cancelledInvite,
+      treeId: TRAN.id,
+      requesterId: U.tranHong,
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "bao.ngo@example.com", personId: null, branchGrantIds: [T.hong], expiresInDays: 14 },
+      status: "CANCELLED",
+      decidedAt: addDays(now, -5),
+      createdAt: addDays(now, -6),
+    },
+    {
+      // Gộp nhiều việc: giao nhánh anh Khải thay cho nhánh bé Bảo An và bật chế độ duyệt. Đã rút lại.
+      id: ACCESS_REQUESTS.cancelledCombo,
+      treeId: TRAN.id,
+      requesterId: U.tranCollaborator,
+      kind: "ACCESS_CHANGE",
+      targetUserId: U.tranMy,
+      payload: { addBranchIds: [T.khai], removeGrants: removeAn, requiresApproval: true },
+      status: "CANCELLED",
+      decidedAt: addDays(now, -5),
+      createdAt: addDays(now, -6),
+    },
     {
       id: ACCESS_REQUESTS.pendingChange,
+      treeId: TRAN.id,
       requesterId: U.tranHong,
       kind: "ACCESS_CHANGE",
       targetUserId: U.tranViewer,
@@ -104,6 +254,7 @@ async function seedAccessRequests(env: SeedEnv) {
     },
     {
       id: ACCESS_REQUESTS.pendingInvite,
+      treeId: TRAN.id,
       requesterId: U.tranCollaborator,
       kind: "INVITATION",
       targetUserId: null,
@@ -113,6 +264,7 @@ async function seedAccessRequests(env: SeedEnv) {
     },
     {
       id: ACCESS_REQUESTS.approved,
+      treeId: TRAN.id,
       requesterId: U.tranCollaborator,
       kind: "ACCESS_CHANGE",
       targetUserId: U.leftTree,
@@ -124,6 +276,7 @@ async function seedAccessRequests(env: SeedEnv) {
     },
     {
       id: ACCESS_REQUESTS.rejected,
+      treeId: TRAN.id,
       requesterId: U.tranHong,
       kind: "INVITATION",
       targetUserId: null,
@@ -136,6 +289,7 @@ async function seedAccessRequests(env: SeedEnv) {
     },
     {
       id: ACCESS_REQUESTS.cancelled,
+      treeId: TRAN.id,
       requesterId: U.tranHong,
       kind: "ACCESS_CHANGE",
       targetUserId: U.tranToan,
@@ -145,9 +299,13 @@ async function seedAccessRequests(env: SeedEnv) {
       createdAt: addDays(now, -20),
     },
   ];
+}
+
+async function writeAccessRequests(env: SeedEnv, rows: AccessRequestSeed[]) {
+  const { prisma } = env;
   for (const row of rows) {
     const data = {
-      treeId: TRAN.id,
+      treeId: row.treeId,
       requesterId: row.requesterId,
       kind: row.kind,
       targetUserId: row.targetUserId,
@@ -173,7 +331,7 @@ export const CHANGE_SETS = {
   khanhDraft: "seed-cs-pham-khanh-draft",
 } as const;
 
-type ChangeSetSeed = {
+export type ChangeSetSeed = {
   id: string;
   treeId: string;
   authorId: string;
@@ -311,9 +469,9 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
   ];
 }
 
-async function seedChangeSets(env: SeedEnv) {
-  const { prisma, now } = env;
-  for (const item of changeSetSeeds(now)) {
+async function writeChangeSets(env: SeedEnv, list: ChangeSetSeed[]) {
+  const { prisma } = env;
+  for (const item of list) {
     const data = {
       treeId: item.treeId,
       authorId: item.authorId,
@@ -1027,10 +1185,60 @@ async function seedMoreHistory(env: SeedEnv) {
   await richHistory(env, { key: "tran-more", treeId: TRAN.id, start: addDays(now, -148), create: false, edits: 15, relationEdits: 3, deletes: true });
 }
 
+/**
+ * Lịch sử của bản nháp sửa hồ sơ đã được trưởng họ duyệt: cùng lô với bản nháp, như khi bấm Duyệt.
+ * Bản nháp loại này chỉ có thao tác sửa hồ sơ.
+ */
+async function approvedEditHistory(env: SeedEnv, list: ChangeSetSeed[]) {
+  const { prisma } = env;
+  for (const item of list) {
+    if (item.status !== "APPLIED" || !item.decidedById || !item.appliedAt) continue;
+    const tree = await loadHistoryTree(prisma, item.treeId);
+    const [author, approver, membership] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { id: item.authorId }, select: { name: true } }),
+      prisma.user.findUniqueOrThrow({ where: { id: item.decidedById }, select: { name: true } }),
+      prisma.membership.findUniqueOrThrow({
+        where: { treeId_userId: { treeId: item.treeId, userId: item.authorId } },
+        select: { role: true },
+      }),
+    ]);
+    const changes = item.ops.flatMap((op): PendingChange[] =>
+      op.kind === "PERSON_UPDATE"
+        ? [
+            {
+              kind: "PERSON_UPDATED",
+              entityType: "PERSON",
+              entityId: op.personId,
+              entityLabel: tree.labels.get(op.personId)!,
+              personIds: [op.personId],
+              before: op.base,
+              after: op.changes as Record<string, unknown>,
+              details: { names: names(tree, [op.personId]), privateFields: [] },
+            },
+          ]
+        : [],
+    );
+    if (changes.length !== item.ops.length) throw new Error(`Seed: bản nháp đã duyệt ${item.id} chỉ được sửa hồ sơ`);
+    await writeBatch(prisma, item.treeId, {
+      key: item.id.replace(/^seed-/, ""),
+      batchId: item.id,
+      actor: { id: item.authorId, name: author.name, role: membership.role },
+      source: "APPROVED",
+      approvedBy: { id: item.decidedById, name: approver.name },
+      note: item.note,
+      at: item.appliedAt,
+      changes,
+    });
+  }
+}
+
 export async function seedWorkflows(env: SeedEnv) {
-  await seedInvitations(env);
-  await seedAccessRequests(env);
-  await seedChangeSets(env);
+  // Họ Lê Đình: dữ liệu ở le-dinh-content.ts (tài khoản cần duyệt, khách đã có từ bước trước).
+  const leDinh = await leDinhWorkflows(env);
+  await writeInvitations(env, [...INVITATIONS, ...leDinh.invitations]);
+  await writeAccessRequests(env, [...(await tranAccessRequests(env)), ...leDinh.accessRequests]);
+  await writeChangeSets(env, [...changeSetSeeds(env.now), ...leDinh.changeSets]);
+  await approvedEditHistory(env, leDinh.changeSets);
   await seedHistory(env);
   await seedMoreHistory(env);
 }

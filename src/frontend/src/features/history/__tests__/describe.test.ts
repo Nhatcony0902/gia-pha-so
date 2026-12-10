@@ -12,7 +12,7 @@ const entry = (overrides: Partial<TreeChangeEntry>): TreeChangeEntry => ({
   entityId: "p-hoa",
   entityLabel: "#12 Lê Thị Hoa",
   personIds: ["p-hoa"],
-  actor: { id: "u-a", name: "Lê Văn An", role: "MEMBER" },
+  actor: { id: "u-a", name: "Lê Văn An", role: "MEMBER", code: null },
   approvedBy: null,
   before: null,
   after: null,
@@ -105,8 +105,14 @@ describe("lịch sử: câu mô tả", () => {
   it("ai làm: qua duyệt thì ghi rõ trưởng họ đã duyệt thay đổi của ai", () => {
     assert.equal(actorLine(entry({})), "Lê Văn An đã thay đổi");
     assert.equal(
-      actorLine(entry({ approvedBy: { id: "u-owner", name: "Lê Đình Khang" }, source: "APPROVED" })),
-      "Trưởng họ Lê Đình Khang đã duyệt thay đổi của Lê Văn An",
+      actorLine(
+        entry({
+          actor: { id: "u-a", name: "Lê Văn An", role: "MEMBER", code: 7 },
+          approvedBy: { id: "u-owner", name: "Lê Đình Khang", code: 1 },
+          source: "APPROVED",
+        }),
+      ),
+      "Trưởng họ #1 Lê Đình Khang đã duyệt thay đổi của #7 Lê Văn An",
     );
   });
 

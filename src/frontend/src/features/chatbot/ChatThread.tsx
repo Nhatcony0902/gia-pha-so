@@ -4,6 +4,7 @@ import type {
   ChatChoice,
   ChatContextResponse,
   ChatFeedbackValue,
+  ChatPhotoRef,
 } from "@family-tree/shared-types";
 import {
   Check,
@@ -60,6 +61,7 @@ import {
   type PreparedImage,
 } from "./image";
 import { activeChoices, type ChatMessage } from "./useChat";
+import { photosByPerson } from "./history";
 import { useVoiceInput } from "../voice/useVoiceInput";
 import { VoiceButton } from "../voice/VoiceButton";
 
@@ -853,6 +855,35 @@ function UserBubble({
   );
 }
 
+/** Ảnh có mặt người chatbot nhận ra: mỗi người một nhóm, nhãn là tên, bấm ảnh mở trang hồ sơ. */
+function ChatPhotos({ photos }: { photos: ChatPhotoRef[] }) {
+  return (
+    <div className="grid gap-2.5 border-t border-neutral-250 pt-2.5">
+      {photosByPerson(photos).map((group) => {
+        const name = group.name;
+        return (
+          <div key={group.personId} className="grid gap-1.5">
+            {name && <span className="text-xs font-bold text-ink-label">{name}</span>}
+            <div className="flex flex-wrap gap-1.5">
+              {group.photos.map((photo) => (
+                <Link
+                  key={photo.assetId}
+                  to={`${group.link}#anh-co-nguoi-nay`}
+                  className="block size-16 overflow-hidden rounded-lg bg-neutral-200"
+                  aria-label={name ? `Ảnh có ${name}` : "Ảnh"}
+                  title={name}
+                >
+                  <img src={photo.url} alt="" loading="lazy" className="size-full object-cover" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function AssistantBubble({
   message,
   showChoices,
@@ -937,6 +968,9 @@ function AssistantBubble({
               Bấm một lựa chọn, hoặc gõ câu hỏi rõ hơn ở ô bên dưới.
             </p>
           </div>
+        )}
+        {message.status === "done" && message.photos && message.photos.length > 0 && (
+          <ChatPhotos photos={message.photos} />
         )}
         {message.status === "done" &&
           message.persons &&

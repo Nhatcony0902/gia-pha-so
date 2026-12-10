@@ -99,3 +99,8 @@ export class AlbumAssetsDto {
   @IsString({ each: true })
   assetIds!: string[];
 }
+
+/** Chuyển các tư liệu của kho sang một album, hoặc bỏ khỏi album (`albumId` null). */
+export class AssetsAlbumDto extends AlbumAssetsDto {
+  @IsOptional() @IsString() @MaxLength(100) albumId!: string | null;
+}

@@ -283,6 +283,8 @@ export type AssetSeed = {
   title?: string;
   description?: string;
   image?: DemoImage;
+  /** Ảnh ngoài bộ ảnh mẫu Cloudinary (ví dụ ảnh Wikimedia Commons): đường dẫn và kích thước thật. */
+  imageFile?: { url: string; format: string; mimeType: string; width: number; height: number; bytes: number };
   /** Video mẫu. Mặc định "dog". */
   video?: DemoVideo;
   /** Tài liệu mẫu. Mặc định PDF công khai, hoặc DOCX riêng tư nếu `isPrivate`. */
@@ -574,7 +576,8 @@ function assetData(asset: AssetSeed, now: Date) {
   const folder = asset.treeId ? `trees/${asset.treeId}` : asset.personId ? `persons/${asset.personId}` : `users/${asset.ownerUserId}`;
   const publicId = asset.kind === "LINK" ? null : `seed/gia-pha-so/${folder}/${asset.id}`;
   let file: Partial<Prisma.AssetUncheckedCreateInput> = {};
-  if (asset.kind === "IMAGE") file = { ...demoImageInfo(asset.image!), resourceType: "image" };
+  if (asset.kind === "IMAGE")
+    file = { ...(asset.imageFile ?? demoImageInfo(asset.image!)), resourceType: "image" };
   else if (asset.kind === "VIDEO") {
     // `url` cũ của seed luôn là DEMO_VIDEO_URL (video "dog").
     const { url, format, mimeType, bytes } = demoVideoInfo(asset.video ?? "dog");

@@ -8,6 +8,8 @@
  *   có trả lời qua lại, gắn tên, ảnh, video đính kèm và cảm xúc phù hợp.
  * - Kho lưu trữ: ảnh xưa (có chân dung cụ Khang, câu Q48 của chatbot), minh chứng khuyến học,
  *   thu chi quỹ họ, tu bổ nhà thờ họ... gom thành album.
+ * - Phân quyền và quy trình duyệt: tài khoản cần duyệt, khách, nhánh giao lồng nhau, lời mời, yêu
+ *   cầu phân quyền, bản nháp chờ duyệt, bị từ chối, đã duyệt (cuối tệp).
  * Bộ câu hỏi chatbot (Q44, Q48) và verify-seed.ts lấy đáp án từ dữ liệu ở đây.
  * Không thêm người, quan hệ hay tộc ước (Q15, Q37, Q45 vẫn đúng).
  */
@@ -33,8 +35,13 @@ import {
   type DemoImage,
   type DemoVideo,
   type SeedEnv,
+  upsertGrant,
+  upsertMembership,
 } from "./helpers.js";
+import { FACE_PHOTOS } from "./face-fixtures/manifest.js";
 import { LE_DINH_TREE_ID, leDinhPeople } from "./le-dinh-family.js";
+import { U } from "./users.js";
+import type { AccessRequestSeed, ChangeSetSeed, InvitationSeed } from "./workflows.js";
 
 const TREE = LE_DINH_TREE_ID;
 const HALL = "Nhà thờ họ Lê Đình, làng An Phú, Nam Định";
@@ -1696,6 +1703,112 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   ];
 }
 
+// ── Ảnh khuôn mặt (nhận diện khuôn mặt) ─────────────────────────────────────
+
+/** Sự kiện đã qua nhận ảnh nhóm, lần lượt. */
+const FACE_EVENTS = ["cuoi-nam-anh", "day-thang-an-nhien", "mung-tho-tho-80", "khanh-thanh-2025", "ve-nguon-2026"];
+const FACE_EVENT_GROUPS = 9;
+const FACE_PREFIX = "seed-asset-le-face-";
+/** Ảnh kho của bộ ảnh khuôn mặt nằm trong album này. */
+const FACE_ALBUM_PREFIX = `${FACE_PREFIX}kho-`;
+
+/**
+ * Ảnh có mặt người để thử nhận diện khuôn mặt (face-fixtures/manifest.json): ảnh hồ sơ công khai và
+ * đang ẩn trên trang cá nhân của 10 người, ảnh một người và ảnh nhóm trong kho, ảnh nhóm của 5 sự
+ * kiện đã qua, thêm 2 ảnh không có mặt người. Tiêu đề trung tính, không nhắc cụ Khang (Q48).
+ */
+function faceAssets(now: Date, events: Map<string, { id: string; start: Date }>, uploaders: Map<string, string>): AssetSeed[] {
+  const user = (key: string) => {
+    const id = uploaders.get(key);
+    if (!id) throw new Error(`Seed: ${key} chưa có tài khoản trong họ Lê Đình`);
+    return id;
+  };
+  const daysAgo = (date: Date) => Math.max(1, daysBetween(date, now));
+  const file = (photo: (typeof FACE_PHOTOS)[number]) => ({
+    url: photo.url,
+    format: "jpg",
+    mimeType: "image/jpeg",
+    width: photo.width,
+    height: photo.height,
+    bytes: photo.bytes,
+  });
+  const result: AssetSeed[] = [];
+  let groupIndex = 0;
+  let archiveIndex = 0;
+  for (const photo of FACE_PHOTOS) {
+    const id = `${FACE_PREFIX}${photo.id}`;
+    const person = photo.people[0];
+    if (photo.role === "chat") continue;
+    if (photo.role === "profile" || photo.role === "profile-hidden") {
+      const takenAt = at(2024 + (archiveIndex % 2), 3 + (archiveIndex % 9), 5 + archiveIndex, 10);
+      archiveIndex += 1;
+      result.push({
+        id,
+        kind: "IMAGE",
+        source: "PROFILE",
+        ownerUserId: user(person!),
+        uploadedById: user(person!),
+        title: photo.role === "profile" ? "Ảnh chân dung" : "Ảnh riêng",
+        imageFile: file(photo),
+        takenAt,
+        isVisible: photo.role === "profile",
+        sortOrder: 50,
+        createdDaysAgo: daysAgo(takenAt),
+      });
+      continue;
+    }
+    if (photo.role === "group" && groupIndex < FACE_EVENT_GROUPS) {
+      const key = FACE_EVENTS[groupIndex % FACE_EVENTS.length]!;
+      const event = events.get(key);
+      if (!event) throw new Error(`Seed: không có sự kiện ${key}`);
+      groupIndex += 1;
+      const takenAt = new Date(event.start.getTime() + groupIndex * 15 * 60_000);
+      result.push({
+        id,
+        kind: "IMAGE",
+        source: "EVENT",
+        treeId: TREE,
+        eventId: event.id,
+        uploadedById: user("thao"),
+        title: "Ảnh chụp chung",
+        imageFile: file(photo),
+        takenAt,
+        createdDaysAgo: daysAgo(takenAt),
+      });
+      continue;
+    }
+    const takenAt = at(2025, 1 + (archiveIndex % 12), 1 + (archiveIndex % 27), 15);
+    archiveIndex += 1;
+    result.push({
+      id: `${FACE_ALBUM_PREFIX}${photo.id}`,
+      kind: "IMAGE",
+      source: "ARCHIVE",
+      treeId: TREE,
+      uploadedById: user(person ?? "thao"),
+      title: photo.role === "group" ? "Ảnh chụp chung" : "Ảnh kỷ niệm",
+      imageFile: file(photo),
+      takenAt,
+      createdDaysAgo: daysAgo(takenAt),
+    });
+  }
+  // Ảnh không có mặt người: nhận diện không được tạo mặt nào.
+  for (const [index, picture] of (["beach-boat", "dessert"] as const).entries()) {
+    const takenAt = at(2025, 6 + index, 12, 16);
+    result.push({
+      id: `${FACE_ALBUM_PREFIX}khong-mat-${index + 1}`,
+      kind: "IMAGE",
+      source: "ARCHIVE",
+      treeId: TREE,
+      uploadedById: user("thao"),
+      title: index === 0 ? "Bến thuyền" : "Mâm bánh",
+      image: picture,
+      takenAt,
+      createdDaysAgo: daysAgo(takenAt),
+    });
+  }
+  return result;
+}
+
 type AlbumSeed = { id: string; name: string; description?: string; cover: string; assets: string[]; by: string; createdAt: Date };
 
 /** Album thường chỉ chứa tư liệu của kho; ảnh, tài liệu sự kiện đã nằm trong album sự kiện. */
@@ -1736,8 +1849,9 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       id: "seed-album-le-thu-chi",
       name: "Thu chi quỹ họ",
       description: "Sổ thu chi, bảng công khai cuối năm, phiếu thu, phiếu chi, sao kê tài khoản của quỹ họ.",
-      cover: "seed-asset-le-tc-phieu-thu",
-      assets: ids("seed-asset-le-tc-"),
+      cover: "seed-asset-le-tc-phieu-chi-duong",
+      // Mỗi tư liệu chỉ thuộc một album: phiếu thu đầu xuân nằm ở album Họp họ đầu xuân.
+      assets: ids("seed-asset-le-tc-").filter((id) => id !== "seed-asset-le-tc-phieu-thu"),
       by: "tuan",
       createdAt: at(2024, 12, 29, 13),
     },
@@ -1771,6 +1885,15 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       assets: ["seed-asset-le-so-do-duong", "seed-asset-le-link-den-tran"],
       by: "thao",
       createdAt: at(2026, 6, 15, 21),
+    },
+    {
+      id: "seed-album-le-anh-gia-dinh",
+      name: "Ảnh gia đình",
+      description: "Ảnh chụp các gia đình trong họ.",
+      cover: ids(FACE_ALBUM_PREFIX)[0]!,
+      assets: ids(FACE_ALBUM_PREFIX),
+      by: "thao",
+      createdAt: at(2025, 1, 2, 20),
     },
   ];
 }
@@ -1852,6 +1975,8 @@ export async function seedLeDinhContent(env: SeedEnv) {
     where: { treeId: TREE, userId: { in: LE_DINH_EVENT_CREATORS.map((key) => account(key).id) } },
     data: { canCreateEvent: true },
   });
+  // Ai cần duyệt, khách, nhánh giao lồng nhau (lời mời, yêu cầu, bản nháp ghi ở workflows.ts).
+  await seedLeDinhAccess(env);
 
   // Sự kiện của dòng họ.
   const drafts = leEvents(now);
@@ -1908,13 +2033,21 @@ export async function seedLeDinhContent(env: SeedEnv) {
 
   // Tư liệu và album.
   const uploaders = new Map([...accounts].map(([key, value]) => [key, value.id]));
-  const assetList = assets(now, targets, uploaders);
+  const assetList = [...assets(now, targets, uploaders), ...faceAssets(now, targets, uploaders)];
+  // Khuôn mặt trong ảnh ở trên được tạo ở bước cuối của seed (le-dinh-faces.ts).
   const assetIds = new Set(assetList.map((asset) => asset.id));
   if (assetIds.size !== assetList.length) throw new Error("Seed: trùng id tư liệu họ Lê Đình");
   await writeAssets(env, assetList);
   // Hai album cũ chỉ có ảnh sự kiện: nay đã là album sự kiện.
   await prisma.album.deleteMany({ where: { id: { in: ["seed-album-le-gio-ta-mo", "seed-album-le-hy-su"] } } });
   const archiveIds = new Set(assetList.filter((asset) => asset.source === "ARCHIVE").map((asset) => asset.id));
+  const albumOf = new Map<string, string>();
+  for (const album of albums(assetList))
+    for (const id of album.assets) {
+      const other = albumOf.get(id);
+      if (other && other !== album.id) throw new Error(`Seed: tư liệu ${id} nằm ở cả album ${other} và ${album.id}`);
+      albumOf.set(id, album.id);
+    }
   for (const album of albums(assetList)) {
     for (const id of [album.cover, ...album.assets]) {
       if (!assetIds.has(id)) throw new Error(`Seed: album ${album.id} có tư liệu không tồn tại ${id}`);
@@ -2062,4 +2195,347 @@ function attachmentFile(file: FileSeed) {
     width: null,
     height: null,
   };
+}
+
+// ── Phân quyền, lời mời, yêu cầu duyệt, bản nháp ────────────────────────────
+// Mọi người còn sống đã có tài khoản và quản lý nhánh của mình (le-dinh-family.ts), nên ở đây chỉ
+// thêm: vài tài khoản cần trưởng họ duyệt, hai khách (cộng tác viên chép gia phả, người chỉ xem),
+// một nhánh giao lồng nhau, rồi lời mời, yêu cầu phân quyền, bản nháp chờ duyệt, bị từ chối và đã
+// duyệt. Không đụng tới Minh, Nam (bộ câu hỏi chatbot) và không thêm người vào cây: người mới chỉ
+// nằm trong bản nháp chờ duyệt.
+
+/** Thành viên có chế độ cần duyệt: sửa cây, mời, giao quyền đều thành yêu cầu cho trưởng họ. */
+export const LE_DINH_NEEDS_APPROVAL = ["toan", "duc", "hanh", "khoi"] as const;
+
+/** Khách của họ Lê Đình (không liên kết hồ sơ). */
+export const LE_DINH_GUESTS = [
+  {
+    key: "congtac",
+    id: "seed-user-le-congtac",
+    email: "congtac.ledinh@example.com",
+    name: "Phan Văn Nghiêm",
+    // Cộng tác viên chép, dịch gia phả chi ông Lộc; mọi thay đổi cần duyệt.
+    branch: "loc",
+    requiresApproval: true,
+    joinedDaysAgo: 120,
+  },
+  {
+    key: "khach",
+    id: "seed-user-le-khach",
+    email: "khach.ledinh@example.com",
+    name: "Đoàn Thị Thanh",
+    // Thông gia, chỉ xem.
+    branch: null,
+    requiresApproval: false,
+    joinedDaysAgo: 30,
+  },
+] as const;
+
+const lePerson = (key: string) => `seed-le-${key}`;
+
+/** Tài khoản đã liên kết hồ sơ (theo key người) và khách (theo key khách) của họ Lê Đình. */
+async function leAccounts(env: SeedEnv) {
+  const rows = await env.prisma.membership.findMany({
+    where: { treeId: TREE, role: { not: "OWNER" } },
+    select: { personId: true, user: { select: { id: true, name: true, email: true } } },
+  });
+  const map = new Map<string, Account>();
+  for (const row of rows) {
+    if (row.personId) map.set(row.personId.replace(/^seed-le-/, ""), row.user);
+    const guest = LE_DINH_GUESTS.find((item) => item.email === row.user.email);
+    if (guest) map.set(guest.key, row.user);
+  }
+  return (key: string) => {
+    const found = map.get(key);
+    if (!found) throw new Error(`Seed: ${key} chưa có tài khoản trong họ Lê Đình`);
+    return found;
+  };
+}
+
+/** Chế độ cần duyệt, khách, nhánh giao lồng nhau. Chạy trước lịch sử (lịch sử dựa vào ai cần duyệt). */
+async function seedLeDinhAccess(env: SeedEnv) {
+  const { prisma, now, adminId, passwordHash } = env;
+  const before = await leAccounts(env);
+  await prisma.membership.updateMany({
+    where: { treeId: TREE, userId: { in: LE_DINH_NEEDS_APPROVAL.map((key) => before(key).id) } },
+    data: { requiresApproval: true },
+  });
+  for (const guest of LE_DINH_GUESTS) {
+    const user = await prisma.user.upsert({
+      where: { email: guest.email },
+      update: { name: guest.name, passwordHash, emailVerifiedAt: new Date() },
+      create: { id: guest.id, email: guest.email, name: guest.name, passwordHash, emailVerifiedAt: new Date() },
+    });
+    const joinedAt = addDays(now, -guest.joinedDaysAgo);
+    await upsertMembership(prisma, {
+      treeId: TREE,
+      userId: user.id,
+      role: "GUEST",
+      requiresApproval: guest.requiresApproval,
+      joinedAt,
+    });
+    if (guest.branch)
+      await upsertGrant(prisma, { treeId: TREE, userId: user.id, personId: lePerson(guest.branch), grantedById: adminId, createdAt: joinedAt });
+  }
+  // Anh Toàn giao nhánh của mình cho con trai Khôi (yêu cầu đã được trưởng họ duyệt, xem bên dưới).
+  await upsertGrant(prisma, {
+    treeId: TREE,
+    userId: before("khoi").id,
+    personId: lePerson("toan"),
+    grantedById: before("toan").id,
+    createdAt: addDays(now, -40),
+  });
+}
+
+/** Giá trị hiện tại của các trường hồ sơ (làm `base` của thao tác sửa trong bản nháp). */
+async function currentFields(env: SeedEnv, key: string, fields: string[]) {
+  const row = (await env.prisma.person.findUniqueOrThrow({ where: { id: lePerson(key) } })) as unknown as Record<string, unknown>;
+  return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
+}
+
+/** Lời mời, yêu cầu phân quyền và bản nháp của họ Lê Đình; workflows.ts ghi vào DB. */
+export async function leDinhWorkflows(env: SeedEnv): Promise<{
+  invitations: InvitationSeed[];
+  accessRequests: AccessRequestSeed[];
+  changeSets: ChangeSetSeed[];
+}> {
+  const { now, adminId } = env;
+  const ago = (days: number) => addDays(now, -days);
+  const account = await leAccounts(env);
+  const id = (key: string) => account(key).id;
+  // Nhánh anh Toàn đã giao cho Khôi (seedLeDinhAccess): yêu cầu thu hồi cần id quyền.
+  const khoiGrant = await env.prisma.treeGrant.findUniqueOrThrow({
+    where: { treeId_userId_personId: { treeId: TREE, userId: id("khoi"), personId: lePerson("toan") } },
+    select: { id: true },
+  });
+
+  const invitations: InvitationSeed[] = [
+    { id: "seed-inv-le-pending-viewer", treeId: TREE, email: "thong.gia.ledinh@example.com", status: "PENDING", createdById: adminId, createdDaysAgo: 3, expiresInDays: 11 },
+    { id: "seed-inv-le-pending-branch", treeId: TREE, email: "hannom.ledinh@example.com", branchGrantIds: [lePerson("khang")], status: "PENDING", createdById: adminId, createdDaysAgo: 1, expiresInDays: 13 },
+    { id: "seed-inv-le-expired", treeId: TREE, email: "viet.kieu.ledinh@example.com", status: "PENDING", createdById: adminId, createdDaysAgo: 20, expiresInDays: -6 },
+    { id: "seed-inv-le-declined", treeId: TREE, email: "roi.ho@example.com", status: "DECLINED", inviteeUserId: U.leftTree, createdById: adminId, createdDaysAgo: 50, respondedDaysAgo: 48 },
+    { id: "seed-inv-le-cancelled", treeId: TREE, email: "nham.email.ledinh@example.com", status: "CANCELLED", createdById: adminId, createdDaysAgo: 15, respondedDaysAgo: 14 },
+    ...LE_DINH_GUESTS.map(
+      (guest): InvitationSeed => ({
+        id: `seed-inv-le-${guest.key}`,
+        treeId: TREE,
+        email: guest.email,
+        ...(guest.branch ? { branchGrantIds: [lePerson(guest.branch)] } : {}),
+        status: "ACCEPTED",
+        inviteeUserId: id(guest.key),
+        createdById: adminId,
+        createdDaysAgo: guest.joinedDaysAgo + 1,
+        respondedDaysAgo: guest.joinedDaysAgo,
+      }),
+    ),
+  ];
+
+  const accessRequests: AccessRequestSeed[] = [
+    {
+      // Anh Toàn (cần duyệt) xin giao nhánh của Khôi cho con dâu My.
+      id: "seed-ar-le-pending-change",
+      treeId: TREE,
+      requesterId: id("toan"),
+      kind: "ACCESS_CHANGE",
+      targetUserId: id("my"),
+      payload: { addBranchIds: [lePerson("khoi")], removeGrants: [] },
+      status: "PENDING",
+      createdAt: ago(2),
+    },
+    {
+      // Cộng tác viên xin mời thêm một người cùng nhóm dịch giúp chi ông Lộc.
+      id: "seed-ar-le-pending-invite",
+      treeId: TREE,
+      requesterId: id("congtac"),
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "sang.hannom@example.com", personId: null, branchGrantIds: [lePerson("loc")], expiresInDays: 14 },
+      status: "PENDING",
+      createdAt: ago(1),
+    },
+    {
+      id: "seed-ar-le-approved",
+      treeId: TREE,
+      requesterId: id("toan"),
+      kind: "ACCESS_CHANGE",
+      targetUserId: id("khoi"),
+      payload: { addBranchIds: [lePerson("toan")], removeGrants: [] },
+      status: "APPROVED",
+      decidedById: adminId,
+      decidedAt: ago(40),
+      createdAt: ago(41),
+    },
+    {
+      id: "seed-ar-le-rejected",
+      treeId: TREE,
+      requesterId: id("duc"),
+      kind: "INVITATION",
+      targetUserId: null,
+      payload: { email: "ban.phicong@example.com", personId: null, branchGrantIds: [lePerson("duc")], expiresInDays: 7 },
+      status: "REJECTED",
+      decidedById: adminId,
+      decidedAt: ago(9),
+      decisionNote: "Bạn của cháu không phải người trong họ, chưa nên giao nhánh. Cháu tự cập nhật nhánh mình nhé.",
+      createdAt: ago(10),
+    },
+    {
+      id: "seed-ar-le-cancelled",
+      treeId: TREE,
+      requesterId: id("toan"),
+      kind: "ACCESS_CHANGE",
+      targetUserId: id("lien"),
+      payload: { addBranchIds: [lePerson("toan")], removeGrants: [] },
+      status: "CANCELLED",
+      decidedAt: ago(24),
+      createdAt: ago(25),
+    },
+    {
+      // Anh Toàn (người giao nhánh cho Khôi) xin tắt chế độ cần duyệt của Khôi.
+      id: "seed-ar-le-pending-approval-off",
+      treeId: TREE,
+      requesterId: id("toan"),
+      kind: "ACCESS_CHANGE",
+      targetUserId: id("khoi"),
+      payload: { addBranchIds: [], removeGrants: [], requiresApproval: false },
+      status: "PENDING",
+      createdAt: ago(3),
+    },
+    {
+      // Anh Toàn xin thu hồi nhánh đã giao cho Khôi, trưởng họ từ chối kèm lý do.
+      id: "seed-ar-le-rejected-remove",
+      treeId: TREE,
+      requesterId: id("toan"),
+      kind: "ACCESS_CHANGE",
+      targetUserId: id("khoi"),
+      payload: { addBranchIds: [], removeGrants: [{ id: khoiGrant.id, personId: lePerson("toan") }] },
+      status: "REJECTED",
+      decidedById: adminId,
+      decidedAt: ago(15),
+      decisionNote: "Khôi đang cập nhật nhánh rất đều, chú cứ để cháu quản lý tiếp.",
+      createdAt: ago(16),
+    },
+  ];
+
+  const kien = await currentFields(env, "kien", ["burialPlace", "notes", "title"]);
+  const loc = await currentFields(env, "loc", ["burialPlace", "deathPlace"]);
+  if (!kien.title || !loc.deathPlace)
+    throw new Error("Seed: thiếu chức danh ông Kiên hoặc nơi mất ông Lộc (legacy-enrichment.ts) cho bản nháp đã duyệt");
+  const changeSets: ChangeSetSeed[] = [
+    {
+      // Anh Đức (cần duyệt) thêm vợ và con trai, đang chờ trưởng họ duyệt.
+      id: "seed-cs-le-duc-pending",
+      treeId: TREE,
+      authorId: id("duc"),
+      status: "PENDING",
+      note: "Bổ sung vợ và con trai của cháu",
+      submittedAt: ago(1),
+      createdAt: ago(2),
+      ops: [
+        {
+          kind: "PERSON_CREATE",
+          ref: "vo-duc",
+          person: {
+            fullName: "Phùng Thị Quỳnh",
+            gender: "FEMALE",
+            birthDate: { year: 1986, month: 5, day: 20 },
+            occupation: "Tiếp viên hàng không",
+            hometown: "Hải Phòng",
+            phone: "0936 215 486",
+            privateFields: ["phone", "address"],
+            relation: { kind: "SPOUSE", anchorPersonId: lePerson("duc"), marriageStatus: "MARRIED", marriageOrder: 1 },
+          },
+        },
+        {
+          kind: "PERSON_CREATE",
+          ref: "con-duc",
+          person: {
+            fullName: "Trịnh Minh Khoa",
+            gender: "MALE",
+            birthDate: { year: 2016, month: 9, day: 2 },
+            relation: { kind: "CHILD", anchorPersonId: lePerson("duc"), otherParentId: "draft:vo-duc", parentKind: "BIOLOGICAL", birthOrder: 1 },
+          },
+        },
+      ],
+    },
+    {
+      // Bà Hạnh (cần duyệt) bổ sung nơi an táng và ghi chú của chồng.
+      id: "seed-cs-le-hanh-pending",
+      treeId: TREE,
+      authorId: id("hanh"),
+      status: "PENDING",
+      note: "Bổ sung nơi an táng của ông Kiên",
+      submittedAt: ago(3),
+      createdAt: ago(4),
+      ops: [
+        {
+          kind: "PERSON_UPDATE",
+          personId: lePerson("kien"),
+          changes: {
+            burialPlace: "Nghĩa trang Ninh Hải, Hải Phòng",
+            notes: "Giỗ ông theo âm lịch, con cháu bên nội họ Đinh ở Hải Phòng cùng làm.",
+          },
+          base: { burialPlace: kien.burialPlace, notes: kien.notes },
+        },
+      ],
+    },
+    {
+      // Cộng tác viên (khách, cần duyệt) bổ sung nơi an táng ông Lộc.
+      id: "seed-cs-le-congtac-pending",
+      treeId: TREE,
+      authorId: id("congtac"),
+      status: "PENDING",
+      note: "Bổ sung theo sổ ghi chép của chi ông Lộc",
+      submittedAt: ago(5),
+      createdAt: ago(6),
+      ops: [{ kind: "PERSON_UPDATE", personId: lePerson("loc"), changes: { burialPlace: CEMETERY }, base: { burialPlace: loc.burialPlace } }],
+    },
+    {
+      // Bị trưởng họ từ chối, đã trở lại thành bản nháp kèm lý do.
+      id: "seed-cs-le-khoi-rejected",
+      treeId: TREE,
+      authorId: id("khoi"),
+      status: "DRAFT",
+      note: "Cập nhật tình trạng hôn nhân của cháu",
+      decidedById: adminId,
+      decidedAt: ago(3),
+      decisionNote: "Hai cháu chưa đăng ký kết hôn thì vẫn để Chưa kết hôn. Khi nào có giấy đăng ký cháu gửi lại nhé.",
+      createdAt: ago(5),
+      ops: [
+        {
+          kind: "REL_UPDATE",
+          relationshipId: "seed-le-rel-spouse-khoi-my",
+          changes: { marriageStatus: "MARRIED" },
+          base: { marriageStatus: "UNMARRIED" },
+        },
+      ],
+    },
+    {
+      // Đã duyệt (giá trị mới đúng là dữ liệu hiện tại).
+      id: "seed-cs-le-hanh-approved",
+      treeId: TREE,
+      authorId: id("hanh"),
+      status: "APPLIED",
+      note: "Bổ sung chức danh của ông Kiên",
+      submittedAt: ago(46),
+      decidedById: adminId,
+      decidedAt: ago(45),
+      appliedAt: ago(45),
+      createdAt: ago(47),
+      ops: [{ kind: "PERSON_UPDATE", personId: lePerson("kien"), changes: { title: kien.title as string }, base: { title: null } }],
+    },
+    {
+      id: "seed-cs-le-congtac-approved",
+      treeId: TREE,
+      authorId: id("congtac"),
+      status: "APPLIED",
+      note: "Bổ sung nơi mất của ông Lộc theo lời bà Yến",
+      submittedAt: ago(91),
+      decidedById: adminId,
+      decidedAt: ago(90),
+      appliedAt: ago(90),
+      createdAt: ago(92),
+      ops: [{ kind: "PERSON_UPDATE", personId: lePerson("loc"), changes: { deathPlace: loc.deathPlace as string }, base: { deathPlace: null } }],
+    },
+  ];
+  return { invitations, accessRequests, changeSets };
 }

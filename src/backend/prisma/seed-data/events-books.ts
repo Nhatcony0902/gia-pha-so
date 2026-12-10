@@ -10,7 +10,7 @@
  * - Cuốn gia phả PDF ở 6 gia phả, đủ khổ giấy, hướng sơ đồ, số đời, thứ tự phần, người tạo đã
  *   xóa tài khoản, tên dài 150 ký tự. File giả như content.ts: hiện trong danh sách, không tải được.
  * Không thêm gì vào Cây mẫu A, B, C (bộ test case). Họ Lê Đình: xem le-dinh-content.ts.
- * Không gửi thông báo mới cho truongho.tran@example.com (tài liệu ghi đúng 23 thông báo).
+ * Không gửi thông báo mới cho truongho.tran@example.com (tài liệu ghi đúng 27 thông báo).
  */
 import {
   anniversaryInYear,

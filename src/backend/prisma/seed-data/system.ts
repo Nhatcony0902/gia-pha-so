@@ -91,6 +91,24 @@ async function seedNotifications(env: SeedEnv) {
       actionUrl: tranUrl(`/change-requests?tab=access&request=${ACCESS_REQUESTS.pendingInvite}`),
       hoursAgo: 24,
     },
+    ...(
+      [
+        [ACCESS_REQUESTS.pendingRemove, "việc phân quyền", `thu hồi nhánh ${tranLabel(T.an, "Trần Bảo An")} cho Trần Thị Mỹ`, 5],
+        [ACCESS_REQUESTS.pendingApprovalOn, "việc phân quyền", "bật chế độ cần duyệt cho Trần Thị Mỹ", 72],
+        [ACCESS_REQUESTS.pendingInvitePerson, "một lời mời", `mời nga.do@example.com, liên kết hồ sơ ${tranLabel(T.nga, "Đỗ Thị Nga")}`, 20],
+        [ACCESS_REQUESTS.pendingInvitePersonBranch, "một lời mời", `mời khai.tran@example.com, liên kết hồ sơ ${tranLabel(T.khai, "Trần Văn Khải")}, giao nhánh ${tranLabel(T.khai, "Trần Văn Khải")}`, 30],
+      ] as const
+    ).map(([requestId, what, message, hoursAgo]): NotificationSeed => ({
+      id: `seed-ntf-${requestId}`,
+      userId: U.tranOwner,
+      type: "FAMILY_TREE_ACCESS_REQUEST",
+      sourceType: "FAMILY_TREE",
+      sourceName: TRAN_NAME,
+      title: `Lương Văn Cộng cần bạn duyệt ${what}`,
+      message: `Yêu cầu: ${message}.`,
+      actionUrl: tranUrl(`/permissions?request=${requestId}`),
+      hoursAgo,
+    })),
     {
       id: "seed-ntf-tran-cs-pending",
       userId: U.tranOwner,
@@ -621,12 +639,38 @@ async function seedAuditLogs(env: SeedEnv) {
     { id: "seed-audit-tran-ar-4b", treeId: TRAN.id, actorId: U.tranOwner, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.rejected, action: "ACCESS_REQUEST_REJECTED", details: { kind: "INVITATION", reason: "Bạn của em không phải người trong họ, chưa cần mời." }, at: ago(12) },
     { id: "seed-audit-tran-ar-5a", treeId: TRAN.id, actorId: U.tranHong, targetUserId: U.tranToan, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelled, action: "ACCESS_REQUEST_SUBMITTED", details: { kind: "ACCESS_CHANGE" }, at: ago(20) },
     { id: "seed-audit-tran-ar-5b", treeId: TRAN.id, actorId: U.tranHong, targetUserId: U.tranToan, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelled, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "ACCESS_CHANGE" }, at: ago(19) },
+    // Các dạng yêu cầu còn lại (workflows.ts): gửi, rồi duyệt / từ chối / rút lại.
+    ...([
+      [ACCESS_REQUESTS.pendingRemove, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(0, -5)],
+      [ACCESS_REQUESTS.pendingApprovalOn, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(3)],
+      [ACCESS_REQUESTS.pendingInvitePerson, U.tranCollaborator, null, "INVITATION", ago(0, -20)],
+      [ACCESS_REQUESTS.pendingInvitePersonBranch, U.tranCollaborator, null, "INVITATION", ago(1, -6)],
+      [ACCESS_REQUESTS.approvedGrantAn, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(30)],
+      [ACCESS_REQUESTS.approvedInvite, U.tranCollaborator, null, "INVITATION", ago(41)],
+      [ACCESS_REQUESTS.rejectedApprovalOff, U.tranCollaborator, U.leftTree, "ACCESS_CHANGE", ago(66)],
+      [ACCESS_REQUESTS.cancelledInvite, U.tranHong, null, "INVITATION", ago(6)],
+      [ACCESS_REQUESTS.cancelledCombo, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(6)],
+    ] as const).map(([requestId, actorId, targetUserId, kind, at]): AuditSeed => ({
+      id: `seed-audit-${requestId}-submitted`,
+      treeId: TRAN.id,
+      actorId,
+      ...(targetUserId ? { targetUserId } : {}),
+      entityType: "ACCESS_REQUEST",
+      entityId: requestId,
+      action: "ACCESS_REQUEST_SUBMITTED",
+      details: { kind },
+      at,
+    })),
+    { id: "seed-audit-tran-ar-grant-an-approved", treeId: TRAN.id, actorId: U.tranOwner, targetUserId: U.tranMy, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.approvedGrantAn, action: "ACCESS_REQUEST_APPROVED", details: { kind: "ACCESS_CHANGE" }, at: ago(29) },
+    { id: "seed-audit-tran-grant-my-an", treeId: TRAN.id, actorId: U.tranCollaborator, targetUserId: U.tranMy, entityType: "GRANT", action: "GRANT_ADDED", details: { personId: T.an, approvedById: U.tranOwner, requestId: ACCESS_REQUESTS.approvedGrantAn }, at: ago(29) },
+    { id: "seed-audit-tran-ar-invite-approved", treeId: TRAN.id, actorId: U.tranOwner, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.approvedInvite, action: "ACCESS_REQUEST_APPROVED", details: { kind: "INVITATION" }, at: ago(40) },
+    { id: "seed-audit-tran-ar-approval-off-rejected", treeId: TRAN.id, actorId: U.tranOwner, targetUserId: U.leftTree, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.rejectedApprovalOff, action: "ACCESS_REQUEST_REJECTED", details: { kind: "ACCESS_CHANGE" }, at: ago(65) },
+    { id: "seed-audit-tran-ar-invite-cancelled", treeId: TRAN.id, actorId: U.tranHong, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelledInvite, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "INVITATION" }, at: ago(5) },
+    { id: "seed-audit-tran-ar-combo-cancelled", treeId: TRAN.id, actorId: U.tranCollaborator, targetUserId: U.tranMy, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelledCombo, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "ACCESS_CHANGE" }, at: ago(5) },
     // ── Họ Phạm, họ Đặng ──
-    { id: "seed-audit-pham-public", treeId: PHAM.id, actorId: U.phamOwner, entityType: "TREE", entityId: PHAM.id, action: "TREE_VISIBILITY_CHANGED", details: { from: "PRIVATE", to: "PUBLIC" }, at: ago(290) },
     { id: "seed-audit-pham-grant", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "GRANT", action: "GRANT_ADDED", details: { personId: P.khanh }, at: ago(270) },
     { id: "seed-audit-pham-event", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "MEMBERSHIP", entityId: U.phamKhanh, action: "EVENT_CREATE_GRANTED", at: ago(269) },
     { id: "seed-audit-pham-export", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "MEMBERSHIP", entityId: U.phamKhanh, action: "EXPORT_GRANTED", at: ago(268) },
-    { id: "seed-audit-dang-public", treeId: DANG.id, actorId: U.dangOwner, entityType: "TREE", entityId: DANG.id, action: "TREE_VISIBILITY_CHANGED", details: { from: "PRIVATE", to: "PUBLIC" }, at: ago(60) },
     {
       id: "seed-audit-dang-rules",
       treeId: DANG.id,
@@ -661,7 +705,14 @@ async function seedAuditLogs(env: SeedEnv) {
       entityType: "INVITATION",
       entityId: invitation.id,
       action: "INVITATION_SENT",
-      details: { email: invitation.email, personId: invitation.personId ?? null },
+      details: {
+        email: invitation.email,
+        personId: invitation.personId ?? null,
+        // Lời mời gửi khi trưởng họ duyệt yêu cầu mời của cộng tác viên.
+        ...(invitation.id === "seed-inv-tran-hang"
+          ? { approvedById: U.tranOwner, requestId: ACCESS_REQUESTS.approvedInvite }
+          : {}),
+      },
       at: sentAt,
     });
     if (invitation.status === "ACCEPTED" && invitation.inviteeUserId)

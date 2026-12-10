@@ -549,6 +549,9 @@ export async function seedScenarioTrees(env: SeedEnv) {
   // Cộng tác viên (khách) quản lý nhánh ông Nghĩa, mọi thay đổi cần trưởng họ duyệt.
   await upsertMembership(prisma, { treeId: tran, userId: U.tranCollaborator, role: "GUEST", requiresApproval: true, joinedAt: ago(95) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranCollaborator, personId: T.nghia, grantedById: U.tranOwner, createdAt: ago(95) });
+  // Cộng tác viên giao tiếp nhánh bé Bảo An (trong nhánh ông Nghĩa) cho Mỹ, qua yêu cầu trưởng họ đã
+  // duyệt (workflows.ts). Các yêu cầu thu hồi nhánh này, bật chế độ duyệt cho Mỹ dựa vào quyền này.
+  await upsertGrant(prisma, { treeId: tran, userId: U.tranMy, personId: T.an, grantedById: U.tranCollaborator, createdAt: ago(29) });
   await upsertMembership(prisma, { treeId: tran, userId: U.tranViewer, role: "GUEST", joinedAt: ago(20) });
   // Tài khoản đang bị khóa vẫn còn là khách của gia phả.
   await upsertMembership(prisma, { treeId: tran, userId: U.suspended, role: "GUEST", joinedAt: ago(40) });

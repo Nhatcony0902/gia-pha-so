@@ -16,6 +16,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "react-router-dom";
 import { Select, type SelectOption } from "../../components/ui/Select";
+import { useActiveTree } from "../../components/navigation/useActiveTree";
 import { listConversations } from "./api";
 import { conversationTime } from "./chat-format";
 import { conversationsKey } from "./ConversationList";
@@ -50,7 +51,9 @@ export function FloatingChat() {
   const session = useChatSession();
   const onTree = useMatch("/trees/:treeId/*");
   const onChatPage = useMatch("/trees/:treeId/chat");
-  if (!session || !onTree || onChatPage) return null;
+  // Gia phả công khai mà mình không phải thành viên: không có Hỏi đáp AI.
+  const { tree } = useActiveTree();
+  if (!session || !onTree || onChatPage || !tree) return null;
   return <FloatingChatView session={session} />;
 }
 
@@ -86,10 +89,16 @@ function FloatingChatView({ session }: { session: ChatSession }) {
     if (panelOpen) setUnread(false);
   }, [panelOpen]);
 
+  // Đang ở trang hồ sơ một người: mở bong bóng là hỏi về người đó.
+  const onPerson = useMatch("/trees/:treeId/persons/:personId");
+  const pagePersonId = onPerson?.params.personId;
   const open = useCallback(() => {
-    session.ensureReady();
+    const aboutHere =
+      pagePersonId && pagePersonId !== "new" ? { kind: "person" as const, id: pagePersonId } : null;
+    const already = session.about?.kind === "person" && session.about.id === aboutHere?.id;
+    if (!aboutHere || already || !session.askAbout(aboutHere)) session.ensureReady();
     setPanelOpen(true);
-  }, [session, setPanelOpen]);
+  }, [session, setPanelOpen, pagePersonId]);
   const close = useCallback(() => {
     speech.stop();
     setPanelOpen(false);

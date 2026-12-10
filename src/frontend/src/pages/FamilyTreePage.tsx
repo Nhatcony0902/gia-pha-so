@@ -40,7 +40,6 @@ import { getTreePersons } from "../features/family-tree/api";
 import { downloadWorkbook, type SheetData } from "../features/family-tree/excel-export";
 import { MemberList, memberSheet } from "../features/family-tree/MemberList";
 import {
-  PersonAddChoiceDialog,
   RelationshipFormDialog,
 } from "../features/family-tree/ManagementDialogs";
 import { RelationshipList, relationshipSheet } from "../features/family-tree/RelationshipList";
@@ -73,7 +72,6 @@ export function FamilyTreePage({
   const selectedId = searchParams.get("person");
   const relationshipKey = searchParams.get("relationship");
   const activeTab = view;
-  const [personChoiceOpen, setPersonChoiceOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   /** Sơ đồ gắn hàm mở hộp xuất ảnh vào đây; nút Xuất ảnh ở thanh trên gọi nó. */
   const exportRef = useRef<(() => void) | null>(null);
@@ -364,11 +362,14 @@ export function FamilyTreePage({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <DraftMenu
-              treeId={treeId}
-              requiresApproval={permissions.requiresApproval}
-              onSelect={(id) => selectPerson(id)}
-            />
+            {/* Người ngoài xem gia phả công khai: chỉ xem, không có bản nháp. */}
+            {!graph.data.tree.publicView && (
+              <DraftMenu
+                treeId={treeId}
+                requiresApproval={permissions.requiresApproval}
+                onSelect={(id) => selectPerson(id)}
+              />
+            )}
             {canExport && activeTab !== "tree" && !treeView.isDraft && (
               <button
                 type="button"
@@ -420,11 +421,8 @@ export function FamilyTreePage({
                 className={compactPrimaryButtonClass}
                 disabled={!canAddPerson}
                 onClick={() =>
-                  !canAddPerson
-                    ? undefined
-                    : isOwner
-                    ? setPersonChoiceOpen(true)
-                    : navigate(viewHref(`/trees/${treeId}/persons/new?mode=new`, treeView))
+                  // Giữ chế độ xem: đang ở Bản nháp thì trang thêm người cũng ở Bản nháp.
+                  canAddPerson && navigate(viewHref(`/trees/${treeId}/persons/new`, treeView))
                 }
               >
                 <Plus size={16} />
@@ -536,16 +534,6 @@ export function FamilyTreePage({
         )}
         {deletion.dialog}
       </div>
-      {personChoiceOpen && (
-        <PersonAddChoiceDialog
-          onClose={() => setPersonChoiceOpen(false)}
-          onSelect={(mode) => {
-            setPersonChoiceOpen(false);
-            // Giữ chế độ xem: đang ở Bản nháp thì trang thêm người cũng ở Bản nháp.
-            navigate(viewHref(`/trees/${treeId}/persons/new?mode=${mode}`, treeView));
-          }}
-        />
-      )}
       {importOpen && (
         <ImportFromDocumentDialog treeId={treeId} onClose={() => setImportOpen(false)} />
       )}

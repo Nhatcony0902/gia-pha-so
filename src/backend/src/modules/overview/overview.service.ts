@@ -1,4 +1,5 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
+import { TreeAccessService } from "../access/tree-access.service.js";
 import type {
   EventCategory,
   TreeOverview,
@@ -31,23 +32,25 @@ const personSelect = {
 
 @Injectable()
 export class OverviewService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(TreeAccessService) private readonly access: TreeAccessService,
+  ) {}
 
-  /** Trang tổng quan: mọi thành viên của gia phả được xem. Người ngoài nhận 404. */
-  async overview(treeId: string, userId: string): Promise<TreeOverview> {
-    const tree = await this.prisma.familyTree.findFirst({
-      where: { id: treeId, memberships: { some: { userId } } },
+  /**
+   * Trang tổng quan: mọi thành viên của gia phả được xem; gia phả công khai thì cả người ngoài
+   * (chưa đăng nhập) cũng xem được. Gia phả riêng tư: người ngoài nhận 404.
+   */
+  async overview(treeId: string, userId: string | null): Promise<TreeOverview> {
+    const access = await this.access.viewer(treeId, userId);
+    const tree = await this.prisma.familyTree.findUniqueOrThrow({
+      where: { id: treeId },
       include: {
         createdBy: { select: { name: true } },
-        memberships: { where: { userId }, select: { role: true } },
+        memberships: { where: { userId: access.userId }, select: { role: true } },
         _count: { select: { memberships: true } },
       },
     });
-    if (!tree)
-      throw new NotFoundException({
-        code: "TREE_NOT_FOUND",
-        message: "Không tìm thấy gia phả",
-      });
     const now = new Date();
     const [persons, relationships, events, latestBook, linkedAccounts] =
       await Promise.all([
@@ -89,11 +92,14 @@ export class OverviewService {
           where: { treeId, personId: { not: null } },
         }),
       ]);
-    // Trang tổng quan hiện cho mọi thành viên: trường Riêng tư không được dùng.
+    // Trang tổng quan hiện cho mọi thành viên: trường Riêng tư không được dùng. Người ngoài: bản
+    // công khai (người còn sống chưa liên kết chỉ có năm sinh, nên không lộ ngày sinh nhật).
     const snapshot: OverviewSnapshot = {
       treeId,
       treeName: tree.name,
-      persons: persons.map(toSnapshotRow),
+      persons: persons.map((person) =>
+        toSnapshotRow(access.publicView ? access.viewPerson(person) : person),
+      ),
       relationships,
     };
     return {
@@ -125,7 +131,8 @@ export class OverviewService {
         startAt: event.startAt.toISOString(),
         location: event.location,
       })),
-      latestBook: latestBook
+      // Xuất gia phả chỉ dành cho thành viên.
+      latestBook: latestBook && !access.publicView
         ? {
             id: latestBook.id,
             name: latestBook.name,

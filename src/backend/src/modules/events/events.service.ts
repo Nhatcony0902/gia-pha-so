@@ -9,6 +9,7 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type {
@@ -40,6 +41,7 @@ import { destroyStoredFiles } from "../archive/assets.service.js";
 import { thumbnailOf } from "../archive/asset-rules.js";
 import { TreeAccessService } from "../access/tree-access.service.js";
 import { linkedPersons } from "../access/person-code.js";
+import { FaceWorkerService } from "../faces/face-worker.service.js";
 import { reactionSummary } from "./event-discussion.service.js";
 import { notificationCategory } from "@family-tree/shared-types/notifications";
 import {
@@ -71,6 +73,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    @Optional() @Inject(FaceWorkerService) private readonly faces?: FaceWorkerService,
   ) {}
 
   onModuleInit() {
@@ -173,10 +176,18 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       });
   }
 
-  async timeline(treeId: string, userId: string): Promise<TimelineResponse> {
-    const [tree, access, people] = await Promise.all([
-      this.treeAccess(treeId, userId),
-      this.access.load(treeId, userId),
+  /**
+   * Dòng thời gian: thành viên, hoặc người ngoài xem gia phả công khai (chỉ đọc: không có khách
+   * mời, không có tư liệu Riêng tư).
+   */
+  async timeline(treeId: string, userId: string | null): Promise<TimelineResponse> {
+    const access = await this.access.viewer(treeId, userId);
+    const publicView = access.publicView;
+    const [tree, people] = await Promise.all([
+      this.prisma.familyTree.findUniqueOrThrow({
+        where: { id: treeId },
+        include: summaryInclude(access.userId),
+      }),
       this.prisma.person.findMany({
         where: { familyTrees: { some: { treeId } } },
         select: milestonePersonSelect,
@@ -201,7 +212,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           },
           // Mọi tư liệu của sự kiện (thường chỉ vài chục): ảnh, video để xem trước, còn lại là tệp.
           media: {
-            where: { source: "EVENT" },
+            where: { source: "EVENT", ...(publicView ? { isPrivate: false } : {}) },
             orderBy: { createdAt: "desc" },
             select: {
               id: true,
@@ -285,9 +296,11 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           personGender: null,
           personDeceased: false,
         };
-      const answered = event.guests.filter((guest) => !guest.declinedAt);
+      // Người ngoài không thấy khách mời.
+      const guests = publicView ? [] : event.guests;
+      const answered = guests.filter((guest) => !guest.declinedAt);
       const accepted = answered.filter((guest) => guest.acceptedAt);
-      const mine = event.guests.find((guest) => guest.userId === userId);
+      const mine = userId ? guests.find((guest) => guest.userId === userId) : undefined;
       const visuals = event.media.flatMap((media) => {
         const thumbnail =
           media.kind === "IMAGE" || media.kind === "VIDEO" ? thumbnailOf(media) : null;
@@ -301,7 +314,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         id: event.id,
         eventId: event.id,
         ...own,
-        invitedCount: event.guests.length,
+        invitedCount: guests.length,
         acceptedCount: accepted.length,
         participants: accepted
           .flatMap((guest) => (guest.user ? [guest.user] : []))
@@ -317,7 +330,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           bytes: media.bytes,
           isPrivate: media.isPrivate,
         })),
-        reactions: reactionSummary(event.reactions, userId),
+        reactions: reactionSummary(event.reactions, access.userId),
         commentCount: event._count.comments,
         myInvitationStatus: !mine
           ? null
@@ -329,7 +342,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       }];
     });
     entries.sort((left, right) => left.startAt.localeCompare(right.startAt));
-    const summary = treeSummary(tree);
+    const summary = treeSummary(tree, publicView);
     return {
       tree: summary,
       entries,
@@ -360,20 +373,26 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return { id: event.id };
   }
 
+  /**
+   * Sự kiện người xem thấy được. Ghi cần thành viên; `readOnly`: người ngoài xem được sự kiện của
+   * gia phả công khai.
+   */
   private async accessibleEvent(
     treeId: string,
     eventId: string,
-    userId: string,
+    userId: string | null,
+    readOnly = false,
   ) {
-    const membership = await this.prisma.membership.findUnique({
-      where: { treeId_userId: { treeId, userId } },
-      select: { role: true },
-    });
-    if (!membership)
+    const access = await (readOnly
+      ? this.access.viewer(treeId, userId)
+      : this.access.load(treeId, userId ?? "")
+    ).catch(() => null);
+    if (!access)
       throw new NotFoundException({
         code: "EVENT_NOT_FOUND",
         message: "Không tìm thấy sự kiện",
       });
+    const membership = { role: access.membership.role };
     const event = await this.prisma.familyEvent.findFirst({
       where: { id: eventId, treeId },
       include: {
@@ -397,23 +416,29 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         message: "Không tìm thấy sự kiện",
       });
     // Ngày sinh, ngày mất Riêng tư: người không được thấy nhận 404 như sự kiện không tồn tại.
-    const milestone = await milestoneOf(this.prisma, this.access, treeId, userId, event);
-    return { event, membership, milestone };
+    const milestone = await milestoneOf(this.prisma, access, event);
+    return { event, membership, milestone, publicView: access.publicView };
   }
 
   async detail(
     treeId: string,
     eventId: string,
-    userId: string,
+    userId: string | null,
   ): Promise<FamilyEventDetail> {
-    const { event, membership, milestone } = await this.accessibleEvent(
+    const { event, membership, milestone, publicView } = await this.accessibleEvent(
       treeId,
       eventId,
       userId,
+      true,
     );
     // Ngày sinh, ngày mất không có người tổ chức: không ai sửa, xóa ở đây (sửa trong hồ sơ).
     const canManage =
-      !milestone && (membership.role === "OWNER" || event.createdById === userId);
+      !publicView &&
+      !milestone &&
+      (membership.role === "OWNER" || (userId !== null && event.createdById === userId));
+    // Người ngoài: không thấy khách mời, email người tổ chức và tư liệu Riêng tư.
+    const guests = publicView ? [] : event.guests;
+    const media = publicView ? event.media.filter((item) => !item.isPrivate) : event.media;
     const shown = milestone?.shown;
     return {
       id: event.id,
@@ -429,7 +454,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       endAt: iso(shown?.endAt ?? event.endAt),
       createdAt: event.createdAt.toISOString(),
       updatedAt: event.updatedAt.toISOString(),
-      createdBy: event.createdBy,
+      createdBy:
+        event.createdBy && publicView ? { ...event.createdBy, email: "" } : event.createdBy,
       milestone: milestone
         ? {
             kind: milestone.kind,
@@ -442,9 +468,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
             },
           }
         : null,
-      reactions: reactionSummary(event.reactions, userId),
+      reactions: reactionSummary(event.reactions, userId ?? ""),
       commentCount: event._count.comments,
-      guests: event.guests.map((guest) => ({
+      guests: guests.map((guest) => ({
         id: guest.id,
         email: guest.email,
         userId: guest.userId,
@@ -459,7 +485,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         acceptedAt: iso(guest.acceptedAt),
         declinedAt: iso(guest.declinedAt),
       })),
-      media: event.media.map((media) => ({
+      media: media.map((media) => ({
         id: media.id,
         url: media.url,
         publicId: media.publicId ?? "",
@@ -474,10 +500,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       })),
       canManage,
       canEdit: canManage && event.startAt > new Date(),
-      // Ai xem được sự kiện (thành viên của gia phả) đều góp tư liệu được, xem assertCanUploadMedia.
-      canUploadMedia: true,
+      // Thành viên xem được sự kiện đều góp tư liệu được (xem assertCanUploadMedia). Người ngoài: không.
+      canUploadMedia: !publicView,
       myInvitationStatus: (() => {
-        const invitation = event.guests.find((guest) => guest.userId === userId);
+        const invitation = userId ? guests.find((guest) => guest.userId === userId) : undefined;
         if (invitation?.declinedAt) return "DECLINED" as const;
         if (invitation?.acceptedAt) return "ACCEPTED" as const;
         return invitation ? ("PENDING" as const) : null;
@@ -1042,22 +1068,19 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
    * kiện (không thấy thì 404). Ảnh bìa vẫn chỉ người quản lý sự kiện đổi được.
    */
   private async assertCanUploadMedia(treeId: string, eventId: string, userId: string) {
-    const [membership, event] = await Promise.all([
-      this.prisma.membership.findUnique({
-        where: { treeId_userId: { treeId, userId } },
-        select: { role: true },
-      }),
+    const [access, event] = await Promise.all([
+      this.access.load(treeId, userId).catch(() => null),
       this.prisma.familyEvent.findFirst({
         where: { id: eventId, treeId },
         select: { milestone: true, personId: true },
       }),
     ]);
-    if (!membership || !event)
+    if (!access || !event)
       throw new NotFoundException({
         code: "EVENT_NOT_FOUND",
         message: "Không tìm thấy sự kiện",
       });
-    await milestoneOf(this.prisma, this.access, treeId, userId, event);
+    await milestoneOf(this.prisma, access, event);
   }
 
   async cloudinarySignature(
@@ -1121,6 +1144,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         createdAt: now,
       },
     });
+    // Ảnh mới: xếp hàng nhận diện khuôn mặt nếu gia phả đã bật (chạy nền).
+    void this.faces?.enqueueAsset(asset);
     return { id: asset.id };
   }
 

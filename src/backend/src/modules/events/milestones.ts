@@ -5,8 +5,7 @@ import {
   fullDateValue,
   normalizePrivateFields,
 } from "@family-tree/shared-types/person";
-import { redactPerson } from "../access/person-privacy.js";
-import type { TreeAccess, TreeAccessService } from "../access/tree-access.service.js";
+import type { TreeAccess } from "../access/tree-access.service.js";
 import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 
 /**
@@ -75,9 +74,13 @@ export const milestoneTitle = (kind: MilestoneKind, name: string) =>
 /** Ngày của sự kiện không Riêng tư, hoặc người xem được thấy trường ẩn của hồ sơ này. */
 export function canSeeMilestone(
   access: TreeAccess,
-  person: Pick<MilestonePerson, "id" | "privateFields">,
+  person: Pick<MilestonePerson, "id" | "privateFields" | "isDeceased">,
   kind: MilestoneKind,
 ) {
+  // Người ngoài xem gia phả công khai: người còn sống chưa liên kết chỉ hiện năm sinh (publicPerson),
+  // nên không có sự kiện ngày sinh.
+  if (access.publicView && kind === "BIRTH" && !person.isDeceased && !access.isMapped(person.id))
+    return false;
   return (
     !normalizePrivateFields(person.privateFields).includes(PRIVACY_FIELD[kind]) ||
     access.canEditProfile(person.id)
@@ -90,7 +93,7 @@ export function visibleMilestone(access: TreeAccess, person: MilestonePerson, ki
   const time = milestoneTime(person, kind);
   if (!time) return null;
   // Nơi sinh, nơi mất có thể Riêng tư riêng.
-  const shown = redactPerson(person, access.canEditProfile(person.id));
+  const shown = access.viewPerson(person);
   return {
     ...time,
     title: milestoneTitle(kind, person.fullName),
@@ -152,9 +155,16 @@ export async function hiddenMilestoneIds(db: Db, access: TreeAccess) {
     where: {
       treeId: access.treeId,
       milestone: { not: null },
-      person: { privateFields: { hasSome: Object.values(PRIVACY_FIELD) } },
+      // Người ngoài còn bị ẩn ngày sinh của người còn sống chưa liên kết: xét mọi sự kiện.
+      ...(access.publicView
+        ? {}
+        : { person: { privateFields: { hasSome: Object.values(PRIVACY_FIELD) } } }),
     },
-    select: { id: true, milestone: true, person: { select: { id: true, privateFields: true } } },
+    select: {
+      id: true,
+      milestone: true,
+      person: { select: { id: true, privateFields: true, isDeceased: true } },
+    },
   });
   return rows
     .filter((row) => !row.person || !canSeeMilestone(access, row.person, row.milestone!))
@@ -167,17 +177,15 @@ export async function hiddenMilestoneIds(db: Db, access: TreeAccess) {
  */
 export async function milestoneOf(
   db: Db,
-  accessService: TreeAccessService,
-  treeId: string,
-  userId: string,
+  access: TreeAccess,
   event: { milestone: MilestoneKind | null; personId: string | null },
 ) {
   if (!event.milestone) return null;
   if (!event.personId) throw eventNotFound();
-  const [access, person] = await Promise.all([
-    accessService.load(treeId, userId),
-    db.person.findUnique({ where: { id: event.personId }, select: milestonePersonSelect }),
-  ]);
+  const person = await db.person.findUnique({
+    where: { id: event.personId },
+    select: milestonePersonSelect,
+  });
   const shown = person ? visibleMilestone(access, person, event.milestone) : null;
   if (!person || !shown) throw eventNotFound();
   return { kind: event.milestone, person, shown, access };

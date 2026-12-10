@@ -7,6 +7,10 @@ import { PAGE_BAR_SLOT_ID } from "./PageHeader";
 export const selectionIconButtonClass =
   "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink-soft hover:bg-surface-hover hover:text-ink disabled:cursor-default disabled:opacity-50";
 
+/** Nút xóa trong phần chọn nhiều: luôn màu đỏ. */
+export const selectionDangerButtonClass =
+  "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-[#a33d32] hover:bg-[#fde3df] hover:text-[#7f2a21] disabled:cursor-default disabled:opacity-50";
+
 /**
  * "Đã chọn N", các thao tác và nút bỏ chọn, thêm vào bên phải thanh breadcrumb (luôn dính trên
  * cùng nên không bị cuộn đi) khi đang chọn nhiều mục. Esc để bỏ chọn. Trang không có thanh

@@ -62,6 +62,7 @@ model User {
   treeChanges         TreeChange[]           @relation("TreeChangeActor")
   approvedTreeChanges TreeChange[]           @relation("TreeChangeApprover")
   accessRequests      AccessRequest[]        @relation("AccessRequestRequester")
+  reviewedFaces       FaceDetection[]        @relation("FaceReviewer")
 }
 
 /// Vai trò hệ thống. Không kế thừa quyền nào trong gia phả: ADMIN chỉ xem siêu dữ liệu.
@@ -119,6 +120,8 @@ model ChatConversation {
 }
 
 /// Tin nhắn trong cuộc trò chuyện. Không lưu ảnh hay tệp gửi kèm, chỉ đánh dấu `hasImage`.
+/// `photos`: tham chiếu ảnh trong kho có mặt người được nhận ra ([{ assetId, personId }]), quyền
+/// xem tính lại mỗi lần đọc.
 model ChatMessage {
   id             String            @id
   conversationId String
@@ -135,6 +138,8 @@ model ChatMessage {
   persons        Json?
   /// Lựa chọn khi chatbot hỏi lại: [{ label, value }].
   choices        Json?
+  /// Ảnh có mặt người được nhận ra: [{ assetId, personId }].
+  photos         Json?
   feedback       ChatFeedback?
   /// Model đã trả lời, số token: để theo dõi chi phí và chất lượng.
   model          String?
@@ -249,6 +254,8 @@ model FamilyTree {
   changeSets            ChangeSet[]
   treeChanges           TreeChange[]
   accessRequests        AccessRequest[]
+  faces                 FaceDetection[]
+  faceJobs              FaceJob[]
 
   @@index([createdById, updatedAt])
 }
@@ -313,7 +320,7 @@ enum AssetSource {
 ///   (trang cá nhân của tài khoản). Không gắn với gia phả nào: hiện ở mọi gia phả chứa người đó,
 ///   hoặc mọi gia phả tài khoản đó đã liên kết hồ sơ (không tính khách), khi isVisible.
 model Asset {
-  id           String        @id @default(cuid())
+  id           String          @id @default(cuid())
   kind         AssetKind
   source       AssetSource
   treeId       String?
@@ -326,11 +333,11 @@ model Asset {
   /// Liên kết gốc với LINK. File riêng tư thì là URL không có chữ ký, phải tải qua API.
   url          String
   /// Null với liên kết.
-  publicId     String?       @unique
+  publicId     String?         @unique
   /// image | video | raw trên Cloudinary, để xóa đúng loại.
   resourceType String?
   /// File riêng tư (type "private"): chỉ tải được qua API sau khi kiểm tra quyền.
-  isPrivate    Boolean       @default(false)
+  isPrivate    Boolean         @default(false)
   mimeType     String?
   format       String?
   bytes        Int?
@@ -339,21 +346,23 @@ model Asset {
   /// Ngày của tư liệu (ngày chụp, ngày ban hành). Null thì dùng ngày tải lên.
   takenAt      DateTime?
   /// takenAt hoặc createdAt: sắp xếp và lọc theo ngày.
-  sortDate     DateTime      @default(now())
+  sortDate     DateTime        @default(now())
   /// Chỉ dùng với PROFILE. Ẩn thì chỉ chủ hồ sơ thấy.
-  isVisible    Boolean       @default(true)
-  sortOrder    Int           @default(0)
+  isVisible    Boolean         @default(true)
+  sortOrder    Int             @default(0)
   linkSiteName String?
   linkImageUrl String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  tree         FamilyTree?   @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  event        FamilyEvent?  @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  person       Person?       @relation(fields: [personId], references: [id], onDelete: Cascade)
-  owner        User?         @relation("AssetOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
-  uploadedBy   User?         @relation("AssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  tree         FamilyTree?     @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  event        FamilyEvent?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  person       Person?         @relation(fields: [personId], references: [id], onDelete: Cascade)
+  owner        User?           @relation("AssetOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  uploadedBy   User?           @relation("AssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   albums       AlbumAsset[]
-  coverOf      Album[]       @relation("AlbumCover")
+  coverOf      Album[]         @relation("AlbumCover")
+  faces        FaceDetection[]
+  faceJobs     FaceJob[]
 
   @@index([treeId, sortDate])
   @@index([eventId, createdAt])
@@ -389,6 +398,86 @@ model AlbumAsset {
 
   @@id([albumId, assetId])
   @@index([assetId])
+}
+
+/// Trạng thái một khuôn mặt.
+/// - UNASSIGNED: chưa biết là ai (không đủ giống mẫu nào, hoặc trưởng họ gỡ gợi ý).
+/// - SUGGESTED: có thể là `suggestedPersonId`, chờ trưởng họ xác nhận. Không bao giờ tự gắn.
+/// - CONFIRMED: trưởng họ xác nhận là `personId`. Chỉ mặt này làm mẫu để so khớp.
+/// - IGNORED: trưởng họ bỏ qua (người ngoài, mặt không cần theo dõi), không hiện để duyệt.
+enum FaceStatus {
+  UNASSIGNED
+  SUGGESTED
+  CONFIRMED
+  IGNORED
+}
+
+/// Một khuôn mặt trong một ảnh, xét trong một gia phả. Ảnh hồ sơ hiện ở nhiều gia phả thì mỗi gia
+/// phả có bản riêng: nhóm (người) và duyệt là việc của từng gia phả. Một mặt thuộc tối đa một người;
+/// trong một ảnh, mỗi người có tối đa một mặt. Embedding đọc/ghi bằng raw SQL (Prisma chưa hỗ trợ
+/// kiểu vector), 512 chiều theo model buffalo_l của InsightFace.
+model FaceDetection {
+  id                String                     @id @default(cuid())
+  assetId           String
+  treeId            String
+  /// Thứ tự mặt trong ảnh, trái sang phải, từ 0.
+  faceIndex         Int
+  /// Khung mặt theo tỉ lệ 0..1 của ảnh (đã xoay theo EXIF).
+  boxX              Float
+  boxY              Float
+  boxW              Float
+  boxH              Float
+  /// Điểm phát hiện của detector (0..1).
+  detScore          Float
+  /// Model tạo embedding, đổi model thì không so với mặt cũ.
+  model             String
+  embedding         Unsupported("vector(512)")
+  status            FaceStatus                 @default(UNASSIGNED)
+  /// Người của mặt này (CONFIRMED). Xóa người khỏi gia phả thì xóa luôn mặt.
+  personId          String?
+  /// Người được gợi ý (SUGGESTED). Không có khóa ngoại: người không còn trong gia phả thì bỏ qua.
+  suggestedPersonId String?
+  /// Độ giống (cosine) với người gắn hoặc gợi ý.
+  score             Float?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  asset             Asset                      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tree              FamilyTree                 @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  treePerson        FamilyTreePerson?          @relation(fields: [treeId, personId], references: [treeId, personId], onDelete: Cascade)
+  reviewedBy        User?                      @relation("FaceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([assetId, treeId, faceIndex])
+  @@unique([assetId, treeId, personId])
+  @@index([treeId, status])
+  @@index([treeId, personId])
+}
+
+enum FaceJobStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+/// Hàng đợi nhận diện: một ảnh cần xử lý trong một gia phả. Worker chạy nền và thử lại khi
+/// face-service lỗi (theo mẫu MailOutbox).
+model FaceJob {
+  id            String        @id @default(cuid())
+  assetId       String
+  treeId        String
+  status        FaceJobStatus @default(PENDING)
+  attempts      Int           @default(0)
+  /// Lần thử tiếp theo. Khi đang xử lý, đẩy lên trước để worker khác không lấy trùng.
+  nextAttemptAt DateTime      @default(now())
+  lastError     String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  asset         Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tree          FamilyTree    @relation(fields: [treeId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, treeId])
+  @@index([status, nextAttemptAt])
 }
 
 model FamilyEvent {
@@ -918,15 +1007,16 @@ model UserProfile {
 model FamilyTreePerson {
   treeId                String
   personId              String
-  joinedAt              DateTime       @default(now())
+  joinedAt              DateTime        @default(now())
   createdById           String?
   /// Mã số cố định, duy nhất trong gia phả (#1, #2, ...), để phân biệt người trùng tên.
   code                  Int
-  tree                  FamilyTree     @relation(fields: [treeId], references: [id], onDelete: Cascade)
-  person                Person         @relation(fields: [personId], references: [id], onDelete: Restrict)
-  outgoingRelationships Relationship[] @relation("RelationshipFromMembership")
-  incomingRelationships Relationship[] @relation("RelationshipToMembership")
+  tree                  FamilyTree      @relation(fields: [treeId], references: [id], onDelete: Cascade)
+  person                Person          @relation(fields: [personId], references: [id], onDelete: Restrict)
+  outgoingRelationships Relationship[]  @relation("RelationshipFromMembership")
+  incomingRelationships Relationship[]  @relation("RelationshipToMembership")
   grants                TreeGrant[]
+  faces                 FaceDetection[]
 
   @@id([treeId, personId])
   @@unique([treeId, code])

@@ -40,6 +40,7 @@ export function Select<T extends string>({
   disabled,
   inline,
   size = "md",
+  placeholder,
 }: {
   value: T;
   options: SelectOption<T>[];
@@ -50,18 +51,23 @@ export function Select<T extends string>({
   disabled?: boolean;
   inline?: boolean;
   size?: "sm" | "md";
+  /**
+   * Chữ trên nút khi `value` không khớp lựa chọn nào (ô làm một thao tác, ví dụ "Chuyển album").
+   * Không nằm trong danh sách. Không có thì nút hiện lựa chọn đầu tiên.
+   */
+  placeholder?: { label: string; icon?: LucideIcon };
 }) {
   const { open, setOpen, anchorRef, panelRef, style } = usePopover();
   const listId = useId();
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((option) => option.value === value),
-  );
-  const [active, setActive] = useState(selectedIndex);
+  const found = options.findIndex((option) => option.value === value);
+  const selectedIndex = found < 0 && !placeholder ? 0 : found;
+  const [active, setActive] = useState(Math.max(0, selectedIndex));
   useEffect(() => {
-    if (open) setActive(selectedIndex);
+    if (open) setActive(Math.max(0, selectedIndex));
   }, [open, selectedIndex]);
-  const selected = options[selectedIndex];
+  const selected = selectedIndex < 0 ? undefined : options[selectedIndex];
+  const shown: SelectOption<string> | undefined =
+    selected ?? (placeholder ? { value: "", label: placeholder.label, icon: placeholder.icon } : undefined);
   const choose = (index: number) => {
     const option = options[index];
     if (!option) return;
@@ -145,8 +151,8 @@ export function Select<T extends string>({
         onKeyDown={onKeyDown}
         className={`flex w-full cursor-pointer items-center gap-2 rounded-control border border-border-control bg-surface px-3 text-left font-normal text-ink transition-colors hover:not-disabled:border-focus focus:border-focus focus:outline-none disabled:cursor-default disabled:border-transparent disabled:bg-neutral-100 disabled:text-neutral-850 ${size === "sm" ? "min-h-9 py-1" : "min-h-11 py-2"} ${open ? "border-focus" : ""}`}
       >
-        {selected && <OptionLead option={selected} />}
-        <span className="min-w-0 flex-1 truncate text-sm">{selected && labelOf(selected)}</span>
+        {shown && <OptionLead option={shown} />}
+        <span className="min-w-0 flex-1 truncate text-sm">{shown && labelOf(shown)}</span>
         {!disabled && (
           <ChevronDown
             size={16}

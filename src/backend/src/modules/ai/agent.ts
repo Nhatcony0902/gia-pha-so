@@ -43,8 +43,10 @@ import {
   todayText,
 } from "./time-tools.js";
 import { getHelp, isAppPageLink, type UserGuide } from "./user-guide.js";
+import type { ChatPhotoRef } from "@family-tree/shared-types";
 import { aboutInstruction, type ResolvedAbout } from "./chat-about.js";
 import type { QuestionFile } from "./chat-file.js";
+import { noData } from "./tool-result.js";
 import {
   METRICS,
   RELATIONS,
@@ -172,6 +174,22 @@ export type AgentResult = {
   stopReason: StopReason;
   /** Chỉ có khi stopReason là "clarify": `answer` là câu hỏi lại, đây là các lựa chọn. */
   choices?: ClarificationChoice[];
+  /**
+   * Ảnh có mặt người tool identify_face nhận ra. Đi kênh riêng, không qua model nên model không
+   * bịa được đường dẫn ảnh. Chỉ có khi có ít nhất một ảnh.
+   */
+  photos?: ChatPhotoRef[];
+};
+
+/**
+ * Nhận diện khuôn mặt cho ảnh gửi kèm câu hỏi (ảnh đã nằm trong closure, model không truyền ảnh).
+ * Chỉ có khi máy chủ có face-service.
+ */
+export type FaceLookup = {
+  /** Mỗi mặt: người giống nhất (null là không nhận ra), `confident` là đủ chắc để nói "là". */
+  identify(signal?: AbortSignal): Promise<Array<{ position: string; personId: string | null; confident: boolean }>>;
+  /** Ảnh có mặt những người này mà người hỏi được xem. */
+  photos(personIds: string[]): Promise<ChatPhotoRef[]>;
 };
 
 /** Sự kiện stream ra ngoài (SSE) trong lúc agent chạy. */
@@ -482,6 +500,51 @@ const askClarificationDeclaration: FunctionDeclaration = {
   },
 };
 
+/** Nhận diện khuôn mặt trong ảnh gửi kèm. Chỉ khai báo khi câu hỏi có ảnh và máy chủ có face-service. */
+export const identifyFaceDeclaration: FunctionDeclaration = {
+  name: "identify_face",
+  description:
+    'Nhận ra người trong ảnh người dùng gửi kèm câu hỏi qua khuôn mặt, so với ảnh đã xác nhận trong gia phả. Không có tham số: tool tự đọc ảnh. Trả về từng khuôn mặt (tối đa 5, từ trái sang phải) với vị trí, match ("khớp", "có thể là", "không nhận ra") và thông tin người nếu nhận ra. Ảnh có những người này tự hiện cho người dùng.',
+  parametersJsonSchema: { type: "object", properties: {} },
+};
+
+
+
+/**
+ * Tool identify_face. Chỉ trả người có trong dòng họ (đã lọc trường Riêng tư theo người hỏi); không
+ * trả điểm số hay embedding. Ảnh có mặt người nhận ra được gom vào `photos` (kênh riêng).
+ */
+export async function identifyFace(
+  graph: FamilyGraph,
+  faces: FaceLookup,
+  photos: Map<string, ChatPhotoRef>,
+  signal?: AbortSignal,
+) {
+  let found: Awaited<ReturnType<FaceLookup["identify"]>>;
+  try {
+    found = await faces.identify(signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    // face-service lỗi: model vẫn trả lời được phần còn lại (đọc chữ trong ảnh...).
+    throw new ToolError("Lúc này chưa nhận diện được khuôn mặt. Nói với người dùng thử lại sau.");
+  }
+  if (!found.length) return noData("Không thấy khuôn mặt nào đủ rõ trong ảnh.");
+  const known: string[] = [];
+  const result = found.map((face) => {
+    const person = face.personId ? graph.persons.find((p) => p.id === face.personId) : undefined;
+    const position = found.length > 1 ? face.position : undefined;
+    if (!person) return { ...(position ? { position } : {}), match: "không nhận ra" };
+    if (!known.includes(person.id)) known.push(person.id);
+    return {
+      ...(position ? { position } : {}),
+      match: face.confident ? "khớp" : "có thể là",
+      person: graph.summary(person),
+    };
+  });
+  for (const photo of await faces.photos(known)) photos.set(`${photo.assetId}:${photo.personId}`, photo);
+  return { faces: result, total: result.length };
+}
+
 /** Hướng dẫn sử dụng ứng dụng (docs/user-guide). Chỉ khai báo khi máy chủ đọc được hướng dẫn. */
 export const helpDeclaration: FunctionDeclaration = {
   name: "get_help",
@@ -570,6 +633,8 @@ export function toolLabel(name: string, args: Record<string, unknown>) {
       return "Đang kiểm tra dữ liệu gia phả…";
     case "get_help":
       return "Đang xem hướng dẫn sử dụng…";
+    case "identify_face":
+      return "Đang nhận diện khuôn mặt…";
     default:
       return "Đang tra cứu…";
   }
@@ -603,6 +668,18 @@ Câu hỏi này có kèm một ảnh (ví dụ bia mộ, trang gia phả chép t
 - Không đoán người trong ảnh là ai dựa vào khuôn mặt hay ngoại hình.
 - Ảnh không liên quan tới gia phả thì mô tả ngắn và nói không tìm thấy thông tin liên quan trong gia phả.`;
 
+/** Dòng của IMAGE_RULES bị bỏ khi có tool identify_face. */
+const NO_FACE_GUESS = "\n- Không đoán người trong ảnh là ai dựa vào khuôn mặt hay ngoại hình.";
+
+/** Chỉ thêm khi câu hỏi có ảnh và có tool identify_face. */
+export const FACE_RULES = `
+Có tool identify_face để nhận ra người trong ảnh gửi kèm qua khuôn mặt, so với ảnh đã xác nhận trong gia phả:
+- Hỏi người trong ảnh là ai thì gọi identify_face. Tên người chỉ lấy từ kết quả tool, không đoán theo ngoại hình.
+- match "khớp": nói thẳng là người đó. "có thể là": nói "có thể là" người đó. "không nhận ra": nói mình không nhận ra người này trong gia phả. Tool không thấy mặt nào thì nói ảnh không có khuôn mặt đủ rõ.
+- Trả lời ngắn, một đến hai câu; nhiều người thì nêu theo vị trí từ trái sang phải. Không giải thích cách nhận diện, không nêu điểm số, không gợi ý câu hỏi tiếp.
+- Ảnh có những người này tự hiện bên dưới câu trả lời: không viết đường dẫn ảnh, không nói "xem ảnh bên dưới".
+- Ảnh có chữ (bia mộ, giấy tờ) thì vẫn đọc chữ và dùng find_person như bình thường.`;
+
 /** Chỉ thêm khi câu hỏi có kèm tệp PDF, Word, TXT (Task 23). */
 export const FILE_RULES = `
 Câu hỏi này có kèm một tệp (PDF, Word hoặc văn bản), ví dụ bản gia phả chép lại, tiểu sử, văn khấn, biên bản họp họ:
@@ -626,6 +703,8 @@ export function systemInstruction(
     withImage?: boolean;
     withFile?: boolean;
     withHelp?: boolean;
+    /** Có tool identify_face (chỉ khi có ảnh). */
+    withFaces?: boolean;
     about?: ResolvedAbout | null;
   } = {},
 ) {
@@ -668,7 +747,11 @@ ${HELP_RULES}`
   }${options.about ? `
 ${aboutInstruction(options.about)}` : ""}${
     options.withImage
-      ? `
+      ? options.withFaces
+        ? `
+${IMAGE_RULES.replace(NO_FACE_GUESS, "")}
+${FACE_RULES}`
+        : `
 ${IMAGE_RULES}`
       : ""
   }${
@@ -764,6 +847,8 @@ export async function runFamilyAgent(input: {
   image?: QuestionImage | null;
   /** Tệp gửi kèm câu hỏi hiện tại, đã kiểm tra bởi `decodeChatFile`. */
   file?: QuestionFile | null;
+  /** Nhận diện khuôn mặt của ảnh gửi kèm. Chỉ dùng khi có `image`. */
+  faces?: FaceLookup | null;
   onEvent?: (event: AgentEvent) => void;
   signal?: AbortSignal;
   maxInputTokens?: number;
@@ -789,6 +874,8 @@ export async function runFamilyAgent(input: {
   const maxInputTokens =
     input.maxInputTokens ?? (input.file ? FILE_MAX_INPUT_TOKENS : DEFAULT_MAX_INPUT_TOKENS);
   const maxToolRounds = input.maxToolRounds ?? MAX_TOOL_ROUNDS;
+  const faces = input.image ? (input.faces ?? null) : null;
+  const photos = new Map<string, ChatPhotoRef>();
   const tools = {
     find_person: (args: never) => findPerson(graph, args),
     get_relatives: (args: never) => getRelatives(graph, args),
@@ -812,6 +899,7 @@ export async function runFamilyAgent(input: {
       ? { search_content: (args: never) => contentIndex.search(args) }
       : {}),
     ...(guide ? { get_help: (args: never) => getHelp(guide, graph, args) } : {}),
+    ...(faces ? { identify_face: () => identifyFace(graph, faces, photos, input.signal) } : {}),
   } as Record<string, (args: never) => unknown>;
   const functionDeclarations = [
     ...toolDeclarations,
@@ -820,6 +908,7 @@ export async function runFamilyAgent(input: {
     ...infoToolDeclarations,
     ...(contentIndex ? [searchContentDeclaration] : []),
     ...(guide ? [helpDeclaration] : []),
+    ...(faces ? [identifyFaceDeclaration] : []),
     askClarificationDeclaration,
   ];
 
@@ -851,6 +940,7 @@ export async function runFamilyAgent(input: {
     withImage: Boolean(input.image),
     withFile: Boolean(input.file),
     withHelp: Boolean(guide),
+    withFaces: Boolean(faces),
     about: input.about ?? null,
   });
   const trace: ToolTrace[] = [];
@@ -872,6 +962,7 @@ export async function runFamilyAgent(input: {
       retries,
       stopReason,
       ...(choices ? { choices } : {}),
+      ...(photos.size ? { photos: [...photos.values()] } : {}),
     };
   };
 

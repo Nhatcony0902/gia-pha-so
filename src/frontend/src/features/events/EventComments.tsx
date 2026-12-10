@@ -105,12 +105,15 @@ function CommentText({ content }: { content: string }) {
 function CommentItem({
   comment,
   reply,
+  readOnly,
   reactionSource,
   onReact,
   onReply,
   onDelete,
 }: {
   comment: EventComment;
+  /** Chỉ đọc: ẩn nút cảm xúc, trả lời. */
+  readOnly: boolean;
   /** Trả lời: ảnh đại diện nhỏ hơn (đã thụt vào dưới bình luận gốc). */
   reply?: boolean;
   /** Bấm số cảm xúc để xem ai đã bày tỏ. */
@@ -152,14 +155,18 @@ function CommentItem({
           <time dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString("vi-VN")}>
             {commentTime(comment.createdAt)}
           </time>
-          <ReactionButton variant="comment" mine={comment.reactions.mine} onChange={onReact} />
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-ink-subtle hover:underline"
-            onClick={onReply}
-          >
-            Trả lời
-          </button>
+          {!readOnly && (
+            <>
+              <ReactionButton variant="comment" mine={comment.reactions.mine} onChange={onReact} />
+              <button
+                type="button"
+                className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-ink-subtle hover:underline"
+                onClick={onReply}
+              >
+                Trả lời
+              </button>
+            </>
+          )}
           {comment.canDelete && (
             <button
               type="button"
@@ -422,11 +429,14 @@ export function EventComments({
   treeId,
   eventId,
   className = "border-t border-border-default px-4 pt-3 pb-4",
+  readOnly = false,
 }: {
   treeId: string;
   eventId: string;
   /** Khung ngoài: mặc định là phần cuối của bài trên dòng thời gian. */
   className?: string;
+  /** Người ngoài xem gia phả công khai: chỉ đọc bình luận, không viết, trả lời, bày tỏ cảm xúc. */
+  readOnly?: boolean;
 }) {
   const client = useQueryClient();
   const notice = useNotifications();
@@ -541,6 +551,7 @@ export function EventComments({
   };
   const itemProps = (comment: EventComment) => ({
     comment,
+    readOnly,
     reactionSource: { treeId, eventId, commentId: comment.id },
     onReact: (type: ReactionType | null) => react.mutate({ comment, type }),
     onDelete: () => void remove(comment),
@@ -606,7 +617,10 @@ export function EventComments({
           })}
         </ul>
       )}
-      {query.data && (
+      {readOnly && query.data && !roots.length && (
+        <p className="m-0 text-sm text-ink-subtle">Chưa có bình luận.</p>
+      )}
+      {query.data && !readOnly && (
         <CommentComposer
           treeId={treeId}
           eventId={eventId}

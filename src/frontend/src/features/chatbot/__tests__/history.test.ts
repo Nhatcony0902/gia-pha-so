@@ -4,6 +4,7 @@ import type { ChatStoredMessage } from "@family-tree/shared-types";
 import {
   activeChoices,
   fromStored,
+  photosByPerson,
   withServerIds,
   type ChatMessage,
 } from "../history";
@@ -111,5 +112,31 @@ describe("activeChoices: nút chỉ bấm được ở câu hỏi lại cuối c
       null,
     );
     assert.equal(activeChoices([]), null);
+  });
+});
+
+describe("ảnh có mặt người được nhận ra", () => {
+  const photo = (assetId: string, personId: string) => ({
+    assetId,
+    personId,
+    name: personId === "p1" ? "Lê Đình Thọ" : "Bùi Thị Hoa",
+    url: `https://x/${assetId}.jpg`,
+    link: `/trees/t/persons/${personId}`,
+  });
+
+  it("gom theo người, giữ thứ tự xuất hiện", () => {
+    const groups = photosByPerson([photo("a1", "p1"), photo("a2", "p2"), photo("a3", "p1")]);
+    assert.deepEqual(
+      groups.map((group) => [group.name, group.photos.map((item) => item.assetId)]),
+      [
+        ["Lê Đình Thọ", ["a1", "a3"]],
+        ["Bùi Thị Hoa", ["a2"]],
+      ],
+    );
+  });
+
+  it("tin nhắn đã lưu giữ ảnh; không có ảnh thì không có trường photos", () => {
+    assert.deepEqual(fromStored(stored({ photos: [photo("a1", "p1")] })).photos, [photo("a1", "p1")]);
+    assert.ok(!("photos" in fromStored(stored({}))));
   });
 });

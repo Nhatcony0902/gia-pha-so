@@ -9,18 +9,15 @@
     "shared"
   ],
   "scripts": {
-    "dev": "concurrently -n API,WEB -c blue,green \"npm run dev -w @family-tree/api\" \"npm run dev -w @family-tree/web\"",
+    "dev": "concurrently -n API,WEB,DB -c blue,green,magenta \"npm run dev -w @family-tree/api\" \"npm run dev -w @family-tree/web\" \"npm run db:studio -w @family-tree/api\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "test:db": "npm run test:db -w @family-tree/api",
-    "db:generate": "npm run db:generate -w @family-tree/api",
     "db:migrate": "npm run db:migrate -w @family-tree/api",
     "db:seed": "npm run db:seed -w @family-tree/api",
-    "db:seed:verify": "npm run db:seed:verify -w @family-tree/api",
     "db:setup": "npm run db:migrate && npm run db:seed",
-    "db:studio": "npm run db:studio -w @family-tree/api",
-    "postinstall": "npm run db:generate"
+    "postinstall": "npm run db:generate -w @family-tree/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

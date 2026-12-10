@@ -8,7 +8,6 @@ import type {
   FamilyTreeInput,
   FamilyTreeSummary,
   PersonCreateInput,
-  PersonLinkCandidatesResponse,
   PrimitiveRelationship,
   RelationshipInput,
   RelationshipUpdateInput,
@@ -33,12 +32,6 @@ export const createPerson = (treeId: string, body: PersonCreateInput) =>
 /** Lưu người đọc được từ ảnh, PDF: tất cả hoặc không gì. */
 export const importToTree = (treeId: string, body: TreeImportRequest) =>
   apiPost<TreeImportResponse>(`/trees/${treeId}/import`, body);
-export const getPersonLinkCandidates = (treeId: string) =>
-  apiGet<PersonLinkCandidatesResponse>(
-    `/trees/${treeId}/person-link-candidates`,
-  );
-export const linkPerson = (treeId: string, personId: string) =>
-  apiPost<PersonSidebarDetail>(`/trees/${treeId}/persons/${personId}/link`);
 export const createRelationship = (treeId: string, body: RelationshipInput) =>
   apiPost<PrimitiveRelationship>(`/trees/${treeId}/relationships`, body);
 export const updateRelationship = (

@@ -45,18 +45,22 @@ export function useActiveTree() {
     enabled: Boolean(user),
   });
 
+  const all = [...(trees.data?.createdByMe ?? []), ...(trees.data?.sharedWithMe ?? [])];
+  // Chỉ nhớ gia phả mình là thành viên: xem gia phả công khai của người khác không đổi gia phả
+  // đang chọn (về trang chung hay đăng nhập lại vẫn mở gia phả của mình).
+  const routeIsMine = Boolean(routeTreeId && all.some((tree) => tree.id === routeTreeId));
+
   useEffect(() => setStored(read(key)), [key]);
   useEffect(() => {
-    if (!key || !routeTreeId) return;
+    if (!key || !routeTreeId || !routeIsMine) return;
     try {
       localStorage.setItem(key, routeTreeId);
     } catch {
       // localStorage bị chặn: chỉ nhớ trong phiên.
     }
     setStored(routeTreeId);
-  }, [key, routeTreeId]);
+  }, [key, routeTreeId, routeIsMine]);
 
-  const all = [...(trees.data?.createdByMe ?? []), ...(trees.data?.sharedWithMe ?? [])];
   const treeId =
     routeTreeId ?? (stored && all.some((tree) => tree.id === stored) ? stored : null);
   return {

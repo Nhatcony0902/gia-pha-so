@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import type { ArchiveAsset, LinkedPerson } from "@family-tree/shared-types";
+import type { ArchiveAsset, PersonBrief } from "@family-tree/shared-types";
 import type { PrismaService } from "../database/prisma.service.js";
-import { linkedPersons } from "../access/person-code.js";
+import { personBriefs } from "../access/person-code.js";
 import { thumbnailOf } from "./asset-rules.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -17,7 +17,13 @@ export type AssetViewer = {
   treeId: string | null;
   isOwner: boolean;
   canEditProfile: (personId: string) => boolean;
+  /** Người ngoài xem gia phả công khai: không thấy tư liệu Riêng tư (file `isPrivate`). */
+  publicView?: boolean;
 };
+
+/** Người ngoài xem gia phả công khai chỉ thấy tư liệu không đánh dấu Riêng tư. */
+export const publicAssetFilter = (viewer: Pick<AssetViewer, "publicView">): Prisma.AssetWhereInput =>
+  viewer.publicView ? { isPrivate: false } : {};
 
 export const meViewer = (userId: string): AssetViewer => ({
   userId,
@@ -28,11 +34,28 @@ export const meViewer = (userId: string): AssetViewer => ({
 
 export const assetInclude = (treeId: string | null) =>
   ({
-    uploadedBy: { select: { id: true, name: true } },
-    event: { select: { id: true, title: true, createdById: true } },
+    uploadedBy: {
+      select: {
+        id: true,
+        name: true,
+        avatarUrl: true,
+        memberships: treeId
+          ? { where: { treeId, personId: { not: null } }, select: { personId: true } }
+          : { select: { personId: true }, take: 0 },
+      },
+    },
+    event: {
+      select: { id: true, title: true, createdById: true, coverUrl: true, category: true, milestone: true },
+    },
     albums: treeId
-      ? { where: { album: { treeId } }, select: { albumId: true } }
-      : { select: { albumId: true }, take: 0 },
+      ? {
+          where: { album: { treeId } },
+          select: { albumId: true, album: { select: { name: true } } },
+          // Tối đa một album; dữ liệu cũ còn sót thì lấy album thêm vào gần nhất.
+          orderBy: { addedAt: "desc" },
+          take: 1,
+        }
+      : { select: { albumId: true, album: { select: { name: true } } }, take: 0 },
     owner: {
       select: {
         id: true,
@@ -64,7 +87,7 @@ export function isProfileOwner(asset: AssetCore, viewer: AssetViewer) {
  * - Chủ hồ sơ: sửa, xóa, ẩn/hiện tư liệu trong hồ sơ của mình.
  * - OWNER: sửa, xóa mọi tư liệu của kho và sự kiện; xóa được cả tư liệu hồ sơ đang hiện trong gia
  *   phả, nhưng không sửa và không ẩn/hiện thay chủ hồ sơ.
- * - Người tạo sự kiện: xóa mọi tư liệu của sự kiện đó (khách mời đã nhận lời cũng tải lên được).
+ * - Người tạo sự kiện: sửa, xóa mọi tư liệu của sự kiện đó (khách mời đã nhận lời cũng tải lên được).
  */
 export function assetPermissions(asset: AssetCore, viewer: AssetViewer) {
   const mine = asset.uploadedById === viewer.userId;
@@ -74,10 +97,10 @@ export function assetPermissions(asset: AssetCore, viewer: AssetViewer) {
     viewer.treeId !== null &&
     asset.source === "EVENT" &&
     asset.event?.createdById === viewer.userId;
-  const canEdit = mine || profileOwner || (owner && asset.source !== "PROFILE");
+  const canEdit = mine || profileOwner || eventCreator || (owner && asset.source !== "PROFILE");
   return {
     canEdit,
-    canDelete: canEdit || owner || eventCreator,
+    canDelete: canEdit || owner,
     canChangeVisibility: profileOwner,
   };
 }
@@ -156,9 +179,9 @@ export async function assetViews(
 ): Promise<ArchiveAsset[]> {
   const ownerPersonOf = (row: AssetRow) =>
     row.personId ?? row.owner?.memberships[0]?.personId ?? null;
-  let names = new Map<string, LinkedPerson>();
+  let names = new Map<string, PersonBrief>();
   if (viewer.treeId)
-    names = await linkedPersons(db, viewer.treeId, rows.map(ownerPersonOf));
+    names = await personBriefs(db, viewer.treeId, rows.map(ownerPersonOf));
   return rows.map((row) => {
     const ownerPersonId = ownerPersonOf(row);
     return {
@@ -187,10 +210,24 @@ export async function assetViews(
               imageUrl: row.linkImageUrl,
             }
           : null,
-      uploadedBy: row.uploadedBy,
-      event: row.event ? { id: row.event.id, title: row.event.title } : null,
+      uploadedBy: row.uploadedBy
+        ? {
+            id: row.uploadedBy.id,
+            name: row.uploadedBy.name,
+            avatarUrl: row.uploadedBy.avatarUrl,
+            personId: row.uploadedBy.memberships[0]?.personId ?? null,
+          }
+        : null,
+      event: row.event
+        ? {
+            id: row.event.id,
+            title: row.event.title,
+            coverUrl: row.event.coverUrl,
+            category: row.event.milestone ?? row.event.category,
+          }
+        : null,
       person: ownerPersonId ? (names.get(ownerPersonId) ?? null) : null,
-      albumIds: row.albums.map((album) => album.albumId),
+      album: row.albums[0] ? { id: row.albums[0].albumId, name: row.albums[0].album.name } : null,
       ...assetPermissions(row, viewer),
     };
   });
@@ -214,6 +251,7 @@ export async function personAssets(
   const rows = await db.asset.findMany({
     where: {
       source: "PROFILE",
+      ...publicAssetFilter(viewer),
       OR: [
         { personId, ...(canSeeHidden ? {} : { isVisible: true }) },
         ...(mappedUserId

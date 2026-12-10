@@ -68,12 +68,13 @@ export function useDiagramPreferences() {
 
   const update = useCallback(
     (change: Partial<DiagramPreferences> | ((current: DiagramPreferences) => DiagramPreferences)) => {
-      if (!userId) return;
       const key = queryKey(userId);
       const current = client.getQueryData<DiagramPreferences>(key) ?? preferences;
       const next =
         typeof change === "function" ? change(current) : { ...current, ...change };
       client.setQueryData(key, next);
+      // Khách xem gia phả công khai: chỉ đổi trong phiên, không lưu.
+      if (!userId) return;
       writeCache(userId, next);
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(() => {

@@ -1,4 +1,5 @@
 import {
+  LogIn,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -6,12 +7,17 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { useNotifications } from "../../app/providers/NotificationProvider";
+import { getChangeRequests } from "../../features/drafts/api";
+import { getAccessRequests } from "../../features/sharing/api";
+import { accessRequestKeys } from "../../features/sharing/AccessRequests";
 import logo from "../../assets/images/logo.svg";
 import { NotificationBell } from "../NotificationBell";
+import { compactPrimaryButtonClass, compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { Avatar } from "../ui/Avatar";
 import { adminNavItems, generalNavItems, treeNavItems, treeViewOf } from "./nav-items";
 import { TreeSelector } from "./TreeSelector";
@@ -29,6 +35,7 @@ function NavItem({
   Icon,
   active,
   end,
+  count = 0,
   collapsed,
   onNavigate,
 }: {
@@ -38,22 +45,62 @@ function NavItem({
   /** Ghi đè trạng thái đang chọn (mục của gia phả xét theo trang, không theo đường dẫn chính xác). */
   active?: boolean;
   end?: boolean;
+  /** Số yêu cầu chờ duyệt, hiện như số thông báo chưa đọc (0 thì không hiện). */
+  count?: number;
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
+  const shown = Math.min(count, 99);
+  const ariaLabel = count > 0 ? `${label}, ${count} yêu cầu chờ duyệt` : collapsed ? label : undefined;
   return (
     <NavLink
       to={to}
       end={end}
       title={collapsed ? label : undefined}
-      aria-label={collapsed ? label : undefined}
+      aria-label={ariaLabel}
       className={({ isActive }) => navItemClass(active ?? isActive, collapsed)}
       onClick={onNavigate}
     >
       <Icon size={17} className="shrink-0" />
-      {!collapsed && <span className="truncate">{label}</span>}
+      {!collapsed && <span className="flex-1 truncate">{label}</span>}
+      {count > 0 &&
+        (collapsed ? (
+          <span className="absolute top-0.5 right-1 grid min-w-4.5 place-items-center rounded-full border-2 border-surface bg-accent-deep px-1 text-[0.58rem] font-extrabold text-white">
+            {shown}
+          </span>
+        ) : (
+          <span className="grid min-w-5 shrink-0 place-items-center rounded-full bg-accent-deep px-1.5 py-px text-[0.68rem] font-bold text-white">
+            {shown}
+          </span>
+        ))}
     </NavLink>
   );
+}
+
+/**
+ * Trưởng họ: số bản nháp và số yêu cầu phân quyền đang chờ mình duyệt, hiện cạnh mục Yêu cầu
+ * chỉnh sửa và Phân quyền. Dùng chung cache với hai trang đó; tải lại mỗi phút như
+ * thông báo.
+ */
+function usePendingCounts(treeId: string | null, isOwner: boolean): Record<string, number> {
+  const enabled = Boolean(treeId) && isOwner;
+  const changes = useQuery({
+    queryKey: ["change-requests", treeId],
+    queryFn: () => getChangeRequests(treeId!),
+    enabled,
+    refetchInterval: 60_000,
+  });
+  const access = useQuery({
+    queryKey: accessRequestKeys(treeId ?? ""),
+    queryFn: () => getAccessRequests(treeId!),
+    enabled,
+    refetchInterval: 60_000,
+  });
+  if (!enabled) return {};
+  return {
+    history: changes.data?.pending.length ?? 0,
+    permissions: access.data?.pending.length ?? 0,
+  };
 }
 
 function GroupTitle({ children, collapsed }: { children: string; collapsed: boolean }) {
@@ -83,6 +130,8 @@ function SidebarContent({
   const location = useLocation();
   const active = useActiveTree();
   const treeView = active.inTree ? treeViewOf(location.pathname) : "overview";
+  const publicOnly = active.inTree && !active.isLoading && !active.tree;
+  const pendingCounts = usePendingCounts(active.treeId, active.tree?.myRole === "OWNER");
 
   const onLogout = async () => {
     if (
@@ -148,6 +197,8 @@ function SidebarContent({
           <>
             <GroupTitle collapsed={collapsed}>Gia phả</GroupTitle>
             {treeNavItems
+              // Gia phả công khai mà mình không phải thành viên: chỉ các trang xem.
+              .filter((item) => !publicOnly || item.public)
               .filter((item) => !item.delegateOnly || Boolean(active.tree?.canDelegate))
               .filter((item) => !item.ownerOnly || active.tree?.myRole === "OWNER")
               .map(({ view, label, Icon }) => (
@@ -157,16 +208,22 @@ function SidebarContent({
                   label={label}
                   Icon={Icon}
                   active={active.inTree && treeView === view}
+                  count={pendingCounts[view]}
                   collapsed={collapsed}
                   onNavigate={onNavigate}
                 />
               ))}
           </>
         )}
-        <GroupTitle collapsed={collapsed}>Chung</GroupTitle>
-        {generalNavItems.map((item) => (
-          <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
-        ))}
+        {/* Khách chưa đăng nhập (xem gia phả công khai) không có trang cá nhân, cài đặt. */}
+        {user && (
+          <>
+            <GroupTitle collapsed={collapsed}>Chung</GroupTitle>
+            {generalNavItems.map((item) => (
+              <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onNavigate} />
+            ))}
+          </>
+        )}
         {user?.isAdmin && (
           <>
             <GroupTitle collapsed={collapsed}>Quản trị hệ thống</GroupTitle>
@@ -213,6 +270,38 @@ function SidebarContent({
           </div>
         </div>
       )}
+      {!user && <GuestActions collapsed={collapsed} onNavigate={onNavigate} />}
+    </div>
+  );
+}
+
+/** Cuối sidebar của khách: đăng nhập (quay lại đúng trang đang xem) hoặc đăng ký. */
+function GuestActions({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const location = useLocation();
+  const returnTo = encodeURIComponent(location.pathname + location.search);
+  return (
+    <div
+      className={`grid shrink-0 gap-1.5 border-t border-border-default p-3 ${collapsed ? "justify-items-center" : ""}`}
+    >
+      <Link
+        to={`/auth?mode=login&returnTo=${returnTo}`}
+        onClick={onNavigate}
+        title={collapsed ? "Đăng nhập" : undefined}
+        aria-label={collapsed ? "Đăng nhập" : undefined}
+        className={`${compactPrimaryButtonClass} justify-center no-underline`}
+      >
+        <LogIn size={16} />
+        {!collapsed && "Đăng nhập"}
+      </Link>
+      {!collapsed && (
+        <Link
+          to="/auth?mode=register"
+          onClick={onNavigate}
+          className={`${compactSecondaryButtonClass} justify-center no-underline`}
+        >
+          Đăng ký
+        </Link>
+      )}
     </div>
   );
 }
@@ -238,6 +327,7 @@ export function DesktopSidebar({
 export function MobileNavigation() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const { user } = useAuth();
 
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
@@ -270,7 +360,16 @@ export function MobileNavigation() {
           <span className="truncate">Gia Phả Số</span>
         </Link>
         <div className="ml-auto">
-          <NotificationBell />
+          {user ? (
+            <NotificationBell />
+          ) : (
+            <Link
+              to={`/auth?mode=login&returnTo=${encodeURIComponent(location.pathname + location.search)}`}
+              className={`${compactPrimaryButtonClass} no-underline`}
+            >
+              <LogIn size={16} /> Đăng nhập
+            </Link>
+          )}
         </div>
       </header>
       {open && (

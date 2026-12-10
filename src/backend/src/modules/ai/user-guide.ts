@@ -244,7 +244,7 @@ export function isAppPageLink(href: string, treeId: string) {
   const path = href.split(/[?#]/)[0]!;
   if (["/", "/profile", "/settings", "/settings/kinship"].includes(path)) return true;
   const views =
-    "overview|tree|members|relationships|timeline|archive|chat|book|history|change-requests|permissions|rules";
+    "overview|tree|members|relationships|timeline|archive|faces|chat|book|history|change-requests|permissions|rules";
   return new RegExp(`^/trees/${treeId.replace(/[^\w-]/g, "")}/(${views})$`).test(path);
 }
 

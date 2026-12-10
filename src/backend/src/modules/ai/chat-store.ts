@@ -15,6 +15,8 @@ export type ChatAnswerInput = {
   text: string;
   persons?: unknown;
   choices?: unknown;
+  /** Ảnh có mặt người được nhận ra: chỉ tham chiếu [{ assetId, personId }]. */
+  photos?: unknown;
   model?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -88,6 +90,7 @@ const messageSelect = {
   replyToId: true,
   persons: true,
   choices: true,
+  photos: true,
   feedback: true,
   createdAt: true,
 } as const;
@@ -176,6 +179,7 @@ export class ChatStore implements ChatStorePort {
         text: input.text,
         persons: json(input.persons),
         choices: json(input.choices),
+        photos: json(input.photos),
         model: input.model ?? null,
         inputTokens: input.inputTokens ?? null,
         outputTokens: input.outputTokens ?? null,

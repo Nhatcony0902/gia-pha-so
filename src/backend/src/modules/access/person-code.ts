@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { LinkedPerson } from "@family-tree/shared-types";
+import type { LinkedPerson, PersonBrief } from "@family-tree/shared-types";
 import type { PrismaService } from "../database/prisma.service.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -64,6 +64,26 @@ export async function linkedPersons(
     });
     for (const person of persons)
       result.set(person.id, { ...person, code: null });
+  }
+  return result;
+}
+
+/** Như `linkedPersons`, kèm ảnh đại diện và giới tính (ảnh đại diện không phải trường Riêng tư). */
+export async function personBriefs(
+  db: Db,
+  treeId: string,
+  personIds: Iterable<string | null | undefined>,
+) {
+  const names = await linkedPersons(db, treeId, personIds);
+  const result = new Map<string, PersonBrief>();
+  if (!names.size) return result;
+  const rows = await db.person.findMany({
+    where: { id: { in: [...names.keys()] } },
+    select: { id: true, avatarUrl: true, gender: true },
+  });
+  for (const row of rows) {
+    const name = names.get(row.id);
+    if (name) result.set(row.id, { ...name, avatarUrl: row.avatarUrl, gender: row.gender });
   }
   return result;
 }

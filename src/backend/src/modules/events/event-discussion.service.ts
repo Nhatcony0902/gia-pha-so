@@ -111,12 +111,13 @@ export class EventDiscussionService {
    * Mọi thành viên của gia phả xem, bày tỏ cảm xúc và bình luận được trên sự kiện. Ngày sinh,
    * ngày mất Riêng tư thì chỉ người được thấy ngày đó (không thì 404).
    */
-  private async access(treeId: string, eventId: string, userId: string) {
-    const [membership, event] = await Promise.all([
-      this.prisma.membership.findUnique({
-        where: { treeId_userId: { treeId, userId } },
-        select: { role: true },
-      }),
+  private async access(treeId: string, eventId: string, userId: string | null, readOnly = false) {
+    // Ghi (cảm xúc, bình luận) cần thành viên; `readOnly`: người ngoài xem được gia phả công khai.
+    const [viewer, event] = await Promise.all([
+      (readOnly
+        ? this.treeAccess.viewer(treeId, userId)
+        : this.treeAccess.load(treeId, userId ?? "")
+      ).catch(() => null),
       this.prisma.familyEvent.findFirst({
         where: { id: eventId, treeId },
         select: {
@@ -129,15 +130,16 @@ export class EventDiscussionService {
         },
       }),
     ]);
-    if (!membership || !event)
+    if (!viewer || !event)
       throw new NotFoundException({
         code: "EVENT_NOT_FOUND",
         message: "Không tìm thấy sự kiện",
       });
-    const milestone = await milestoneOf(this.prisma, this.treeAccess, treeId, userId, event);
+    const milestone = await milestoneOf(this.prisma, viewer, event);
     return {
       event: { ...event, title: milestone?.shown.title ?? event.title },
-      isOwner: membership.role === "OWNER",
+      isOwner: viewer.isOwner,
+      publicView: viewer.publicView,
     };
   }
 
@@ -176,10 +178,10 @@ export class EventDiscussionService {
   async reactionList(
     treeId: string,
     eventId: string,
-    userId: string,
+    userId: string | null,
     commentId: string | null = null,
   ): Promise<ReactionListResponse> {
-    await this.access(treeId, eventId, userId);
+    await this.access(treeId, eventId, userId, true);
     const select = {
       type: true,
       createdAt: true,
@@ -209,9 +211,10 @@ export class EventDiscussionService {
   async comments(
     treeId: string,
     eventId: string,
-    userId: string,
+    userId: string | null,
   ): Promise<EventCommentsResponse> {
-    const { event, isOwner } = await this.access(treeId, eventId, userId);
+    const { event, isOwner, publicView } = await this.access(treeId, eventId, userId, true);
+    const viewerId = userId ?? "";
     const [rows, mentionable] = await Promise.all([
       this.prisma.eventComment.findMany({
         where: { eventId },
@@ -219,11 +222,12 @@ export class EventDiscussionService {
         take: COMMENT_LIMIT,
         include: commentInclude,
       }),
-      this.members(treeId),
+      // Người ngoài không bình luận nên không cần danh sách người nhắc tên được.
+      publicView ? Promise.resolve([]) : this.members(treeId),
     ]);
-    const canModerate = isOwner || event.createdById === userId;
+    const canModerate = !publicView && (isOwner || event.createdById === viewerId);
     return {
-      comments: rows.reverse().map((row) => this.view(row, userId, canModerate)),
+      comments: rows.reverse().map((row) => this.view(row, viewerId, canModerate)),
       mentionable,
     };
   }

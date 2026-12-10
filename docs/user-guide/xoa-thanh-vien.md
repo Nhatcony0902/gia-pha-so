@@ -10,7 +10,7 @@ page: /trees/{treeId}/members
 ## Ai xóa được
 - **Trưởng họ**: xóa được mọi người, trừ người đã liên kết với một tài khoản trong gia phả này.
 - **Người quản lý nhánh**: xóa được người trong nhánh của mình, trừ người gốc của nhánh và người đã liên kết tài khoản.
-- Người đã liên kết tài khoản không xóa được. Muốn xóa thì trưởng họ phải gỡ liên kết hồ sơ trước (trang **Phân quyền**).
+- Người đã liên kết tài khoản không xóa được. Muốn xóa thì trưởng họ phải gỡ liên kết hồ sơ trước (trang **Phân quyền & liên kết**).
 
 ## Xóa một người
 1. Chọn người trên cây rồi bấm **Xóa** ở bảng thông tin bên phải, hoặc mở hồ sơ rồi bấm **Xóa**.

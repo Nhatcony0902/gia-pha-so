@@ -35,6 +35,7 @@ import {
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
 import { AskAiButton } from "../chatbot/AskAiButton";
+import { usePublicView } from "./usePublicView";
 import { DraftChangeNote } from "../drafts/DraftBadge";
 import { useTreeView, viewHref } from "../drafts/view";
 import { useKinshipTerms } from "../kinship/useKinship";
@@ -314,6 +315,8 @@ function FamilyConnections({
   );
 }
 
+const footerCols: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" };
+
 export function PersonSidebar({
   treeId,
   person,
@@ -340,6 +343,8 @@ export function PersonSidebar({
   kinship?: SidebarKinship;
 }) {
   const treeView = useTreeView();
+  // Người ngoài xem gia phả công khai: không có nút Hỏi AI.
+  const publicView = usePublicView(treeId) !== false;
   const rows = person
     ? [
         ["Giới tính", genderLabel(person.gender)],
@@ -427,7 +432,9 @@ export function PersonSidebar({
         )}
       </div>
       {!loading && person && (
-        <footer className={`${footerClass} ${onDelete ? "grid-cols-3" : "grid-cols-2"}`}>
+        <footer
+          className={`${footerClass} ${footerCols[1 + (publicView ? 0 : 1) + (onDelete ? 1 : 0)]}`}
+        >
           <Link
             className={`${compactPrimaryButtonClass} px-2 text-center no-underline`}
             to={viewHref(`/trees/${treeId}/persons/${person.id}`, treeView)}

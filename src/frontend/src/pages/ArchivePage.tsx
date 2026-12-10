@@ -17,15 +17,18 @@ import {
   ArrowUpNarrowWide,
   CalendarDays,
   FolderMinus,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Images,
   LayoutGrid,
   Pencil,
+  ScanFace,
   Search,
   Trash2,
   Upload,
   UserRound,
+  UserRoundCheck,
   UsersRound,
   X,
   type LucideIcon,
@@ -42,7 +45,11 @@ import {
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
-import { SelectionBar, selectionIconButtonClass } from "../components/SelectionBar";
+import {
+  SelectionBar,
+  selectionDangerButtonClass,
+  selectionIconButtonClass,
+} from "../components/SelectionBar";
 import { Avatar } from "../components/ui/Avatar";
 import { LoadingLine } from "../components/ui/LoadingLine";
 import { Select } from "../components/ui/Select";
@@ -52,14 +59,13 @@ import {
   sideSectionTitleClass as sectionTitleClass,
 } from "../components/ui/SideNavRow";
 import {
-  addToAlbum,
   createAlbum,
   deleteAlbum,
   deleteAsset,
   getArchive,
   getArchiveDates,
   getArchiveSummary,
-  removeFromAlbum,
+  setAssetsAlbum,
   updateAlbum,
 } from "../features/archive/api";
 import {
@@ -72,12 +78,14 @@ import {
 import { AssetTile } from "../features/archive/AssetTile";
 import { AssetViewer } from "../features/archive/AssetViewer";
 import { UploadDialog } from "../features/archive/UploadDialog";
+import { FacesPanel, useFaceReview, type FacesTab } from "../features/faces/FacesPanel";
+import { usePublicView } from "../features/family-tree/usePublicView";
 import { DateScrubber } from "../features/events/DateScrubber";
 import { personLabel } from "../lib/person-label";
 import { useAutoLoad } from "../lib/useAutoLoad";
 import { compactPrimaryButtonClass, surfaceCardClass } from "../lib/ui-classes";
 
-type View = "all" | "albums";
+type View = "all" | "albums" | "faces";
 /** Ba dạng album: album thường, album sự kiện, album hồ sơ. */
 type AlbumType = "normal" | "event" | "profile";
 
@@ -86,6 +94,8 @@ const searchInputClass =
   "w-full min-h-9 rounded-control border border-border-control bg-surface py-1.5 pr-3 pl-9 text-sm text-ink outline-none transition-colors placeholder:text-ink-subtle focus:border-focus";
 const nameInputClass =
   "w-full min-w-0 rounded-none border-0 border-b border-focus bg-transparent px-0 py-0.5 text-sm font-semibold text-ink outline-none";
+/** Giá trị "Bỏ khỏi album" trong ô Chuyển album. */
+const NO_ALBUM = "__none__";
 /** Nút chỉ có biểu tượng, không nền, không hiệu ứng khi bấm (bút sửa tên). */
 const plainIconClass =
   "inline-grid shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-ink-subtle outline-none";
@@ -119,8 +129,11 @@ const TILE_MIN = 140;
 const TILE_MIN_NARROW = 104;
 const TILE_GAP = 8;
 
-/** Tư liệu sự kiện, hồ sơ chỉ xem ở trang này: sửa, xóa ở trang sự kiện, hồ sơ. */
-const readOnlyHere = (asset: ArchiveAsset) => asset.source !== "ARCHIVE";
+/**
+ * Tư liệu hồ sơ chỉ xem ở trang này (sửa, ẩn hiện ở trang hồ sơ). Tư liệu kho và sự kiện thì ai có
+ * quyền (theo `canEdit`, `canDelete` của từng tư liệu) sửa, xóa được ngay đây.
+ */
+const readOnlyHere = (asset: ArchiveAsset) => asset.source === "PROFILE";
 
 /** Ô nhập tên tại chỗ: Enter để lưu, Esc để thôi, bấm ra ngoài thì lưu nếu đã gõ tên. */
 function NameInput({
@@ -173,8 +186,18 @@ export function ArchivePage() {
   const client = useQueryClient();
   const notice = useNotifications();
 
+  // Người ngoài xem gia phả công khai: không có mục Khuôn mặt.
+  const publicView = usePublicView(treeId);
   // Liên kết cũ (?view=people, ?view=events) vẫn mở tab Album.
-  const view: View = params.get("view") ? "albums" : "all";
+  const view: View =
+    params.get("view") === "faces" && publicView !== true
+      ? "faces"
+      : params.get("view") && params.get("view") !== "faces"
+        ? "albums"
+        : "all";
+  const facesTab: FacesTab = params.get("faces") === "people" ? "people" : "pending";
+  const facePerson = view === "faces" && facesTab === "people" ? params.get("facePerson") : null;
+  const faceReview = useFaceReview(treeId, publicView === false);
   const albumId = view === "albums" ? (params.get("albumId") ?? "") : "";
   const eventId = view === "albums" ? (params.get("eventId") ?? "") : "";
   const personId = view === "albums" ? (params.get("personId") ?? "") : "";
@@ -193,6 +216,7 @@ export function ArchivePage() {
   const sort = (params.get("sort") as ArchiveSort | null) ?? "newest";
   const q = params.get("q") ?? "";
   const [search, setSearch] = useState(q);
+  const [faceSearch, setFaceSearch] = useState("");
 
   const update = (patch: Record<string, string | undefined>) =>
     setParams(
@@ -358,10 +382,13 @@ export function ArchivePage() {
 
   const canContribute = Boolean(summary.data?.canContribute);
   const editableAlbums = albums.filter((item) => item.canEdit && item.id !== albumId);
-  // Rê chuột vào tư liệu của kho thì hiện ô chọn: xóa, thêm vào hoặc bỏ khỏi album thường.
+  // Rê chuột vào tư liệu thì hiện ô chọn nếu làm được gì với nó: tư liệu kho (xóa, chuyển album),
+  // tư liệu sự kiện người xem xóa được (cả trong album sự kiện). Tư liệu hồ sơ thì không.
   const canAlbum = !readOnlyAlbum && (Boolean(album?.canEdit) || editableAlbums.length > 0);
   const selectable = (asset: ArchiveAsset) =>
-    !readOnlyAlbum && asset.source === "ARCHIVE" && (asset.canDelete || canAlbum);
+    asset.source === "ARCHIVE"
+      ? !readOnlyAlbum && (asset.canDelete || canAlbum)
+      : asset.source === "EVENT" && asset.canDelete;
   const selected = assets.filter((asset) => selectedIds.has(asset.id));
   const selecting = selected.length > 0;
   const deletable = selected.filter((asset) => asset.canDelete);
@@ -380,30 +407,20 @@ export function ArchivePage() {
       client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
     ]);
 
-  const addSelected = useMutation({
-    mutationFn: (target: string) =>
-      addToAlbum(
+  /** Chuyển các tư liệu đã chọn sang một album (mỗi tư liệu tối đa một album), null là bỏ khỏi album. */
+  const moveSelected = useMutation({
+    mutationFn: (target: string | null) =>
+      setAssetsAlbum(
         treeId,
-        target,
         selected.map((asset) => asset.id),
+        target,
       ),
     onSuccess: async (result) => {
       await refresh();
       setSelectedIds(new Set());
-      notice.toast(`Đã thêm vào album ${result.name}`, "success");
+      notice.toast(result.album ? `Đã chuyển sang album ${result.album.name}` : "Đã bỏ khỏi album", "success");
     },
-    onError: (error) => notice.alert("Không thể thêm vào album", errorText(error)),
-  });
-  const removeSelected = useMutation({
-    mutationFn: async () => {
-      for (const asset of selected) await removeFromAlbum(treeId, albumId, asset.id);
-    },
-    onSuccess: async () => {
-      await refresh();
-      setSelectedIds(new Set());
-      notice.toast("Đã bỏ khỏi album", "success");
-    },
-    onError: (error) => notice.alert("Không thể bỏ khỏi album", errorText(error)),
+    onError: (error) => notice.alert("Không thể chuyển album", errorText(error)),
   });
   const removeAssets = useMutation({
     mutationFn: async (items: ArchiveAsset[]) => {
@@ -422,7 +439,7 @@ export function ArchivePage() {
     if (
       await notice.confirm(
         `Xóa ${deletable.length} tư liệu?`,
-        "Tư liệu sẽ bị xóa vĩnh viễn khỏi kho và mọi album.",
+        "Tư liệu sẽ bị xóa vĩnh viễn khỏi kho, sự kiện và album.",
       )
     )
       removeAssets.mutate(deletable);
@@ -543,40 +560,32 @@ export function ArchivePage() {
   const OpenIcon = ALBUM_TYPES.find(([type]) => type === openType)![2];
 
   /** Đã chọn tư liệu: số lượng và thao tác, nằm ngang với tên trang hoặc tên album. */
-  const busySelection = addSelected.isPending || removeSelected.isPending || removeAssets.isPending;
+  const busySelection = moveSelected.isPending || removeAssets.isPending;
+  /** Đang mở một album, hoặc có tư liệu đã chọn đang nằm trong album: có mục "Bỏ khỏi album". */
+  const canLeaveAlbum = Boolean(album?.canEdit) || selected.some((asset) => asset.album);
+  // Chỉ tư liệu kho có album: chọn lẫn tư liệu sự kiện thì chỉ còn xóa.
+  const allArchive = selected.every((asset) => asset.source === "ARCHIVE");
   const selectionTools = (
     <SelectionBar count={selected.length} onClear={clearSelection}>
-      {album?.canEdit ? (
-        <button
-          type="button"
-          className={selectionIconButtonClass}
+      {allArchive && (editableAlbums.length > 0 || canLeaveAlbum) && (
+        <Select
+          size="sm"
+          className="w-48"
+          label="Chuyển album"
+          value=""
+          placeholder={{ label: "Chuyển album", icon: FolderInput }}
           disabled={busySelection}
-          onClick={() => removeSelected.mutate()}
-          aria-label="Bỏ khỏi album"
-          title="Bỏ khỏi album"
-        >
-          <FolderMinus size={18} />
-        </button>
-      ) : (
-        editableAlbums.length > 0 && (
-          <Select
-            size="sm"
-            className="w-48"
-            label="Thêm vào album"
-            value=""
-            disabled={busySelection}
-            onChange={(value) => value && addSelected.mutate(value)}
-            options={[
-              { value: "", label: "Thêm vào album", icon: FolderPlus },
-              ...editableAlbums.map((item) => ({ value: item.id, label: item.name, icon: FolderOpen })),
-            ]}
-          />
-        )
+          onChange={(value) => moveSelected.mutate(value === NO_ALBUM ? null : value)}
+          options={[
+            ...(canLeaveAlbum ? [{ value: NO_ALBUM, label: "Bỏ khỏi album", icon: FolderMinus }] : []),
+            ...editableAlbums.map((item) => ({ value: item.id, label: item.name, icon: FolderOpen })),
+          ]}
+        />
       )}
       {deletable.length > 0 && (
         <button
           type="button"
-          className={`${selectionIconButtonClass} hover:text-[#a33d32]`}
+          className={selectionDangerButtonClass}
           disabled={busySelection}
           onClick={() => void confirmRemoveAssets()}
           aria-label={`Xóa ${deletable.length} tư liệu`}
@@ -588,10 +597,12 @@ export function ArchivePage() {
     </SelectionBar>
   );
 
-  const goTo = (next: View, type?: AlbumType) =>
+  const goTo = (next: View, type?: AlbumType, faces?: FacesTab) =>
     update({
       view: next === "all" ? undefined : next,
       type: next === "albums" && type !== "normal" ? type : undefined,
+      faces: next === "faces" && faces === "people" ? "people" : undefined,
+      facePerson: undefined,
       albumId: undefined,
       eventId: undefined,
       personId: undefined,
@@ -606,7 +617,7 @@ export function ArchivePage() {
         ]}
         headerClassName={pageHeaderClass}
       >
-        {canContribute && !readOnlyAlbum && !selecting && (
+        {canContribute && !readOnlyAlbum && !selecting && view !== "faces" && (
           <button
             type="button"
             className={compactPrimaryButtonClass}
@@ -648,100 +659,152 @@ export function ArchivePage() {
             ))}
           </nav>
 
-          <section aria-label="Bộ lọc tư liệu" className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
+          {faceReview.data?.available && (
+            <section aria-label="Khuôn mặt">
+              <h2 className={sectionTitleClass}>Khuôn mặt</h2>
+              <div className="grid gap-0.5">
+                <SideNavRow
+                  active={view === "faces" && facesTab === "pending"}
+                  onClick={() => goTo("faces", undefined, "pending")}
+                  Icon={ScanFace}
+                  label="Chưa xác định"
+                  count={faceReview.data.groups.length}
+                />
+                <SideNavRow
+                  active={view === "faces" && facesTab === "people"}
+                  onClick={() => goTo("faces", undefined, "people")}
+                  Icon={UserRoundCheck}
+                  label="Đã xác nhận"
+                  count={faceReview.data.people.length}
+                />
+              </div>
+            </section>
+          )}
+
+          {/* Đã xác nhận: tìm người theo tên hoặc mã. */}
+          {view === "faces" && facesTab === "people" && !facePerson && (
+            <section aria-label="Bộ lọc khuôn mặt" className="grid gap-2">
               <h2 className={`${sectionTitleClass} mb-0`}>Bộ lọc</h2>
-              {hasFilters && (
-                <button
-                  type="button"
-                  className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-accent-deep"
-                  onClick={() => {
-                    setSearch("");
-                    update({ kind: undefined, q: undefined, uploadedById: undefined });
-                  }}
-                >
-                  <X size={13} /> Bỏ lọc
-                </button>
-              )}
-            </div>
-            <label className="relative">
-              <Search
-                size={15}
-                className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle"
-              />
-              <input
-                type="search"
-                className={searchInputClass}
-                placeholder="Tìm tư liệu"
-                aria-label="Tìm tư liệu"
-                value={search}
-                onChange={(input) => setSearch(input.target.value)}
-              />
-            </label>
-          </section>
-
-          <section aria-label="Loại tư liệu">
-            <h2 className={sectionTitleClass}>Loại</h2>
-            <div className="grid gap-0.5">
-              <SideNavRow
-                active={!kind}
-                onClick={() => update({ kind: undefined })}
-                Icon={LayoutGrid}
-                label="Tất cả"
-                count={summary.data?.total}
-              />
-              {KIND_GROUPS.map((item) => (
-                <SideNavRow
-                  key={item}
-                  active={kind === item}
-                  onClick={() => update({ kind: kind === item ? undefined : item })}
-                  Icon={kindGroupIcon[item]}
-                  label={kindGroupLabel[item]}
-                  count={summary.data?.kinds[item]}
+              <label className="relative">
+                <Search
+                  size={15}
+                  className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle"
                 />
-              ))}
-            </div>
-          </section>
-
-          <section aria-label="Người tải lên">
-            <h2 className={sectionTitleClass}>Người tải lên</h2>
-            <Select
-              size="sm"
-              label="Người tải lên"
-              value={uploadedById}
-              onChange={(value) => update({ uploadedById: value || undefined })}
-              options={[
-                { value: "", label: "Mọi người", icon: UsersRound },
-                ...(summary.data?.uploaders ?? []).map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                  description: `${item.count} tư liệu`,
-                  avatar: { name: item.name, src: item.avatarUrl },
-                  code: item.code,
-                })),
-              ]}
-            />
-          </section>
-
-          <section aria-label="Sắp xếp">
-            <h2 className={sectionTitleClass}>Sắp xếp</h2>
-            <div className="grid gap-0.5">
-              {(
-                [
-                  ["newest", "Mới nhất", ArrowDownWideNarrow],
-                  ["oldest", "Cũ nhất", ArrowUpNarrowWide],
-                ] as const
-              ).map(([value, label, Icon]) => (
-                <SideNavRow
-                  key={value}
-                  active={sort === value}
-                  onClick={() => update({ sort: value === "newest" ? undefined : value })}
-                  Icon={Icon}
-                  label={label}
+                <input
+                  type="search"
+                  className={searchInputClass}
+                  placeholder="Tìm người"
+                  aria-label="Tìm người"
+                  value={faceSearch}
+                  onChange={(input) => setFaceSearch(input.target.value)}
                 />
-              ))}
-            </div>
-          </section>
+              </label>
+            </section>
+          )}
+
+          {/* Danh sách album chỉ lọc theo tên và sắp xếp; Chưa xác định không có bộ lọc. */}
+          {view !== "faces" && (
+            <section aria-label="Bộ lọc tư liệu" className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className={`${sectionTitleClass} mb-0`}>Bộ lọc</h2>
+                {hasFilters && (
+                  <button
+                    type="button"
+                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-accent-deep"
+                    onClick={() => {
+                      setSearch("");
+                      update({ kind: undefined, q: undefined, uploadedById: undefined });
+                    }}
+                  >
+                    <X size={13} /> Bỏ lọc
+                  </button>
+                )}
+              </div>
+              <label className="relative">
+                <Search
+                  size={15}
+                  className="absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle"
+                />
+                <input
+                  type="search"
+                  className={searchInputClass}
+                  placeholder="Tìm tư liệu"
+                  aria-label="Tìm tư liệu"
+                  value={search}
+                  onChange={(input) => setSearch(input.target.value)}
+                />
+              </label>
+            </section>
+          )}
+
+          {showingGrid && (
+            <>
+              <section aria-label="Loại tư liệu">
+                <h2 className={sectionTitleClass}>Loại</h2>
+                <div className="grid gap-0.5">
+                  <SideNavRow
+                    active={!kind}
+                    onClick={() => update({ kind: undefined })}
+                    Icon={LayoutGrid}
+                    label="Tất cả"
+                    count={summary.data?.total}
+                  />
+                  {KIND_GROUPS.map((item) => (
+                    <SideNavRow
+                      key={item}
+                      active={kind === item}
+                      onClick={() => update({ kind: kind === item ? undefined : item })}
+                      Icon={kindGroupIcon[item]}
+                      label={kindGroupLabel[item]}
+                      count={summary.data?.kinds[item]}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              <section aria-label="Người tải lên">
+                <h2 className={sectionTitleClass}>Người tải lên</h2>
+                <Select
+                  size="sm"
+                  label="Người tải lên"
+                  value={uploadedById}
+                  onChange={(value) => update({ uploadedById: value || undefined })}
+                  options={[
+                    { value: "", label: "Mọi người", icon: UsersRound },
+                    ...(summary.data?.uploaders ?? []).map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                      description: `${item.count} tư liệu`,
+                      avatar: { name: item.name, src: item.avatarUrl },
+                      code: item.code,
+                    })),
+                  ]}
+                />
+              </section>
+            </>
+          )}
+
+          {view !== "faces" && (
+            <section aria-label="Sắp xếp">
+              <h2 className={sectionTitleClass}>Sắp xếp</h2>
+              <div className="grid gap-0.5">
+                {(
+                  [
+                    ["newest", "Mới nhất", ArrowDownWideNarrow],
+                    ["oldest", "Cũ nhất", ArrowUpNarrowWide],
+                  ] as const
+                ).map(([value, label, Icon]) => (
+                  <SideNavRow
+                    key={value}
+                    active={sort === value}
+                    onClick={() => update({ sort: value === "newest" ? undefined : value })}
+                    Icon={Icon}
+                    label={label}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </aside>
 
         <section className="min-w-0 px-4 py-5 lg:px-6" aria-label="Tư liệu">
@@ -749,7 +812,15 @@ export function ArchivePage() {
             <p className="text-[#8d3d32]">{errorText(summary.error)}</p>
           )}
 
-          {openAlbum ? (
+          {view === "faces" ? (
+            <FacesPanel
+              treeId={treeId}
+              tab={facesTab}
+              personId={facePerson}
+              onOpenPerson={(id) => update({ facePerson: id ?? undefined })}
+              query={faceSearch}
+            />
+          ) : openAlbum ? (
             <header className="mb-5 flex min-h-12 flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -902,7 +973,7 @@ export function ArchivePage() {
                                 asset={asset}
                                 onOpen={() => openAsset(asset)}
                                 showSource={!openAlbum}
-                                albumNames={asset.albumIds.flatMap((id) => albumName.get(id) ?? [])}
+                                albumNames={asset.album ? [albumName.get(asset.album.id) ?? asset.album.name] : []}
                                 selecting={selecting}
                                 selected={selectedIds.has(asset.id)}
                                 onToggleSelect={
@@ -1041,33 +1112,37 @@ function AlbumCard({
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
             <strong className="min-w-0 truncate text-sm text-ink">{item.title}</strong>
-            {item.canRename && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onRename();
-                }}
-                aria-label={`Đổi tên ${item.title}`}
-                title="Đổi tên"
-                className={`${plainIconClass} opacity-0 group-hover:opacity-100 focus-visible:opacity-100`}
-              >
-                <Pencil size={13} />
-              </button>
-            )}
-            {item.onDelete && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  item.onDelete?.();
-                }}
-                aria-label={`Xóa album ${item.title}`}
-                title="Xóa album"
-                className={`${plainIconClass} ml-auto opacity-0 group-hover:opacity-100 hover:text-[#a33d32] focus-visible:opacity-100`}
-              >
-                <Trash2 size={14} />
-              </button>
+            {(item.canRename || item.onDelete) && (
+              <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                {item.canRename && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRename();
+                    }}
+                    aria-label={`Đổi tên ${item.title}`}
+                    title="Đổi tên"
+                    className={`${plainIconClass} opacity-0 group-hover:opacity-100 focus-visible:opacity-100`}
+                  >
+                    <Pencil size={14} />
+                  </button>
+                )}
+                {item.onDelete && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      item.onDelete?.();
+                    }}
+                    aria-label={`Xóa album ${item.title}`}
+                    title="Xóa album"
+                    className={`${plainIconClass} opacity-0 group-hover:opacity-100 hover:text-[#a33d32] focus-visible:opacity-100`}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </span>
             )}
           </span>
         )}

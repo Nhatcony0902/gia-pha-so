@@ -5,6 +5,7 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { chatPathAbout } from "./about";
 import { useChatSession } from "./ChatSession";
+import { usePublicView } from "../family-tree/usePublicView";
 
 /**
  * Nút "Hỏi AI" trên trang của một người hay một sự kiện: mở bong bóng chat với cuộc trò chuyện mới
@@ -25,7 +26,10 @@ export function AskAiButton({
 }) {
   const session = useChatSession();
   const notice = useNotifications();
+  // Người ngoài xem gia phả công khai không dùng được Hỏi đáp AI.
+  const publicView = usePublicView(treeId);
   const title = `Hỏi trợ lý AI về ${subject}`;
+  if (publicView !== false) return null;
   if (!session || session.treeId !== treeId)
     return (
       <Link to={chatPathAbout(treeId, about)} className={`${className} no-underline`} title={title}>

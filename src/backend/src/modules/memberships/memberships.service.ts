@@ -52,6 +52,9 @@ import type {
   MemberPermissionsDto,
 } from "./memberships.dto.js";
 
+/** Nhật ký không hiện trong lịch sử phân quyền (bản ghi cũ trước khi thôi ghi các việc này). */
+const HIDDEN_AUDIT_ACTIONS = ["FACE_ASSIGN", "FACE_UNASSIGN", "TREE_VISIBILITY_CHANGED"];
+
 const DEFAULT_EXPIRES_IN_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESEND_INTERVAL_MS = 60_000;
@@ -373,6 +376,8 @@ export class MembershipsService {
         );
         await this.wipeHiddenIfLastLink(tx, target.personId, treeId);
       }
+      // Nhánh người này đã giao tiếp cho người khác vẫn giữ (chuyển cho người giao phía trên).
+      await this.access.handOverGrants(treeId, targetUserId, tx);
       await tx.membership.delete({
         where: { treeId_userId: { treeId, userId: targetUserId } },
       });
@@ -384,7 +389,7 @@ export class MembershipsService {
         entityType: "MEMBERSHIP",
         entityId: targetUserId,
       });
-      // Quyền người này đã giao cho người khác mất theo.
+      // Dọn quyền đã mất gốc (quyền đã chuyển ở trên vẫn hợp lệ nên không bị xóa).
       await this.access.pruneGrants(treeId, tx);
       if (targetUserId === userId) await this.notifyOwnerMemberLeft(tx, treeId, userId);
       else await this.emailAccessRemoved(tx, treeId, userId, targetUserId);
@@ -432,6 +437,8 @@ export class MembershipsService {
         );
         wipedFields = await this.wipeHiddenIfLastLink(tx, membership.personId, treeId);
       }
+      // Nhánh người này đã giao tiếp cho người khác vẫn giữ (chuyển cho người giao phía trên).
+      await this.access.handOverGrants(treeId, user.id, tx);
       await tx.membership.delete({ where: { treeId_userId: { treeId, userId: user.id } } });
       // Tài khoản sắp bị xóa nên không để actorId (sẽ thành null) và lưu tên để còn đọc được.
       await audit(tx, {
@@ -1015,6 +1022,8 @@ export class MembershipsService {
       await this.prisma.auditLog.findMany({
         where: {
           treeId,
+          // Gắn khuôn mặt, đổi chế độ xem không thuộc lịch sử phân quyền (bản ghi cũ vẫn còn trong bảng).
+          action: { notIn: HIDDEN_AUDIT_ACTIONS },
           ...(from || to
             ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }
             : {}),
@@ -1039,16 +1048,30 @@ export class MembershipsService {
         })
       : [];
     const targetById = new Map(targets.map((user) => [user.id, user]));
+    // Mã số hồ sơ tài khoản đang liên kết, để phân biệt người trùng tên.
+    const accountIds = [
+      ...new Set([...targetIds, ...rows.flatMap((row) => (row.actor ? [row.actor.id] : []))]),
+    ];
+    const links = accountIds.length
+      ? await this.prisma.membership.findMany({
+          where: { treeId, userId: { in: accountIds }, personId: { not: null } },
+          select: { userId: true, personId: true },
+        })
+      : [];
+    const linked = await linkedPersons(this.prisma, treeId, links.map((row) => row.personId));
+    const codeOf = new Map(
+      links.map((row) => [row.userId, linked.get(row.personId!)?.code ?? null]),
+    );
+    const withCode = (user: { id: string; name: string } | null | undefined) =>
+      user ? { ...user, code: codeOf.get(user.id) ?? null } : null;
     return {
       entries: rows.map((row) => ({
         id: row.id,
         action: row.action,
         entityType: row.entityType,
         entityId: row.entityId,
-        actor: row.actor,
-        targetUser: row.targetUserId
-          ? (targetById.get(row.targetUserId) ?? null)
-          : null,
+        actor: withCode(row.actor),
+        targetUser: row.targetUserId ? withCode(targetById.get(row.targetUserId)) : null,
         details: (row.details as Record<string, unknown> | null) ?? null,
         createdAt: row.createdAt.toISOString(),
       })),
@@ -1113,7 +1136,7 @@ export class MembershipsService {
       throw new ConflictException({
         code: "ALREADY_MEMBER",
         message:
-          "Người này đã ở trong gia phả. Hãy giao quyền trong màn hình Phân quyền",
+          "Người này đã ở trong gia phả. Hãy giao quyền trong màn hình Phân quyền & liên kết",
       });
     if (member?.personId)
       throw new ConflictException({

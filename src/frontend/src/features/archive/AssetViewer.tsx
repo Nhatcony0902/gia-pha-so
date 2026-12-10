@@ -1,16 +1,18 @@
-import type { ArchiveAsset } from "@family-tree/shared-types";
+import type { ArchiveAsset, FaceBox } from "@family-tree/shared-types";
 import {
   CalendarDays,
+  CalendarHeart,
   ChevronLeft,
   ChevronRight,
   Download,
   Edit3,
   ExternalLink,
+  FolderMinus,
+  FolderOpen,
   Globe,
   Lock,
   Save,
   Trash2,
-  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -21,10 +23,14 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { useNotifications } from "../../app/providers/NotificationProvider";
+import { Avatar } from "../../components/ui/Avatar";
 import { Badge } from "../../components/ui/Badge";
+import { Select } from "../../components/ui/Select";
 import {
   compactDangerButtonClass,
   compactPrimaryButtonClass,
@@ -38,6 +44,8 @@ import {
   deleteAsset,
   downloadAsset,
   fetchAssetContent,
+  getArchiveSummary,
+  setAssetsAlbum,
   updateAsset,
   type AssetPlace,
 } from "./api";
@@ -50,16 +58,29 @@ import {
   formatShortDate,
   kindLabel,
   localDayKey,
-  sourceIcon,
-  sourceLabel,
 } from "./asset-utils";
+import { categoryTone, timelineIcon } from "../events/constants";
 import { AiAssistButton } from "../ai-assist/AiAssistButton";
+import { FaceFocus, FaceOverlay, useAssetFaces } from "../faces/FaceOverlay";
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
+/** Ô nhập chỉ có viền dưới, đặt đúng chỗ chữ khi xem (tiêu đề, ngày). */
+const underlineInputClass =
+  "block w-full rounded-none border-0 border-b border-border-control bg-transparent px-0 text-ink outline-none transition-colors focus:border-focus";
 
 /** Nội dung lớn của tư liệu: ảnh, video, PDF, liên kết hoặc biểu tượng tài liệu (nền tối). */
-export function AssetStage({ asset }: { asset: ArchiveAsset }) {
+export function AssetStage({
+  asset,
+  treeId,
+  focus,
+}: {
+  asset: ArchiveAsset;
+  treeId?: string;
+  /** Khuôn mặt cần chỉ ra trong ảnh (mở từ một khuôn mặt), vẽ khung vuông. */
+  focus?: FaceBox | null;
+}) {
+  const faces = useAssetFaces(treeId, asset.id, asset.kind === "IMAGE");
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const previewPrivate = asset.kind === "DOCUMENT" && asset.contentPath && canPreview(asset);
@@ -83,7 +104,18 @@ export function AssetStage({ asset }: { asset: ArchiveAsset }) {
   }, [asset.id, previewPrivate]);
 
   if (asset.kind === "IMAGE" && asset.url)
-    return (
+    return (faces.length && treeId) || focus ? (
+      // Khung ảnh ôm sát ảnh để khung mặt (theo phần trăm) nằm đúng chỗ.
+      <span className="relative inline-flex">
+        <img
+          src={asset.url}
+          alt={assetTitle(asset)}
+          className="block max-h-[calc(45vh-2rem)] max-w-full object-contain lg:max-h-[calc(100vh-5rem)]"
+        />
+        {treeId && <FaceOverlay treeId={treeId} faces={faces} />}
+        {focus && <FaceFocus box={focus} width={asset.width} height={asset.height} />}
+      </span>
+    ) : (
       <img
         src={asset.url}
         alt={assetTitle(asset)}
@@ -164,13 +196,59 @@ export type AssetForm = {
   title: string;
   description: string;
   takenAt: string;
+  /** Album của tư liệu kho ("" là không thuộc album nào). */
+  albumId: string;
 };
 
 const formOf = (asset: ArchiveAsset | undefined): AssetForm => ({
   title: asset?.title ?? "",
   description: asset?.description ?? "",
   takenAt: asset?.takenAt ? localDayKey(asset.takenAt) : "",
+  albumId: asset?.album?.id ?? "",
 });
+
+/**
+ * Ô chọn album khi sửa tư liệu của kho: album người xem sửa được, cộng album hiện tại. Đang ở album
+ * của người khác (không sửa được) thì khóa. Không phải tư liệu kho thì không hiện gì.
+ */
+export function AlbumField({
+  asset,
+  treeId,
+  value,
+  onChange,
+}: {
+  asset: ArchiveAsset;
+  treeId: string | undefined;
+  value: string;
+  onChange: (albumId: string) => void;
+}) {
+  const enabled = Boolean(treeId && asset.source === "ARCHIVE");
+  const summary = useQuery({
+    queryKey: ["archive-summary", treeId],
+    queryFn: () => getArchiveSummary(treeId!),
+    enabled,
+  });
+  if (!enabled) return null;
+  const albums = summary.data?.albums ?? [];
+  const current = albums.find((album) => album.id === asset.album?.id);
+  const locked = Boolean(asset.album && current && !current.canEdit);
+  const options = [
+    { value: "", label: "Không thuộc album nào", icon: FolderMinus },
+    ...albums
+      .filter((album) => album.canEdit || album.id === asset.album?.id)
+      .map((album) => ({ value: album.id, label: album.name, icon: FolderOpen })),
+  ];
+  return (
+    <Select
+      size="sm"
+      label="Album"
+      value={value}
+      disabled={locked || summary.isLoading}
+      onChange={onChange}
+      options={options}
+    />
+  );
+}
 
 /**
  * Thao tác trên một tư liệu (sửa, đổi Công khai/Riêng tư, xóa, tải về), dùng chung cho
@@ -188,6 +266,7 @@ export function useAssetActions({
   onDeleted: (assetId: string) => void;
 }) {
   const notice = useNotifications();
+  const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<AssetForm>(() => formOf(asset));
@@ -211,11 +290,21 @@ export function useAssetActions({
   const save = () =>
     asset &&
     run(async () => {
-      const updated = await updateAsset(place, asset.id, {
+      let updated = await updateAsset(place, asset.id, {
         title: form.title.trim() || null,
         description: form.description.trim() || null,
         takenAt: dayToIso(form.takenAt),
       });
+      // Tư liệu của kho: chuyển album (tối đa một album) nếu đã đổi.
+      const treeId = place === "me" ? null : place.treeId;
+      if (treeId && asset.source === "ARCHIVE" && form.albumId !== (asset.album?.id ?? "")) {
+        const { album } = await setAssetsAlbum(treeId, [asset.id], form.albumId || null);
+        updated = { ...updated, album: album ? { id: album.id, name: album.name } : null };
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ["archive", treeId] }),
+          client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
+        ]);
+      }
       onChanged(updated);
       setEditing(false);
       notice.toast("Đã lưu tư liệu", "success");
@@ -269,10 +358,13 @@ export function AssetEditFields({
   asset,
   form,
   setForm,
+  treeId,
 }: {
   asset: ArchiveAsset;
   form: AssetForm;
   setForm: Dispatch<SetStateAction<AssetForm>>;
+  /** Có thì tư liệu của kho có thêm ô chọn album. */
+  treeId?: string | undefined;
 }) {
   return (
     <>
@@ -318,7 +410,88 @@ export function AssetEditFields({
           onChange={(event) => setForm({ ...form, takenAt: event.target.value })}
         />
       </label>
+      {treeId && asset.source === "ARCHIVE" && (
+        <div className={formLabelClass}>
+          Album
+          <AlbumField
+            asset={asset}
+            treeId={treeId}
+            value={form.albumId}
+            onChange={(albumId) => setForm((current) => ({ ...current, albumId }))}
+          />
+        </div>
+      )}
     </>
+  );
+}
+
+/** Ảnh đại diện nhỏ của sự kiện; chưa có ảnh bìa thì như trang sự kiện: nền kem, biểu tượng phân loại. */
+function EventThumb({ event }: { event: NonNullable<ArchiveAsset["event"]> }) {
+  if (event.coverUrl)
+    return <img src={event.coverUrl} alt="" className="size-8 shrink-0 rounded-lg object-cover" />;
+  const Icon = timelineIcon[event.category];
+  return (
+    <span
+      className="grid size-8 shrink-0 place-items-center rounded-lg bg-[linear-gradient(135deg,#f7f0e2_0%,#eef3ee_55%,#e3ede8_100%)]"
+      style={{ color: categoryTone[event.category] }}
+    >
+      <Icon size={15} />
+    </span>
+  );
+}
+
+/** Biểu tượng trong ô nhạt, cỡ bằng ảnh đại diện nhỏ. */
+function IconBox({ Icon }: { Icon: LucideIcon }) {
+  return (
+    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-neutral-150 text-ink-soft">
+      <Icon size={15} />
+    </span>
+  );
+}
+
+/**
+ * Một dòng thông tin dẫn tới trang khác (sự kiện, hồ sơ, album, người tải lên): ảnh đại diện,
+ * tên trường và giá trị. Có `to` thì cả dòng là link, rê chuột thì chữ đậm màu và gạch chân.
+ */
+function LinkRow({
+  label,
+  media,
+  to,
+  children,
+}: {
+  label: string;
+  media: ReactNode;
+  to: string | null;
+  children: ReactNode;
+}) {
+  const body = (
+    <>
+      {media}
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span aria-hidden="true" className="text-xs text-ink-subtle">
+          {label}
+        </span>
+        <span
+          className={`text-sm font-medium break-words ${to ? "text-accent-deep underline-offset-4 group-hover:text-[#70470d] group-hover:underline" : "text-ink"}`}
+        >
+          {children}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div>
+      <dt className="sr-only">{label}</dt>
+      <dd className="m-0">
+        {to ? (
+          <Link to={to} className="group flex items-start gap-3 py-2.5 no-underline">
+            {body}
+          </Link>
+        ) : (
+          <span className="flex items-start gap-3 py-2.5">{body}</span>
+        )}
+      </dd>
+    </div>
   );
 }
 
@@ -360,7 +533,10 @@ export function AssetViewer({
   onDeleted,
   allowEdit = true,
   readOnly,
+  focus,
 }: {
+  /** Khuôn mặt cần chỉ ra trong từng ảnh (mở từ khuôn mặt). */
+  focus?: (asset: ArchiveAsset) => FaceBox | null | undefined;
   assets: ArchiveAsset[];
   index: number;
   onIndexChange: (index: number) => void;
@@ -377,6 +553,9 @@ export function AssetViewer({
 }) {
   const asset = assets[index];
   const viewOnly = Boolean(asset && readOnly?.(asset));
+  // Cùng khóa với khung mặt trên ảnh nên chỉ tải một lần.
+  const faces = useAssetFaces(treeId, asset?.id ?? "", asset?.kind === "IMAGE");
+  const { user } = useAuth();
   const { editing, setEditing, busy, form, setForm, save, toggleVisible, remove, download } =
     useAssetActions({ asset, place, onChanged, onDeleted });
 
@@ -398,7 +577,6 @@ export function AssetViewer({
   }, [index, assets.length, onClose, onIndexChange, editing, setEditing]);
 
   if (!asset) return null;
-  const SourceIcon = sourceIcon[asset.source];
   const isLink = asset.kind === "LINK";
   const meta = isLink
     ? (asset.link?.siteName ?? asset.link?.host ?? null)
@@ -407,6 +585,10 @@ export function AssetViewer({
   const canToggle = !viewOnly && asset.canChangeVisibility;
   const canDelete = !viewOnly && asset.canDelete;
   const actionClass = "min-w-[6.5rem] flex-1 whitespace-nowrap";
+  // Hồ sơ chứa tư liệu, rồi những người đã được xác nhận khuôn mặt trong ảnh.
+  const profiles = [...(asset.person ? [asset.person] : []), ...faces.map((face) => face.person)].filter(
+    (person, position, list) => list.findIndex((item) => item.id === person.id) === position,
+  );
 
   return createPortal(
     <div
@@ -416,7 +598,7 @@ export function AssetViewer({
       aria-label={assetTitle(asset)}
     >
       <div className="relative flex min-h-[45vh] flex-1 items-center justify-center p-4 lg:p-10">
-        <AssetStage asset={asset} />
+        <AssetStage asset={asset} treeId={treeId} focus={focus?.(asset)} />
         <button
           type="button"
           onClick={onClose}
@@ -458,7 +640,7 @@ export function AssetViewer({
           </div>
           {editing ? (
             <input
-              className={`${formInputClass} mt-2 font-display text-lg font-semibold`}
+              className={`${underlineInputClass} mt-2 py-1 font-display text-xl leading-snug font-semibold`}
               aria-label="Tiêu đề"
               placeholder="Tiêu đề"
               maxLength={300}
@@ -508,7 +690,11 @@ export function AssetViewer({
             )
           )}
 
-          <dl className="m-0 grid divide-y divide-neutral-250 rounded-xl border border-border-default px-4">
+          {/* Bấm link (sự kiện, hồ sơ, album) thì đóng trình xem, kể cả khi vẫn ở trang này. */}
+          <dl
+            className="m-0 grid divide-y divide-neutral-250 rounded-xl border border-border-default px-4"
+            onClick={(event) => (event.target as HTMLElement).closest("a") && onClose()}
+          >
             <InfoRow
               Icon={CalendarDays}
               label={editing || asset.takenAt ? "Ngày của tư liệu" : "Ngày tải lên"}
@@ -517,7 +703,7 @@ export function AssetViewer({
                 <input
                   type="date"
                   aria-label="Ngày của tư liệu"
-                  className={`${formInputClass} mt-1 min-h-9 py-1 text-sm font-normal`}
+                  className={`${underlineInputClass} py-0.5 text-sm font-medium`}
                   value={form.takenAt}
                   onChange={(event) => setForm({ ...form, takenAt: event.target.value })}
                 />
@@ -525,35 +711,65 @@ export function AssetViewer({
                 formatShortDate(asset.date)
               )}
             </InfoRow>
-            <InfoRow Icon={SourceIcon} label="Nguồn">
-              {sourceLabel[asset.source]}
-              {asset.event && treeId && (
-                <>
-                  {": "}
-                  <Link to={`/trees/${treeId}/events/${asset.event.id}`}>{asset.event.title}</Link>
-                </>
-              )}
-              {asset.person && treeId && (
-                <>
-                  {": "}
-                  <Link to={`/trees/${treeId}/persons/${asset.person.id}`}>
-                    {personLabel(asset.person)}
-                  </Link>
-                </>
-              )}
-            </InfoRow>
-            {asset.uploadedBy && (
-              <InfoRow Icon={UserRound} label="Người tải lên">
-                {asset.uploadedBy.name}
+            {editing && treeId && asset.source === "ARCHIVE" && (
+              <InfoRow Icon={FolderOpen} label="Album">
+                <AlbumField
+                  asset={asset}
+                  treeId={treeId}
+                  value={form.albumId}
+                  onChange={(albumId) => setForm((current) => ({ ...current, albumId }))}
+                />
               </InfoRow>
             )}
-            {asset.source === "PROFILE" && (
-              <InfoRow Icon={asset.isVisible ? Globe : Lock} label="Hiển thị">
-                <Badge
-                  tone={asset.isVisible ? "success" : "accent"}
-                  icon={asset.isVisible ? Globe : Lock}
-                >
-                  {asset.isVisible ? "Công khai" : "Riêng tư"}
+            {asset.event && (
+              <LinkRow
+                label="Sự kiện"
+                to={treeId ? `/trees/${treeId}/events/${asset.event.id}` : null}
+                media={<EventThumb event={asset.event} />}
+              >
+                {asset.event.title}
+              </LinkRow>
+            )}
+            {profiles.map((person) => (
+              <LinkRow
+                key={person.id}
+                label="Hồ sơ"
+                to={treeId ? `/trees/${treeId}/persons/${person.id}` : null}
+                media={<Avatar name={person.fullName} src={person.avatarUrl} gender={person.gender} />}
+              >
+                {personLabel(person)}
+              </LinkRow>
+            ))}
+            {asset.album && !editing && (
+              <LinkRow
+                label="Album"
+                to={treeId ? `/trees/${treeId}/archive?view=albums&albumId=${asset.album.id}` : null}
+                media={<IconBox Icon={FolderOpen} />}
+              >
+                {asset.album.name}
+              </LinkRow>
+            )}
+            {asset.uploadedBy && (
+              <LinkRow
+                label="Người tải lên"
+                // Hồ sơ đã liên kết trong gia phả; chính mình thì trang cá nhân.
+                to={
+                  treeId && asset.uploadedBy.personId
+                    ? `/trees/${treeId}/persons/${asset.uploadedBy.personId}`
+                    : asset.uploadedBy.id === user?.id
+                      ? "/profile"
+                      : null
+                }
+                media={<Avatar name={asset.uploadedBy.name} src={asset.uploadedBy.avatarUrl} />}
+              >
+                {asset.uploadedBy.name}
+              </LinkRow>
+            )}
+            {/* Tư liệu Riêng tư chỉ chủ hồ sơ thấy (trang hồ sơ); Công khai thì không cần ghi. */}
+            {asset.source === "PROFILE" && !asset.isVisible && (
+              <InfoRow Icon={Lock} label="Hiển thị">
+                <Badge tone="accent" icon={Lock}>
+                  Riêng tư
                 </Badge>
               </InfoRow>
             )}

@@ -95,6 +95,7 @@ export class MemoryChatStore implements ChatStorePort {
       replyToId: null,
       persons: null,
       choices: null,
+      photos: null,
       feedback: null,
       createdAt: at,
     });
@@ -113,6 +114,7 @@ export class MemoryChatStore implements ChatStorePort {
       replyToId: input.replyToId,
       persons: input.persons ?? null,
       choices: input.choices ?? null,
+      photos: input.photos ?? null,
       feedback: null,
       createdAt: this.now(),
     });

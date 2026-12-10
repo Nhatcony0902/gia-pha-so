@@ -16,7 +16,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { DialogShell } from "../family-tree/ManagementDialogs";
 import { Select } from "../../components/ui/Select";
 import {
@@ -40,6 +40,8 @@ import { AiAssistButton } from "../ai-assist/AiAssistButton";
 type Item = {
   id: string;
   file: File;
+  /** Ảnh xem trước (URL tạm của trình duyệt) với tệp ảnh. */
+  previewUrl?: string;
   status: "waiting" | "uploading" | "done" | "error";
   message?: string;
 };
@@ -88,6 +90,9 @@ export function UploadDialog({
   const [links, setLinks] = useState<LinkRow[]>(() => [newLinkRow()]);
   const inputRef = useRef<HTMLInputElement>(null);
   const editableAlbums = (albums ?? []).filter((album) => album.canEdit);
+  // Thu hồi URL xem trước khi đóng hộp thoại.
+  const previews = useRef<string[]>([]);
+  useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
   const meta = (): AssetMetaInput => ({
     description: description.trim() || null,
@@ -97,9 +102,12 @@ export function UploadDialog({
   const addFiles = (files: FileList | File[]) => {
     const next = Array.from(files).map((file) => {
       const problem = fileProblem(file, limits);
+      const previewUrl = !problem && file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+      if (previewUrl) previews.current.push(previewUrl);
       return {
         id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
         file,
+        previewUrl,
         status: problem ? ("error" as const) : ("waiting" as const),
         message: problem ?? undefined,
       };
@@ -164,7 +172,7 @@ export function UploadDialog({
   const pendingLinks = links.filter((row) => row.status !== "done" && row.url.trim()).length;
 
   return (
-    <DialogShell title="Thêm tư liệu" onClose={busy ? () => {} : onClose} wide={isArchive}>
+    <DialogShell title="Thêm tư liệu" onClose={busy ? () => {} : onClose}>
       <div role="tablist" className="mb-4 inline-flex rounded-lg bg-surface-raised p-1">
         {(
           [
@@ -186,7 +194,7 @@ export function UploadDialog({
         ))}
       </div>
 
-      <div className={`grid gap-5 ${isArchive ? "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : ""}`}>
+      <div className="grid gap-4">
         <div className="grid content-start gap-3">
           {tab === "files" ? (
             <>
@@ -232,9 +240,19 @@ export function UploadDialog({
                     return (
                       <li
                         key={item.id}
-                        className="flex items-center gap-2.5 rounded-lg border border-border-default bg-white px-3 py-2 text-sm"
+                        className="flex items-center gap-2.5 rounded-lg border border-border-default bg-white p-2 pr-3 text-sm"
                       >
-                        <Icon size={17} className="shrink-0 text-accent-deep" />
+                        {item.previewUrl ? (
+                          <img
+                            src={item.previewUrl}
+                            alt=""
+                            className="size-11 shrink-0 rounded-md bg-neutral-200 object-cover"
+                          />
+                        ) : (
+                          <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-soft text-accent-deep">
+                            <Icon size={18} />
+                          </span>
+                        )}
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-semibold">{item.file.name}</span>
                           <span
@@ -256,9 +274,10 @@ export function UploadDialog({
                             type="button"
                             className="cursor-pointer border-0 bg-transparent text-ink-subtle"
                             aria-label={`Bỏ ${item.file.name}`}
-                            onClick={() =>
-                              setItems((current) => current.filter((entry) => entry.id !== item.id))
-                            }
+                            onClick={() => {
+                              if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+                              setItems((current) => current.filter((entry) => entry.id !== item.id));
+                            }}
                           >
                             <Trash2 size={15} />
                           </button>
@@ -321,7 +340,7 @@ export function UploadDialog({
           )}
         </div>
 
-        <div className="grid content-start gap-3">
+        <div className="grid content-start gap-4">
           <label className={formLabelClass}>
             <span className="flex items-center justify-between gap-2">
               Mô tả

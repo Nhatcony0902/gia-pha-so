@@ -11,12 +11,12 @@ page: /trees/{treeId}/permissions
 - **Trưởng họ**: mời bất kỳ ai. Có thể liên kết người được mời với một hồ sơ chưa liên kết, hoặc không liên kết (người đó vào với vai trò **Khách**, chỉ xem).
 - **Người quản lý nhánh**: chỉ mời được người ứng với hồ sơ chưa liên kết trong nhánh của mình, và bắt buộc chọn hồ sơ. Trưởng họ nhận được thông báo.
 - Tài khoản đang ở **chế độ cần trưởng họ duyệt**: nút là **Gửi trưởng họ duyệt**. Email mời chỉ được gửi khi trưởng họ duyệt, hạn tính từ lúc duyệt. Mục **Lời mời chờ trưởng họ duyệt** trong hộp thoại liệt kê các lời mời này, bấm **Rút lại** nếu không muốn mời nữa.
-- Người không quản lý nhánh nào thì không thấy mục **Phân quyền** và không mời được. Hãy nhờ trưởng họ.
+- Người không quản lý nhánh nào thì không thấy mục **Phân quyền** trên menu và không mời được. Hãy nhờ trưởng họ.
 
 ## Gửi lời mời
 1. Mở **Phân quyền** ở thanh menu bên trái, bấm **Mời qua email**.
 2. Nhập **Email** của người được mời.
-3. **Liên kết với hồ sơ**: chọn hồ sơ của chính người đó trong cây. Khi đã liên kết, chỉ họ sửa được hồ sơ của mình. Liên kết không kèm quyền sửa gia phả: muốn họ quản lý nhánh nào thì giao nhánh đó ở trang **Phân quyền** sau khi họ chấp nhận lời mời.
+3. **Liên kết với hồ sơ**: chọn hồ sơ của chính người đó trong cây. Khi đã liên kết, chỉ họ sửa được hồ sơ của mình. Liên kết không kèm quyền sửa gia phả: muốn họ quản lý nhánh nào thì giao nhánh đó ở trang **Phân quyền & liên kết** sau khi họ chấp nhận lời mời.
 4. Trưởng họ có thể bật thêm **Cho phép tạo sự kiện** và **Cho phép đóng góp kho lưu trữ**.
 5. Bấm **Gửi lời mời**.
 

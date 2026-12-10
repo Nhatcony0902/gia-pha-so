@@ -21,11 +21,12 @@ import { Throttle } from "@nestjs/throttler";
 import { plainToInstance } from "class-transformer";
 import { validateSync } from "class-validator";
 import type { Request, Response } from "express";
-import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { JwtAuthGuard, PublicRead, viewerId } from "../auth/jwt-auth.guard.js";
 import { canOpenInline, DOCUMENT_MAX_BYTES } from "./asset-rules.js";
 import { meViewer } from "./asset-view.js";
 import { AssetsService, type ReceivedFile } from "./assets.service.js";
 import {
+  AssetsAlbumDto,
   AlbumAssetsDto,
   AlbumDto,
   AlbumUpdateDto,
@@ -100,35 +101,39 @@ export class ArchiveController {
   constructor(@Inject(AssetsService) private readonly assets: AssetsService) {}
 
   @Get()
+  @PublicRead()
   list(
     @Param("treeId") treeId: string,
     @Query(valid(ArchiveQueryDto)) query: ArchiveQueryDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.assets.list(treeId, request.user.userId, query);
+    return this.assets.list(treeId, viewerId(request), query);
   }
 
   @Get("dates")
+  @PublicRead()
   dates(
     @Param("treeId") treeId: string,
     @Query(valid(ArchiveQueryDto)) query: ArchiveQueryDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.assets.dates(treeId, request.user.userId, query);
+    return this.assets.dates(treeId, viewerId(request), query);
   }
 
   @Get("summary")
+  @PublicRead()
   summary(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {
-    return this.assets.summary(treeId, request.user.userId);
+    return this.assets.summary(treeId, viewerId(request));
   }
 
   @Get("assets/:assetId")
+  @PublicRead()
   asset(
     @Param("treeId") treeId: string,
     @Param("assetId") assetId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.assets.asset(treeId, request.user.userId, assetId);
+    return this.assets.asset(treeId, viewerId(request), assetId);
   }
 
   @Post("uploads/signature")
@@ -222,6 +227,7 @@ export class ArchiveController {
 
   /** Nội dung file riêng tư. `?download=1` thì luôn tải về. */
   @Get("assets/:assetId/content")
+  @PublicRead()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   async content(
     @Param("treeId") treeId: string,
@@ -230,7 +236,8 @@ export class ArchiveController {
     @Req() request: AuthenticatedRequest,
     @Res() response: Response,
   ) {
-    const context = await this.assets.treeContext(treeId, request.user.userId);
+    // Người ngoài không thấy tư liệu Riêng tư nên không tải được nội dung (404).
+    const context = await this.assets.treeContext(treeId, viewerId(request), true);
     const row = await this.assets.visibleAsset(context, assetId);
     sendContent(response, await this.assets.content(row), download === "1");
   }
@@ -271,6 +278,16 @@ export class ArchiveController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.assets.addToAlbum(treeId, albumId, request.user.userId, body.assetIds);
+  }
+
+  /** Chuyển các tư liệu sang album `albumId`, hoặc bỏ khỏi album (`albumId` null). */
+  @Post("album-assets")
+  setAlbum(
+    @Param("treeId") treeId: string,
+    @Body(valid(AssetsAlbumDto)) body: AssetsAlbumDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.setAlbum(treeId, request.user.userId, body.assetIds, body.albumId ?? null);
   }
 
   @Delete("albums/:albumId/assets/:assetId")

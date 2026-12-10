@@ -25,7 +25,7 @@ import { SettingsPage } from "../pages/SettingsPage";
 import { PermissionsPage } from "../pages/PermissionsPage";
 import { TreeRulesPage } from "../pages/TreeRulesPage";
 import { TreeHistoryPage } from "../pages/TreeHistoryPage";
-import { PublicTreePage } from "../pages/PublicTreePage";
+import { TreeRoute } from "./TreeRoute";
 import { EventDetailPage } from "../pages/EventDetailPage";
 import { ChatPage } from "../pages/ChatPage";
 import { BookPage } from "../pages/BookPage";
@@ -61,18 +61,39 @@ function LegacyTreeRedirect() {
   );
 }
 
-/** /change-requests?tab=access&request=… → /history?view=access&request=…; ?changeSet=… giữ nguyên. */
+/**
+ * Đường dẫn cũ của yêu cầu chờ duyệt (/change-requests, /requests trong thông báo, email):
+ * bản nháp (`changeSet`) → Lịch sử thay đổi > Yêu cầu chỉnh sửa; phân quyền, lời mời
+ * (`request`, `tab=access`) → Phân quyền & liên kết.
+ */
 function LegacyChangeRequestsRedirect() {
   const { treeId = "" } = useParams();
   const { search } = useLocation();
   const old = new URLSearchParams(search);
-  const next = new URLSearchParams();
-  next.set("view", old.get("tab") === "access" ? "access" : "requests");
-  for (const key of ["changeSet", "request"]) {
-    const value = old.get(key);
-    if (value) next.set(key, value);
-  }
+  const request = old.get("request");
+  if (request || old.get("tab") === "access")
+    return (
+      <Navigate
+        to={`/trees/${treeId}/permissions${request ? `?request=${encodeURIComponent(request)}` : ""}`}
+        replace
+      />
+    );
+  const next = new URLSearchParams({ view: "requests" });
+  const changeSet = old.get("changeSet");
+  if (changeSet) next.set("changeSet", changeSet);
   return <Navigate to={`/trees/${treeId}/history?${next}`} replace />;
+}
+
+/** /public/trees/:treeId (link công khai đã chia sẻ) → tổng quan của gia phả, xem ở chế độ khách. */
+function PublicTreeRedirect() {
+  const { treeId } = useParams();
+  return <Navigate to={`/trees/${treeId}/overview`} replace />;
+}
+
+/** Khuôn mặt nằm trong Kho lưu trữ. */
+function FacesRedirect() {
+  const { treeId } = useParams();
+  return <Navigate to={`/trees/${treeId}/archive?view=faces`} replace />;
 }
 
 /** Danh sách gia phả nay là trang chủ. Giữ query (ví dụ ?create=1). */
@@ -102,10 +123,8 @@ export function App() {
                     }
                   />
                   <Route path="/auth" element={<AuthPage />} />
-                  <Route
-                    path="/public/trees/:treeId"
-                    element={<PublicTreePage />}
-                  />
+                  {/* Đường dẫn công khai cũ: nay xem ngay trên các trang của gia phả. */}
+                  <Route path="/public/trees/:treeId" element={<PublicTreeRedirect />} />
                   <Route
                     path="/invitations/:invitationId"
                     element={
@@ -162,7 +181,11 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
-                  {/* Đường dẫn cũ của trang Yêu cầu chỉnh sửa (thông báo, email): nay nằm trong Lịch sử. */}
+                  {/* Đường dẫn cũ của trang Yêu cầu chỉnh sửa (thông báo, email). */}
+                  <Route
+                    path="/trees/:treeId/requests"
+                    element={<LegacyChangeRequestsRedirect />}
+                  />
                   <Route
                     path="/trees/:treeId/change-requests"
                     element={<LegacyChangeRequestsRedirect />}
@@ -171,50 +194,46 @@ export function App() {
                   <Route path="/trees" element={<LegacyTreeListRedirect />} />
                   <Route
                     path="/trees/:treeId"
-                    element={
-                      <ProtectedRoute>
-                        <LegacyTreeRedirect />
-                      </ProtectedRoute>
-                    }
+                    element={<LegacyTreeRedirect />}
                   />
                   <Route
                     path="/trees/:treeId/overview"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <TreeOverviewPage />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
                     path="/trees/:treeId/tree"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <FamilyTreePage view="tree" />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
                     path="/trees/:treeId/members"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <FamilyTreePage view="members" />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
                     path="/trees/:treeId/relationships"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <FamilyTreePage view="relationships" />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
                     path="/trees/:treeId/timeline"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <TimelinePage />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
@@ -236,25 +255,26 @@ export function App() {
                   <Route
                     path="/trees/:treeId/archive"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <ArchivePage />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
+                  <Route path="/trees/:treeId/faces" element={<FacesRedirect />} />
                   <Route
                     path="/trees/:treeId/persons/:personId"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <PersonDetailPage />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   <Route
                     path="/trees/:treeId/events/:eventId"
                     element={
-                      <ProtectedRoute>
+                      <TreeRoute>
                         <EventDetailPage />
-                      </ProtectedRoute>
+                      </TreeRoute>
                     }
                   />
                   {/* Quản trị hệ thống: chỉ SystemRole ADMIN, người khác thấy 404. */}

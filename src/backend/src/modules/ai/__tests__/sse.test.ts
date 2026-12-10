@@ -65,6 +65,18 @@ describe("streamAgentAnswer", () => {
     assert.equal(done.answer, "Bạn hỏi ai?");
   });
 
+  it("sự kiện done mang theo ảnh có mặt người được nhận ra; không có ảnh thì không có trường photos", async () => {
+    const photos = [{ assetId: "a1", personId: "p1", name: "An", url: "https://x/a1.jpg", link: "/trees/t/persons/p1" }];
+    const withPhotos = fakeResponse();
+    await streamAgentAnswer(withPhotos.res, async () => result({ photos }), describeChatError);
+    const done = withPhotos.events().at(-1)!;
+    assert.ok(done.type === "done");
+    assert.deepEqual(done.photos, photos);
+    const without = fakeResponse();
+    await streamAgentAnswer(without.res, async () => result(), describeChatError);
+    assert.equal("photos" in without.events().at(-1)!, false);
+  });
+
   it("câu trả lời thường không có trường choices", async () => {
     const { res, events } = fakeResponse();
     await streamAgentAnswer(res, async () => result(), describeChatError);

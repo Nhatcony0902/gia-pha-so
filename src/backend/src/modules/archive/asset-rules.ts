@@ -190,7 +190,14 @@ export function assertUploadedTo(
     });
 }
 
-/** Ảnh thu nhỏ do Cloudinary tạo: chèn phép biến đổi ngay sau `/upload/`. */
+/** Ảnh thu nhỏ Wikimedia: chỉ nhận các cỡ chuẩn (https://w.wiki/GHai), cỡ khác báo lỗi 400. */
+const WIKIMEDIA_THUMB = /^(https:\/\/(?:upload|thumb)\.wikimedia\.org\/.+\/thumb\/.+\/)(\d+)px-([^/]+)$/;
+const WIKIMEDIA_THUMB_WIDTH = 500;
+
+/**
+ * Ảnh thu nhỏ: Cloudinary thì chèn phép biến đổi ngay sau `/upload/`; ảnh thu nhỏ Wikimedia (ảnh
+ * mẫu) thì đổi sang cỡ chuẩn nhỏ hơn.
+ */
 export function thumbnailOf(asset: {
   kind: string;
   url: string;
@@ -198,7 +205,13 @@ export function thumbnailOf(asset: {
   linkImageUrl: string | null;
 }) {
   if (asset.kind === "LINK") return asset.linkImageUrl;
-  if (asset.isPrivate || !asset.url.includes("/upload/")) return null;
+  if (asset.isPrivate) return null;
+  const wiki = asset.kind === "IMAGE" ? WIKIMEDIA_THUMB.exec(asset.url) : null;
+  if (wiki)
+    return Number(wiki[2]) > WIKIMEDIA_THUMB_WIDTH
+      ? `${wiki[1]}${WIKIMEDIA_THUMB_WIDTH}px-${wiki[3]}`
+      : asset.url;
+  if (!asset.url.includes("/upload/")) return null;
   if (asset.kind === "IMAGE")
     return asset.url.replace(
       "/upload/",

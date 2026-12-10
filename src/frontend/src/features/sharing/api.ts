@@ -16,8 +16,6 @@ import type {
   MyProfileResponse,
   PersonSidebarDetail,
   PersonUpdateInput,
-  PublicPersonDetail,
-  PublicTreeGraph,
   TreeInvitation,
   TreeInvitationInput,
   TreeInvitationListResponse,
@@ -33,7 +31,6 @@ import {
   apiPatch,
   apiPost,
   apiRequest,
-  publicApi,
 } from "../../lib/api/client";
 
 export const roleLabel: Record<TreeRole, string> = {
@@ -192,11 +189,3 @@ export const updateTreeVisibility = (
   treeId: string,
   visibility: TreeVisibility,
 ) => apiPatch<FamilyTreeSummary>(`/trees/${treeId}`, { visibility });
-
-// ── Xem công khai ───────────────────────────────────────────────────────
-export const getPublicTree = (treeId: string) =>
-  publicApi<PublicTreeGraph>(`/public/trees/${encodeURIComponent(treeId)}`);
-export const getPublicPerson = (treeId: string, personId: string) =>
-  publicApi<PublicPersonDetail>(
-    `/public/trees/${encodeURIComponent(treeId)}/persons/${encodeURIComponent(personId)}`,
-  );

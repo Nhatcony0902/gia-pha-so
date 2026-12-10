@@ -13,8 +13,15 @@ import {
   validGrantIds,
   type Coverage,
 } from "./tree-graph.js";
+import { publicPerson, redactPerson } from "./person-privacy.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
+
+const treeNotFound = () =>
+  new NotFoundException({
+    code: "TREE_NOT_FOUND",
+    message: "Không tìm thấy gia phả",
+  });
 
 export type TreeMembership = {
   treeId: string;
@@ -27,6 +34,29 @@ export type TreeMembership = {
   /** Thay đổi phải được trưởng họ duyệt. Không có thì coi như tắt. */
   requiresApproval?: boolean;
 };
+
+const membershipSelect = {
+  treeId: true,
+  userId: true,
+  role: true,
+  personId: true,
+  canCreateEvent: true,
+  canContributeArchive: true,
+  canExport: true,
+  requiresApproval: true,
+} as const;
+
+/** Bản giả cho người ngoài xem gia phả công khai: không vai trò, không quyền, không tài khoản. */
+const publicMembership = (treeId: string): TreeMembership => ({
+  treeId,
+  userId: "",
+  role: "GUEST",
+  personId: null,
+  canCreateEvent: false,
+  canContributeArchive: false,
+  canExport: false,
+  requiresApproval: false,
+});
 
 export const forbidden = (code: string, message: string) =>
   new ForbiddenException({ code, message });
@@ -50,7 +80,30 @@ export class TreeAccess {
     readonly mapped: Map<string, string>,
     /** Người đã map với một tài khoản ngay trong gia phả này. */
     readonly mappedHere: Set<string>,
+    /**
+     * Người ngoài (chưa đăng nhập hoặc không phải thành viên) xem gia phả công khai: chỉ đọc,
+     * thấy người theo bản công khai (`publicPerson`). `membership` khi đó là bản giả, `userId` rỗng.
+     */
+    readonly publicView = false,
   ) {}
+
+  /**
+   * Bản người cho người xem này: thành viên thấy trường Riêng tư theo quyền sửa hồ sơ; người ngoài
+   * thấy bản công khai (không trường Riêng tư, người còn sống chưa liên kết chỉ có năm sinh).
+   */
+  viewPerson<
+    T extends {
+      id: string;
+      privateFields?: readonly string[] | null;
+      isDeceased: boolean;
+      birthMonth?: number | null;
+      birthDay?: number | null;
+    },
+  >(person: T): T {
+    return this.publicView
+      ? publicPerson(person, this.isMapped(person.id))
+      : redactPerson(person, this.canEditProfile(person.id));
+  }
 
   get treeId() {
     return this.membership.treeId;
@@ -176,22 +229,9 @@ export class TreeAccessService {
   async membership(treeId: string, userId: string, db: Db = this.prisma) {
     const membership = await db.membership.findUnique({
       where: { treeId_userId: { treeId, userId } },
-      select: {
-        treeId: true,
-        userId: true,
-        role: true,
-        personId: true,
-        canCreateEvent: true,
-        canContributeArchive: true,
-        canExport: true,
-        requiresApproval: true,
-      },
+      select: membershipSelect,
     });
-    if (!membership)
-      throw new NotFoundException({
-        code: "TREE_NOT_FOUND",
-        message: "Không tìm thấy gia phả",
-      });
+    if (!membership) throw treeNotFound();
     return membership;
   }
 
@@ -221,10 +261,34 @@ export class TreeAccessService {
 
   /** Tải cây, các nhánh được giao và danh sách người đã map để tính quyền. */
   async load(treeId: string, userId: string, db: Db = this.prisma) {
-    const membership = await this.membership(treeId, userId, db);
+    return this.loadFor(await this.membership(treeId, userId, db), db);
+  }
+
+  /**
+   * Quyền xem cho các route chỉ đọc: thành viên như `load`; người ngoài (kể cả chưa đăng nhập,
+   * `userId` null) xem được gia phả công khai, không có quyền ghi nào. Gia phả riêng tư: 404.
+   */
+  async viewer(treeId: string, userId: string | null, db: Db = this.prisma) {
+    if (userId) {
+      const membership = await db.membership.findUnique({
+        where: { treeId_userId: { treeId, userId } },
+        select: membershipSelect,
+      });
+      if (membership) return this.loadFor(membership, db);
+    }
+    const tree = await db.familyTree.findFirst({
+      where: { id: treeId, visibility: "PUBLIC" },
+      select: { id: true },
+    });
+    if (!tree) throw treeNotFound();
+    return this.loadFor(publicMembership(treeId), db, true);
+  }
+
+  private async loadFor(membership: TreeMembership, db: Db, publicView = false) {
+    const { treeId, userId } = membership;
     const [graph, grants, mapped] = await Promise.all([
       this.graph(treeId, db),
-      membership.role === "OWNER"
+      membership.role === "OWNER" || publicView
         ? Promise.resolve([])
         : db.treeGrant.findMany({
             where: { treeId, userId },
@@ -232,7 +296,7 @@ export class TreeAccessService {
           }),
       this.mappedUsers(treeId, db),
     ]);
-    return new TreeAccess(membership, graph, grants, mapped.byPerson, mapped.here);
+    return new TreeAccess(membership, graph, grants, mapped.byPerson, mapped.here, publicView);
   }
 
   /**
@@ -274,6 +338,42 @@ export class TreeAccessService {
       })),
     });
     return invalid;
+  }
+
+  /**
+   * Tài khoản sắp rời gia phả (bị gỡ, tự rời, xóa tài khoản): các nhánh người này đã giao tiếp
+   * cho người khác chuyển sang người đã giao cho người rời nhánh chứa nhánh đó (thường là trưởng
+   * họ), nên người được giao không mất quyền. Gọi trước khi xóa membership, khi các nhánh của
+   * người rời còn đó. Trả về số quyền đã chuyển.
+   */
+  async handOverGrants(treeId: string, leavingUserId: string, db: Db = this.prisma) {
+    const [given, own] = await Promise.all([
+      db.treeGrant.findMany({
+        where: { treeId, grantedById: leavingUserId, userId: { not: leavingUserId } },
+        select: { id: true, personId: true },
+      }),
+      db.treeGrant.findMany({
+        where: { treeId, userId: leavingUserId },
+        select: { personId: true, grantedById: true },
+      }),
+    ]);
+    if (!given.length) return 0;
+    const graph = await this.graph(treeId, db);
+    let count = 0;
+    for (const grant of given) {
+      // Nhánh của người rời chứa nhánh đã giao: người giao nhánh đó cho người rời nhận lại.
+      const parent = own.find(
+        (branch) => branch.grantedById && coverage(graph, [branch]).blood.has(grant.personId),
+      );
+      // Không tìm thấy: quyền vốn đã mất gốc, để `pruneGrants` dọn như trước.
+      if (!parent) continue;
+      await db.treeGrant.update({
+        where: { id: grant.id },
+        data: { grantedById: parent.grantedById },
+      });
+      count++;
+    }
+    return count;
   }
 
   /** Người trong gia phả đã map tài khoản (ở bất kỳ gia phả nào), và những người map ngay tại đây. */

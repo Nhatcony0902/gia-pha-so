@@ -214,7 +214,7 @@ export function DateScrubber({
         />
         <span
           style={{ top: `${positionOf(shown) * 100}%` }}
-          className={`pointer-events-none absolute right-full mr-1 -translate-y-1/2 rounded-full bg-brand-800 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white shadow-md transition-opacity ${hover !== null ? "opacity-100" : "opacity-0 group-focus-visible:opacity-100"}`}
+          className={`pointer-events-none absolute right-5 z-1 -translate-y-1/2 rounded-full bg-brand-800 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white shadow-md transition-opacity ${hover !== null ? "opacity-100" : "opacity-0 group-focus-visible:opacity-100"}`}
         >
           {label(shown)}
         </span>

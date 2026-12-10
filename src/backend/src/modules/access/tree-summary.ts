@@ -27,6 +27,7 @@ export const treeLocation = (tree: {
     ? null
     : { latitude: tree.latitude, longitude: tree.longitude };
 
+/** `publicView`: người xem là người ngoài đang xem gia phả công khai (tree.memberships rỗng). */
 export function treeSummary(tree: {
   id: string;
   name: string;
@@ -48,7 +49,7 @@ export function treeSummary(tree: {
     canExport: boolean;
     _count: { grants: number };
   }[];
-}): FamilyTreeSummary {
+}, publicView = false): FamilyTreeSummary {
   const membership = tree.memberships[0];
   const isOwner = membership?.role === "OWNER";
   return {
@@ -69,5 +70,6 @@ export function treeSummary(tree: {
     canExport: isOwner || Boolean(membership?.canExport),
     canDelegate: isOwner || (membership?._count.grants ?? 0) > 0,
     isSuspended: tree.status === "SUSPENDED",
+    publicView,
   };
 }

@@ -3,7 +3,7 @@ import { Check, Images, Link2, Plus, Trash2 } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../../app/providers/NotificationProvider";
-import { SelectionBar, selectionIconButtonClass } from "../../components/SelectionBar";
+import { SelectionBar, selectionDangerButtonClass } from "../../components/SelectionBar";
 import { compactPrimaryButtonClass, surfaceCardClass } from "../../lib/ui-classes";
 import { deleteAsset, placeOf, type AssetTarget } from "./api";
 import { assetTitle, documentIcon, fileSize, formatShortDate, localDayKey } from "./asset-utils";
@@ -176,7 +176,6 @@ export function ProfileAssets({
   title = "Ảnh và tài liệu",
   hint,
   footer,
-  archivePersonId,
 }: {
   target: AssetTarget;
   assets: ArchiveAsset[];
@@ -187,8 +186,6 @@ export function ProfileAssets({
   title?: string;
   hint?: ReactNode;
   footer?: ReactNode;
-  /** Có thì hiện link xem tư liệu của người này trong kho. */
-  archivePersonId?: string;
 }) {
   const notice = useNotifications();
   /** Ảnh, video mở trong trình xem toàn màn hình (lướt qua lại giữa các ảnh, video). */
@@ -276,7 +273,7 @@ export function ProfileAssets({
         <SelectionBar count={selected.length} onClear={clearSelection}>
           <button
             type="button"
-            className={`${selectionIconButtonClass} hover:text-[#a33d32]`}
+            className={selectionDangerButtonClass}
             disabled={busy || !canRemove}
             onClick={() => void removeSelected()}
             aria-label="Xóa các mục đã chọn"
@@ -373,14 +370,7 @@ export function ProfileAssets({
           Chưa có ảnh hoặc tài liệu.
         </p>
       )}
-      {archivePersonId && treeId && assets.length > 0 && (
-        <Link
-          to={`/trees/${treeId}/archive?view=people&personId=${archivePersonId}`}
-          className="mt-3 inline-block text-sm"
-        >
-          Xem trong kho lưu trữ
-        </Link>
-      )}
+
       {footer}
       {detailAsset && (
         <AssetDetailDialog

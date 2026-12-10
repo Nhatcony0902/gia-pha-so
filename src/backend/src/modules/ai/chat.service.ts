@@ -29,10 +29,12 @@ import {
   type AgentEvent,
   type ChatModel,
   type ContentSearcher,
+  type FaceLookup,
 } from "./agent.js";
 import { QUESTION_MAX_LENGTH, type ChatRequestDto } from "./chat.dto.js";
 import {
   HISTORY_SCAN_MESSAGES,
+  asPhotoRefs,
   buildHistory,
   cleanTitle,
   titleFrom,
@@ -61,6 +63,7 @@ import {
   logError,
 } from "./retry.js";
 import { loadAskData } from "./tree-extras.js";
+import { FacesService } from "../faces/faces.service.js";
 import { viewerFromAccess, type AskContext } from "./tree-snapshot.js";
 import { loadUserGuide, type UserGuide } from "./user-guide.js";
 import {
@@ -184,6 +187,10 @@ export class ChatService {
     @Optional()
     @Inject(KinshipService)
     private readonly kinship?: KinshipService,
+    /** Nhận diện khuôn mặt cho ảnh gửi kèm. Không có (test) thì chatbot không nhận diện. */
+    @Optional()
+    @Inject(FacesService)
+    private readonly faces?: FacesService,
   ) {}
 
   protected isConfigured() {
@@ -470,7 +477,19 @@ export class ChatService {
     await this.access.membership(treeId, userId);
     const conversation = await this.ownConversation(treeId, userId, id);
     const messages = await this.store.messages(conversation.id);
-    return { ...toSummary(conversation), messages: messages.map(toStoredMessage) };
+    const stored = messages.map(toStoredMessage);
+    const refs = messages.flatMap((row) => asPhotoRefs(row.photos));
+    if (refs.length && this.faces) {
+      // Ảnh có mặt người được nhận ra: chỉ ảnh còn xem được, tính lại quyền mỗi lần mở.
+      const photos = await this.faces.resolveChatPhotos(treeId, userId, refs);
+      const keyOf = (ref: { assetId: string; personId: string }) => `${ref.assetId}:${ref.personId}`;
+      const visible = new Map(photos.map((photo) => [keyOf(photo), photo]));
+      messages.forEach((row, index) => {
+        const list = asPhotoRefs(row.photos).flatMap((ref) => visible.get(keyOf(ref)) ?? []);
+        if (list.length) stored[index] = { ...stored[index]!, photos: list };
+      });
+    }
+    return { ...toSummary(conversation), messages: stored };
   }
 
   async renameConversation(
@@ -625,6 +644,15 @@ export class ChatService {
               `Không đồng bộ được embedding cho gia phả ${treeId}: ${error instanceof Error ? error.message : error}`,
             );
           }
+        let faces: FaceLookup | null = null;
+        if (image && this.faces)
+          try {
+            faces = this.faces.chatTool(treeId, userId, Buffer.from(image.data, "base64"));
+          } catch (error) {
+            this.logger.warn(
+              `Không dùng được nhận diện khuôn mặt cho gia phả ${treeId}: ${error instanceof Error ? error.message : error}`,
+            );
+          }
         let result: Awaited<ReturnType<typeof runFamilyAgent>>;
         try {
           result = await runFamilyAgent({
@@ -641,6 +669,7 @@ export class ChatService {
             history,
             image,
             file,
+            faces,
             onEvent,
             signal,
           });
@@ -667,6 +696,10 @@ export class ChatService {
           text: result.answer,
           persons: result.persons,
           ...(result.choices?.length ? { choices: result.choices } : {}),
+          // Chỉ lưu tham chiếu: đường dẫn và quyền xem tính lại khi mở lại cuộc trò chuyện.
+          ...(result.photos?.length
+            ? { photos: result.photos.map(({ assetId, personId }) => ({ assetId, personId })) }
+            : {}),
           model: result.model,
           inputTokens: result.tokens.input,
           outputTokens: result.tokens.output,

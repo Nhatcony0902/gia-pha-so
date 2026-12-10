@@ -100,6 +100,9 @@ export const addToAlbum = (treeId: string, albumId: string, assetIds: string[]) 
   apiPost<ArchiveAlbum>(`/trees/${treeId}/archive/albums/${albumId}/assets`, {
     assetIds,
   });
+/** Chuyển tư liệu của kho sang album `albumId` (mỗi tư liệu tối đa một album), null là bỏ khỏi album. */
+export const setAssetsAlbum = (treeId: string, assetIds: string[], albumId: string | null) =>
+  apiPost<{ album: ArchiveAlbum | null }>(`/trees/${treeId}/archive/album-assets`, { assetIds, albumId });
 export const removeFromAlbum = (
   treeId: string,
   albumId: string,

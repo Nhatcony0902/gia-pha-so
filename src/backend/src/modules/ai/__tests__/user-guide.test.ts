@@ -87,6 +87,8 @@ describe("bộ hướng dẫn sử dụng thật (docs/user-guide)", () => {
       ["Giao quyền quản lý nhánh cho em trai", "phan-quyen"],
       ["Mỗi ngày hỏi được bao nhiêu câu", "hoi-dap-ai"],
       ["tải ảnh sơ đồ cây về máy", "cay-gia-pha"],
+      ["Xem khuôn mặt chưa xác định ở đâu", "nhan-dien-khuon-mat"],
+      ["Gắn người vào khuôn mặt trong ảnh thế nào", "nhan-dien-khuon-mat"],
     ];
     for (const [question, id] of cases)
       assert.equal(searchGuide(guide, question)[0]?.article.id, id, question);

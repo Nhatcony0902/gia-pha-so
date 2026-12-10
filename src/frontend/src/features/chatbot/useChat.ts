@@ -232,6 +232,7 @@ export function useChat(treeId: string, onFinished?: () => void) {
             text: event.answer,
             persons: event.persons,
             ...(event.choices?.length ? { choices: event.choices } : {}),
+            ...(event.photos?.length ? { photos: event.photos } : {}),
             status: "done",
             toolLabel: undefined,
             feedback: null,

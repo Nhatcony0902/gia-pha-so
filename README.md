@@ -21,6 +21,7 @@ Chi tiết (Windows, khóa Gemini / Cloudinary, tài khoản mẫu, lỗi thư�
 
 - **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, TanStack Query, React Flow + ELK
 - **Backend:** NestJS 11, Prisma 6, PostgreSQL 16 + pgvector
+- **Nhận diện khuôn mặt:** dịch vụ Python riêng (FastAPI + InsightFace, chạy CPU trong Docker)
 - **Dịch vụ ngoài:** Google Gemini (AI), Cloudinary (lưu file), Google Sign-In
 
 ## Cấu trúc
@@ -28,9 +29,11 @@ Chi tiết (Windows, khóa Gemini / Cloudinary, tài khoản mẫu, lỗi thư�
 ```
 docs/
   getting-started.md   Cài đặt và chạy
+  adr/                 Ghi lại các quyết định kiến trúc
   user-guide/          Hướng dẫn sử dụng (chatbot đọc các bài này)
 src/                   Workspace npm: mọi lệnh npm chạy ở đây
   backend/             API NestJS; prisma/ chứa schema, migration, dữ liệu mẫu
+  face-service/        Dịch vụ nhận diện khuôn mặt (Python, Docker)
   frontend/            Ứng dụng React
   shared/              Logic dùng chung (ngày âm lịch, quy tắc gia phả, xưng hô)
 ```

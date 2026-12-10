@@ -3,6 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import type { FamilyTreeGraph, PersonListResponse, PersonSidebarDetail } from "@family-tree/shared-types";
 import { getPersonDetail, getTreeGraph, getTreePersons } from "../family-tree/api";
+import { usePublicView } from "../family-tree/usePublicView";
 import { getDraft, getDraftGraph, getDraftPerson, getDraftPersons } from "./api";
 import { isDraftId, type DraftGraphData, type DraftPersonData, type DraftPersonsData } from "./marks";
 
@@ -45,7 +46,9 @@ export function useTreeView() {
   const [params, setParams] = useSearchParams();
   const stored = useSyncExternalStore(subscribeView, () => readStoredDraft(treeId));
   const urlView = params.get("view");
-  const isDraft = urlView === "draft" || (!urlView && stored);
+  // Người ngoài xem gia phả công khai không có bản nháp.
+  const publicView = usePublicView(treeId);
+  const isDraft = publicView !== true && (urlView === "draft" || (!urlView && stored));
   const changeSetId = urlView === "draft" ? params.get("changeSet") : null;
   // Mở đường dẫn có sẵn `?view=draft` (bản nháp của mình) thì cũng nhớ lựa chọn này.
   useEffect(() => {
@@ -103,12 +106,13 @@ export function refreshTree(client: QueryClient, treeId: string) {
   void refreshDraft(client, treeId);
 }
 
-/** Bản nháp đang mở của mình (đang soạn hoặc chờ duyệt). */
+/** Bản nháp đang mở của mình (đang soạn hoặc chờ duyệt). Người ngoài xem gia phả công khai: không có. */
 export function useMyDraft(treeId: string) {
+  const publicView = usePublicView(treeId);
   return useQuery({
     queryKey: draftKeys.summary(treeId),
     queryFn: () => getDraft(treeId),
-    enabled: Boolean(treeId),
+    enabled: Boolean(treeId) && publicView === false,
   });
 }
 

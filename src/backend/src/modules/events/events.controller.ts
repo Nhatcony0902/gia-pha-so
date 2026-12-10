@@ -12,7 +12,7 @@ import {
   ValidationPipe,
 } from "@nestjs/common";
 import type { Request } from "express";
-import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { JwtAuthGuard, PublicRead, viewerId } from "../auth/jwt-auth.guard.js";
 import {
   AddEventGuestsDto,
   AddEventMediaDto,
@@ -43,11 +43,12 @@ export class EventsController {
   ) {}
 
   @Get("timeline")
+  @PublicRead()
   timeline(
     @Param("treeId") treeId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.events.timeline(treeId, request.user.userId);
+    return this.events.timeline(treeId, viewerId(request));
   }
 
   @Post("events")
@@ -60,12 +61,13 @@ export class EventsController {
   }
 
   @Get("events/:eventId")
+  @PublicRead()
   detail(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.events.detail(treeId, eventId, request.user.userId);
+    return this.events.detail(treeId, eventId, viewerId(request));
   }
 
   @Patch("events/:eventId")
@@ -193,22 +195,24 @@ export class EventsController {
   }
 
   @Get("events/:eventId/reactions")
+  @PublicRead()
   reactions(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.discussion.reactionList(treeId, eventId, request.user.userId);
+    return this.discussion.reactionList(treeId, eventId, viewerId(request));
   }
 
   @Get("events/:eventId/comments/:commentId/reactions")
+  @PublicRead()
   commentReactions(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
     @Param("commentId") commentId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.discussion.reactionList(treeId, eventId, request.user.userId, commentId);
+    return this.discussion.reactionList(treeId, eventId, viewerId(request), commentId);
   }
 
   @Delete("events/:eventId/reaction")
@@ -221,12 +225,13 @@ export class EventsController {
   }
 
   @Get("events/:eventId/comments")
+  @PublicRead()
   comments(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.discussion.comments(treeId, eventId, request.user.userId);
+    return this.discussion.comments(treeId, eventId, viewerId(request));
   }
 
   @Post("events/:eventId/comments")

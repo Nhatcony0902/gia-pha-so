@@ -53,8 +53,10 @@ import {
   visibleInTree,
   type AssetRow,
   type AssetViewer,
+  publicAssetFilter,
 } from "./asset-view.js";
 import { hiddenMilestoneIds } from "../events/milestones.js";
+import { FaceWorkerService } from "../faces/face-worker.service.js";
 import { allowedUrl, fetchLinkPreview } from "./link-preview.js";
 import type {
   AlbumDto,
@@ -158,35 +160,45 @@ export class AssetsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    @Inject(FaceWorkerService) private readonly faces: FaceWorkerService,
   ) {}
 
   // ── Quyền ───────────────────────────────────────────────────────────────
 
-  /** Quyền của người xem trong gia phả và điều kiện lọc tư liệu họ thấy được. */
-  async treeContext(treeId: string, userId: string) {
-    const access = await this.access.load(treeId, userId);
+  /**
+   * Quyền của người xem trong gia phả và điều kiện lọc tư liệu họ thấy được. Ghi (sửa, xóa, tải
+   * lên) luôn cần thành viên; `readOnly` cho route chỉ đọc: người ngoài xem được gia phả công khai
+   * (không có tư liệu Riêng tư, không có quyền nào).
+   */
+  async treeContext(treeId: string, userId: string | null, readOnly = false) {
+    const access = readOnly
+      ? await this.access.viewer(treeId, userId)
+      : await this.access.load(treeId, userId ?? "");
     const editable = [...access.graph.personIds].filter((id) =>
       access.canEditProfile(id),
     );
     const viewer: AssetViewer = {
-      userId,
+      userId: access.userId,
       treeId,
       isOwner: access.isOwner,
       canEditProfile: (personId) => access.canEditProfile(personId),
+      publicView: access.publicView,
     };
     // Tư liệu của sự kiện ngày sinh, ngày mất Riêng tư chỉ hiện với người thấy được sự kiện đó.
     const hidden = await hiddenMilestoneIds(this.prisma, access);
-    const withoutHidden = (where: Prisma.AssetWhereInput): Prisma.AssetWhereInput =>
-      hidden.length
-        ? { AND: [where, { OR: [{ eventId: null }, { eventId: { notIn: hidden } }] }] }
-        : where;
+    const restrict = (where: Prisma.AssetWhereInput): Prisma.AssetWhereInput => {
+      const and: Prisma.AssetWhereInput[] = [where];
+      if (hidden.length) and.push({ OR: [{ eventId: null }, { eventId: { notIn: hidden } }] });
+      if (access.publicView) and.push(publicAssetFilter(viewer));
+      return and.length > 1 ? { AND: and } : where;
+    };
     return {
       access,
       viewer,
       /** Mở, sửa, xóa, tải một tư liệu (kể cả tư liệu hồ sơ Riêng tư của chính chủ hồ sơ). */
-      visible: withoutHidden(visibleInTree(treeId, userId, editable)),
+      visible: restrict(visibleInTree(treeId, access.userId, editable)),
       /** Liệt kê trong kho: tư liệu hồ sơ Riêng tư không hiện. */
-      listed: withoutHidden(listedInTree(treeId)),
+      listed: restrict(listedInTree(treeId)),
     };
   }
 
@@ -261,17 +273,23 @@ export class AssetsService {
       and.push({ albums: { some: { albumId: query.albumId, album: { treeId } } } });
     // Album sự kiện: tư liệu tải lên trong sự kiện.
     if (query.eventId) and.push({ source: "EVENT", eventId: query.eventId });
-    // Album hồ sơ: hồ sơ người, cộng trang cá nhân của tài khoản đã liên kết người đó.
+    // Album hồ sơ: hồ sơ người, cộng trang cá nhân của tài khoản đã liên kết người đó, cộng ảnh
+    // có mặt người đó đã được xác nhận.
     if (query.personId) {
       const mapped = await this.prisma.membership.findFirst({
         where: { treeId, personId: query.personId },
         select: { userId: true },
       });
       and.push({
-        source: "PROFILE",
         OR: [
-          { personId: query.personId },
-          ...(mapped ? [{ ownerUserId: mapped.userId }] : []),
+          {
+            source: "PROFILE",
+            OR: [
+              { personId: query.personId },
+              ...(mapped ? [{ ownerUserId: mapped.userId }] : []),
+            ],
+          },
+          { faces: { some: { treeId, personId: query.personId, status: "CONFIRMED" } } },
         ],
       });
     }
@@ -292,10 +310,10 @@ export class AssetsService {
 
   async list(
     treeId: string,
-    userId: string,
+    userId: string | null,
     query: ArchiveQueryDto,
   ): Promise<ArchiveListResponse> {
-    const context = await this.treeContext(treeId, userId);
+    const context = await this.treeContext(treeId, userId, true);
     const where = await this.filterWhere(treeId, context, query);
     const limit = query.limit ?? DEFAULT_PAGE;
     const direction = query.sort === "oldest" ? "asc" : "desc";
@@ -316,10 +334,10 @@ export class AssetsService {
   /** Ngày của mọi tư liệu khớp bộ lọc (cùng thứ tự với `list`), cho thanh trượt ngày. */
   async dates(
     treeId: string,
-    userId: string,
+    userId: string | null,
     query: ArchiveQueryDto,
   ): Promise<ArchiveDatesResponse> {
-    const context = await this.treeContext(treeId, userId);
+    const context = await this.treeContext(treeId, userId, true);
     const where = await this.filterWhere(treeId, context, query);
     const direction = query.sort === "oldest" ? "asc" : "desc";
     const rows = await this.prisma.asset.findMany({
@@ -330,14 +348,14 @@ export class AssetsService {
     return { dates: rows.map((row) => row.sortDate.toISOString()) };
   }
 
-  async asset(treeId: string, userId: string, assetId: string) {
-    const context = await this.treeContext(treeId, userId);
+  async asset(treeId: string, userId: string | null, assetId: string) {
+    const context = await this.treeContext(treeId, userId, true);
     const row = await this.visibleAsset(context, assetId);
     return (await assetViews(this.prisma, [row], context.viewer))[0]!;
   }
 
-  async summary(treeId: string, userId: string): Promise<ArchiveSummary> {
-    const context = await this.treeContext(treeId, userId);
+  async summary(treeId: string, userId: string | null): Promise<ArchiveSummary> {
+    const context = await this.treeContext(treeId, userId, true);
     const [tree, rows, albums] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
@@ -368,6 +386,11 @@ export class AssetsService {
               },
             },
           },
+          // Ảnh có mặt đã xác nhận cũng nằm trong album hồ sơ của người đó.
+          faces: {
+            where: { treeId, status: "CONFIRMED", personId: { not: null } },
+            select: { personId: true },
+          },
         },
       }),
       this.albumRows(treeId, context),
@@ -387,10 +410,13 @@ export class AssetsService {
     const uploadCounts = new Map<string, number>();
     for (const row of rows) {
       kinds[row.kind === "IMAGE" || row.kind === "VIDEO" ? "MEDIA" : row.kind] += 1;
+      const profiles = new Set<string>();
       if (row.source === "PROFILE") {
         const personId = row.personId ?? row.owner?.memberships[0]?.personId;
-        if (personId) tally(personCounts, personId, row);
+        if (personId) profiles.add(personId);
       }
+      for (const face of row.faces) profiles.add(face.personId!);
+      for (const personId of profiles) tally(personCounts, personId, row);
       if (row.source === "EVENT" && row.event) {
         tally(eventCounts, row.event.id, row);
         eventsById.set(row.event.id, row.event);
@@ -601,8 +627,17 @@ export class AssetsService {
     userId: string,
     assetIds: string[],
   ) {
+    await this.setAlbum(treeId, userId, assetIds, albumId);
+    return this.oneAlbum(await this.treeContext(treeId, userId), albumId);
+  }
+
+  /**
+   * Đặt album cho các tư liệu của kho. Mỗi tư liệu thuộc tối đa một album: đang ở album khác thì
+   * chuyển sang, `albumId` null thì bỏ khỏi album. Phải sửa được cả album đích và album đang chứa.
+   */
+  async setAlbum(treeId: string, userId: string, assetIds: string[], albumId: string | null) {
     const context = await this.treeContext(treeId, userId);
-    await this.editableAlbum(context, albumId);
+    const target = albumId ? await this.editableAlbum(context, albumId) : null;
     const ids = [...new Set(assetIds)];
     const visible = await this.prisma.asset.findMany({
       where: { id: { in: ids }, AND: [context.visible] },
@@ -615,17 +650,44 @@ export class AssetsService {
         code: "ALBUM_ASSET_INVALID",
         message: "Chỉ thêm được tư liệu của kho vào album",
       });
+    const current = await this.prisma.albumAsset.findMany({
+      where: { assetId: { in: ids }, ...(albumId ? { albumId: { not: albumId } } : {}) },
+      select: { album: { select: { id: true, name: true, createdById: true, coverAssetId: true } } },
+    });
+    const sources = [...new Map(current.map((row) => [row.album.id, row.album])).values()];
+    const locked = sources.find(
+      (album) => !context.access.isOwner && album.createdById !== context.viewer.userId,
+    );
+    if (locked)
+      throw forbidden(
+        "ALBUM_EDIT_FORBIDDEN",
+        `Tư liệu đang ở album "${locked.name}" do người khác tạo, bạn không chuyển ra được`,
+      );
+    const now = new Date();
     await this.prisma.$transaction([
-      this.prisma.albumAsset.createMany({
-        data: ids.map((assetId) => ({ albumId, assetId })),
-        skipDuplicates: true,
+      this.prisma.albumAsset.deleteMany({
+        where: { assetId: { in: ids }, albumId: { in: sources.map((album) => album.id) } },
       }),
-      this.prisma.album.update({
-        where: { id: albumId },
-        data: { updatedAt: new Date() },
-      }),
+      ...(target
+        ? [
+            this.prisma.albumAsset.createMany({
+              data: ids.map((assetId) => ({ albumId: target.id, assetId })),
+              skipDuplicates: true,
+            }),
+            this.prisma.album.update({ where: { id: target.id }, data: { updatedAt: now } }),
+          ]
+        : []),
+      ...sources.map((album) =>
+        this.prisma.album.update({
+          where: { id: album.id },
+          data: {
+            updatedAt: now,
+            ...(album.coverAssetId && ids.includes(album.coverAssetId) ? { coverAssetId: null } : {}),
+          },
+        }),
+      ),
     ]);
-    return this.oneAlbum(context, albumId);
+    return { album: target ? await this.oneAlbum(context, target.id) : null };
   }
 
   async removeFromAlbum(
@@ -728,6 +790,8 @@ export class AssetsService {
       },
       include: assetInclude(viewer.treeId),
     });
+    // Ảnh mới: xếp hàng nhận diện khuôn mặt ở các gia phả đã bật (chạy nền, không chặn tải lên).
+    void this.faces.enqueueAsset(row);
     if (album)
       await this.prisma.album.update({
         where: { id: album.id },
@@ -911,6 +975,16 @@ export class AssetsService {
       },
       include: assetInclude(viewer.treeId),
     });
+    // Ẩn ảnh hồ sơ thì xóa dữ liệu khuôn mặt của ảnh; hiện lại thì nhận diện lại.
+    if (body.isVisible !== undefined && body.isVisible !== row.isVisible) {
+      if (updated.isVisible) void this.faces.enqueueAsset(updated);
+      else
+        await this.faces.forgetAsset(updated.id).catch((error: unknown) =>
+          this.logger.warn(
+            `Không xóa được dữ liệu khuôn mặt của ${updated.id}: ${error instanceof Error ? error.message : error}`,
+          ),
+        );
+    }
     return (await assetViews(this.prisma, [updated], viewer))[0]!;
   }
 

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { FacesModule } from "../faces/faces.module.js";
 import { KinshipModule } from "../kinship/kinship.module.js";
 import { AssistController } from "./assist.controller.js";
 import { AssistService } from "./assist.service.js";
@@ -12,7 +13,7 @@ import { ExtractService } from "./extract.service.js";
  * LLM + embedding: Gemini (ADR-0005).
  */
 @Module({
-  imports: [KinshipModule],
+  imports: [KinshipModule, FacesModule],
   controllers: [ChatController, AssistController],
   providers: [ChatService, ChatStore, AssistService, ExtractService],
 })

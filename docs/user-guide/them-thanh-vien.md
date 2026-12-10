@@ -1,19 +1,19 @@
 ---
 id: them-thanh-vien
 title: Thêm thành viên và quan hệ
-keywords: [thêm thành viên, thêm người, thêm con, thêm vợ, thêm chồng, thêm bố mẹ, thêm tổ tiên, thêm quan hệ, nối quan hệ, con nuôi, con ruột, con thứ mấy, lần kết hôn, ly hôn, ly thân, sửa quan hệ, thêm từ gia phả khác, nhánh riêng, nhập từ ảnh, nhập từ PDF, đọc gia phả giấy, quét gia phả, chụp gia phả]
+keywords: [thêm thành viên, thêm người, thêm con, thêm vợ, thêm chồng, thêm bố mẹ, thêm tổ tiên, thêm quan hệ, nối quan hệ, con nuôi, con ruột, con thứ mấy, lần kết hôn, ly hôn, ly thân, sửa quan hệ, nhánh riêng, nhập từ ảnh, nhập từ PDF, đọc gia phả giấy, quét gia phả, chụp gia phả]
 roles: [OWNER, MEMBER]
 page: /trees/{treeId}/tree
 ---
 # Thêm thành viên và quan hệ
 
 ## Ai làm được
-- **Trưởng họ**: thêm ở bất kỳ đâu trong cây, kể cả người không gắn với ai (nhánh riêng) và người từ gia phả khác.
+- **Trưởng họ**: thêm ở bất kỳ đâu trong cây, kể cả người không gắn với ai (nhánh riêng).
 - **Người quản lý nhánh** (tài khoản được trưởng họ hoặc người quản lý nhánh khác giao một nhánh): thêm con hoặc vợ/chồng cho người cùng huyết thống trong nhánh, thêm bố/mẹ cho người trong nhánh (trừ người gốc của nhánh). Người mới thêm thuộc nhánh của bạn.
 - Không có nhánh nào thì ứng dụng báo "Bạn chưa có nhánh nào để thêm người. Hãy nhờ trưởng họ cấp quyền."
 
 ## Thêm một người mới
-1. Ở trang **Cây gia phả** hoặc **Thành viên**, bấm **Thêm thành viên**. Trưởng họ chọn tiếp **Tạo thành viên mới**.
+1. Ở trang **Cây gia phả** hoặc **Thành viên**, bấm **Thêm thành viên**.
 2. Trong thẻ **Vị trí trong cây**:
    - **Quan hệ**: **Con của**, **Vợ/chồng của** hoặc **Bố/mẹ của** (từ gọi theo bộ xưng hô của bạn).
    - **Người thân**: chọn người có sẵn trong cây. Trưởng họ có thể để trống ("Không gắn (nhánh riêng)").
@@ -24,9 +24,6 @@ page: /trees/{treeId}/tree
 5. Bấm **Tạo thành viên**.
 
 Gia phả mới nên bắt đầu từ tổ tiên đời đầu, rồi thêm con cháu từng đời.
-
-## Thêm người từ gia phả khác (chỉ trưởng họ)
-Bấm **Thêm thành viên**, chọn **Thêm từ gia phả khác**, tìm theo tên hoặc tên gia phả, tích chọn rồi bấm **Thêm vào gia phả**. Hồ sơ được dùng chung giữa hai gia phả, không tạo bản sao. Sau đó nối quan hệ cho họ bằng **Thêm quan hệ**.
 
 ## Nhập người từ ảnh, PDF
 Dành cho trưởng họ và người quản lý nhánh, ở trang **Cây gia phả** hoặc **Thành viên**.

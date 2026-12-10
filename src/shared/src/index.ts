@@ -144,6 +144,11 @@ export interface FamilyTreeSummary {
   canDelegate: boolean;
   /** Quản trị viên đang tạm khóa gia phả: mọi API của gia phả trả TREE_SUSPENDED. */
   isSuspended: boolean;
+  /**
+   * Người xem không phải thành viên (chưa đăng nhập hoặc chưa được mời) đang xem gia phả công
+   * khai: chỉ đọc cây, thành viên, quan hệ, dòng thời gian, kho lưu trữ và tổng quan.
+   */
+  publicView: boolean;
 }
 
 /** Quyền của người đang xem trên từng người trong cây, server tính sẵn. */
@@ -341,14 +346,6 @@ export interface PersonListItem {
 export interface PersonListResponse {
   tree: FamilyTreeSummary;
   persons: PersonListItem[];
-}
-
-export interface PersonLinkCandidate extends Omit<PersonListItem, "code"> {
-  sourceTrees: Array<Pick<FamilyTreeSummary, "id" | "name">>;
-}
-
-export interface PersonLinkCandidatesResponse {
-  persons: PersonLinkCandidate[];
 }
 
 export type PersonUpdateInput = Partial<{
@@ -704,6 +701,12 @@ export interface LinkedPerson {
   code: number | null;
 }
 
+/** Người kèm ảnh đại diện (không có ảnh thì hiện chữ cái đầu theo màu giới tính). */
+export interface PersonBrief extends LinkedPerson {
+  avatarUrl: string | null;
+  gender: Gender;
+}
+
 /** Quyền quản lý nhánh của `person`: người đó, con cháu và vợ/chồng của họ. */
 export interface TreeGrant {
   id: string;
@@ -845,8 +848,9 @@ export interface AuditLogEntry {
   action: string;
   entityType: string;
   entityId: string | null;
-  actor: { id: string; name: string } | null;
-  targetUser: { id: string; name: string } | null;
+  /** `code`: mã số hồ sơ tài khoản đang liên kết trong gia phả này. */
+  actor: { id: string; name: string; code: number | null } | null;
+  targetUser: { id: string; name: string; code: number | null } | null;
   details: Record<string, unknown> | null;
   createdAt: string;
 }
@@ -1335,9 +1339,12 @@ export interface TreeChangeEntry {
   /** Nhãn lúc ghi ("#12 Nguyễn Văn A", "#1 A – #2 B"). */
   entityLabel: string;
   personIds: string[];
-  /** Người làm. Có `approvedBy` thì đây là người đề xuất, trưởng họ đã duyệt. */
-  actor: { id: string | null; name: string; role: TreeRole };
-  approvedBy: { id: string | null; name: string } | null;
+  /**
+   * Người làm. Có `approvedBy` thì đây là người đề xuất, trưởng họ đã duyệt.
+   * `code`: mã số hồ sơ tài khoản đang liên kết trong gia phả này (để phân biệt người trùng tên).
+   */
+  actor: { id: string | null; name: string; role: TreeRole; code: number | null };
+  approvedBy: { id: string | null; name: string; code: number | null } | null;
   /** Giá trị trước/sau của các trường đã đổi (tạo: chỉ có after, xóa: chỉ có before). */
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
@@ -1638,6 +1645,8 @@ export interface ChatStoredMessage {
   fileName: string | null;
   persons: ChatPersonRef[];
   choices?: ChatChoice[];
+  /** Ảnh có mặt người được nhận ra. Ảnh không còn xem được thì không có trong danh sách. */
+  photos?: ChatPhotoRef[];
   feedback: ChatFeedbackValue | null;
   createdAt: string;
 }
@@ -1663,6 +1672,18 @@ export interface ChatPersonRef {
   personId: string;
   name: string;
   /** Đường dẫn trang hồ sơ, ví dụ `/trees/{treeId}/persons/{personId}`. */
+  link: string;
+}
+
+/** Một ảnh có mặt người được nhận ra, hiện dưới câu trả lời của chatbot. */
+export interface ChatPhotoRef {
+  assetId: string;
+  personId: string;
+  /** Họ tên người có trong ảnh. */
+  name: string;
+  /** Ảnh thu nhỏ (hoặc ảnh gốc nếu không có bản thu nhỏ). */
+  url: string;
+  /** Trang hồ sơ của người đó. */
   link: string;
 }
 
@@ -1701,6 +1722,8 @@ export type ChatStreamEvent =
       answer: string;
       persons: ChatPersonRef[];
       choices?: ChatChoice[];
+      /** Ảnh có mặt người chatbot nhận ra trong ảnh gửi kèm (đã kiểm tra quyền xem). */
+      photos?: ChatPhotoRef[];
       usage: { rounds: number; inputTokens: number; outputTokens: number };
     }
   | { type: "error"; code: string; message: string };
@@ -1800,13 +1823,15 @@ export interface ArchiveAsset {
   /** Chỉ có ý nghĩa với PROFILE: ẩn thì chỉ chủ hồ sơ thấy. */
   isVisible: boolean;
   link: { host: string; siteName: string | null; imageUrl: string | null } | null;
-  uploadedBy: { id: string; name: string } | null;
+  /** `personId`: hồ sơ tài khoản này đã liên kết trong gia phả đang xem. */
+  uploadedBy: { id: string; name: string; avatarUrl: string | null; personId: string | null } | null;
   /** Sự kiện chứa tư liệu (EVENT). */
-  event: { id: string; title: string } | null;
+  /** `category`: loại sự kiện, hoặc BIRTH/DEATH với ngày sinh, ngày mất (ảnh mặc định khi chưa có bìa). */
+  event: { id: string; title: string; coverUrl: string | null; category: EventCategory | "BIRTH" | "DEATH" } | null;
   /** Hồ sơ chứa tư liệu (PROFILE) trong gia phả đang xem. */
-  person: LinkedPerson | null;
-  /** Album thường chứa tư liệu (chỉ tư liệu của kho). */
-  albumIds: string[];
+  person: PersonBrief | null;
+  /** Album thường chứa tư liệu (chỉ tư liệu của kho, tối đa một album). */
+  album: { id: string; name: string } | null;
   /** Sửa tiêu đề, mô tả, ngày. */
   canEdit: boolean;
   canDelete: boolean;
@@ -2053,4 +2078,100 @@ export interface AdminAuditEntry {
   /** Chỉ có với hành động của quản trị viên (lý do, tên gia phả). Nhật ký của gia phả không trả. */
   details: Record<string, unknown> | null;
   createdAt: string;
+}
+
+// ── Nhận diện khuôn mặt ────────────────────────────────────────────────────
+
+/** Khung mặt theo tỉ lệ 0..1 của ảnh. */
+export interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Ảnh chứa một khuôn mặt, đủ để vẽ ô mặt cắt (mặt cắt bằng CSS theo `box`). */
+export interface FaceImage {
+  id: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
+/** Một khuôn mặt (để vẽ ô mặt cắt và mở ảnh chứa nó). */
+export interface FaceReviewItem {
+  id: string;
+  box: FaceBox;
+  image: FaceImage;
+}
+
+/**
+ * Các mặt chưa xác nhận được coi là cùng một người (giống nhau, hoặc cùng được gợi ý một người).
+ * Trưởng họ xác nhận cả nhóm một lần.
+ */
+export interface FaceGroup {
+  /** Id mặt đầu tiên, để làm key. */
+  id: string;
+  faces: FaceReviewItem[];
+  /** Người được gợi ý cho cả nhóm; null là chưa đoán được. */
+  suggested: LinkedPerson | null;
+}
+
+/** Một người đã có mặt được xác nhận, kèm một mặt làm ảnh đại diện. */
+export interface FacePersonGroup {
+  person: LinkedPerson;
+  count: number;
+  cover: FaceReviewItem;
+}
+
+/** `GET /trees/{treeId}/faces`: mọi người xem được gia phả. */
+export interface FaceReviewResponse {
+  /** Máy chủ đã cấu hình dịch vụ nhận diện chưa. */
+  available: boolean;
+  /** Trưởng họ: xác nhận, gán, gỡ được. */
+  canManage: boolean;
+  /** Chưa xác nhận (có hoặc chưa có gợi ý). */
+  groups: FaceGroup[];
+  /** Đã xác nhận, theo người. */
+  people: FacePersonGroup[];
+  /** Các ảnh chứa những mặt trên (`FaceImage.id`), để mở trình xem ảnh. */
+  assets: ArchiveAsset[];
+}
+
+/** Khuôn mặt đã gắn người trong một ảnh. */
+export interface AssetFace {
+  id: string;
+  box: FaceBox;
+  person: PersonBrief;
+}
+
+/** `GET /trees/{treeId}/archive/assets/{assetId}/faces`. */
+export interface AssetFacesResponse {
+  faces: AssetFace[];
+}
+
+/** Một ảnh có mặt của một người. */
+export interface PersonFacePhoto {
+  faceId: string;
+  box: FaceBox;
+  asset: ArchiveAsset;
+}
+
+/** `GET /trees/{treeId}/persons/{personId}/faces`: ảnh có mặt người này, mới trước. */
+export interface PersonFacesResponse {
+  photos: PersonFacePhoto[];
+  /** Trưởng họ gỡ được mặt khỏi người này. */
+  canManage: boolean;
+}
+
+/** `POST /trees/{treeId}/faces/assign`: gán nhiều mặt (một cụm) cho một người. */
+export interface FaceAssignInput {
+  faceIds: string[];
+  personId: string;
+}
+
+export interface FaceAssignResponse {
+  assigned: number;
+  /** Mặt bỏ qua vì ảnh đó đã có mặt của người này. */
+  skipped: number;
 }

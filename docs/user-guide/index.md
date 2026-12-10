@@ -38,7 +38,7 @@ Cách thêm bài mới:
 
 ## Thành viên trong cây
 
-- [Thêm thành viên và quan hệ](them-thanh-vien.md): thêm con, vợ/chồng, bố/mẹ; thêm người từ gia phả khác; nhờ AI đọc người từ ảnh, PDF gia phả rồi lưu vào cây; nối quan hệ giữa hai người có sẵn.
+- [Thêm thành viên và quan hệ](them-thanh-vien.md): thêm con, vợ/chồng, bố/mẹ; nhờ AI đọc người từ ảnh, PDF gia phả rồi lưu vào cây; nối quan hệ giữa hai người có sẵn.
 - [Sửa hồ sơ, Riêng tư và Công khai, ngày mất và ngày giỗ](sua-ho-so.md): sửa thông tin một người, ẩn từng trường, nhập ngày mất âm lịch, ảnh và tài liệu của hồ sơ.
 - [Xóa thành viên hoặc quan hệ](xoa-thanh-vien.md): xóa một người hay một quan hệ, xử lý những người bị tách khỏi cây.
 - [Bản nháp, xuất bản và trưởng họ duyệt](ban-nhap.md): thay đổi vào bản nháp trước, xem Bản gốc/Bản nháp, xuất bản hoặc gửi duyệt, xung đột, trưởng họ duyệt hay từ chối.
@@ -48,12 +48,13 @@ Cách thêm bài mới:
 - [Mời người thân vào gia phả](moi-thanh-vien.md): gửi lời mời qua email, liên kết với hồ sơ, chấp nhận hoặc từ chối lời mời.
 - [Vai trò và phân quyền](phan-quyen.md): trưởng họ, thành viên, khách; quản lý nhánh; chế độ cần trưởng họ duyệt; quyền tạo sự kiện và đóng góp kho; gỡ khỏi gia phả; lịch sử phân quyền.
 - [Lịch sử thay đổi gia phả](lich-su-thay-doi.md): ai thêm, sửa, xóa thành viên và quan hệ, khi nào, giá trị trước và sau.
-- [Công khai hoặc riêng tư gia phả](cong-khai.md): cho người ngoài xem bản rút gọn qua đường dẫn, hoặc chỉ thành viên xem.
+- [Công khai hoặc riêng tư gia phả](cong-khai.md): cho người ngoài xem (chỉ xem) tổng quan, cây, thành viên, quan hệ, dòng thời gian và kho lưu trữ qua đường dẫn, hoặc chỉ thành viên xem.
 
 ## Sự kiện, tư liệu, cuốn gia phả
 
 - [Dòng thời gian và sự kiện](su-kien.md): xem lịch, tạo sự kiện (giỗ họ, họp mặt…), mời người tham gia, tải ảnh sự kiện.
 - [Kho lưu trữ và album](kho-luu-tru.md): tải ảnh, video, tài liệu, liên kết; gắn người và sự kiện; tạo album; Riêng tư và Công khai.
+- [Nhận diện khuôn mặt trong ảnh](nhan-dien-khuon-mat.md): khuôn mặt chưa xác định và đã xác nhận trong Kho lưu trữ, trưởng họ xác nhận khuôn mặt của từng người, ảnh có người này, hỏi chatbot "đây là ai".
 - [Xuất cuốn gia phả (PDF)](xuat-gia-pha.md): tạo cuốn gia phả in được, chọn khổ giấy và các phần, tải các bản đã tạo.
 
 ## Trợ lý AI

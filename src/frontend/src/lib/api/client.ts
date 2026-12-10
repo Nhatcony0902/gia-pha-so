@@ -88,6 +88,7 @@ export async function authorizedFetch(
   // FormData tự đặt multipart kèm boundary, không được ghi đè.
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
+  const hadSession = Boolean(accessToken);
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   const response = await fetch(`${apiUrl}${path}`, {
     ...init,
@@ -100,7 +101,9 @@ export async function authorizedFetch(
       return authorizedFetch(path, init, false);
     } catch (error) {
       setAccessToken(null);
-      sessionExpiredHandler?.(error instanceof ApiError ? error.code : undefined);
+      // Khách chưa đăng nhập (xem gia phả công khai) không có phiên nào để báo hết hạn.
+      if (hadSession)
+        sessionExpiredHandler?.(error instanceof ApiError ? error.code : undefined);
     }
   }
   return response;

@@ -13,6 +13,7 @@ import { deathDateFromParts, partialDateFromParts } from "@family-tree/shared-ty
 import { checkTree, normalizeRuleSettings, type RuleTree } from "@family-tree/shared-types/rules";
 import { LE_DINH_TREE_ID } from "./seed-data/le-dinh-family.js";
 import { ROYAL_TREE_ID } from "./seed-data/british-royal-family.js";
+import { FACE_PHOTOS } from "./seed-data/face-fixtures/manifest.js";
 import { utcDayKey } from "./seed-data/helpers.js";
 import { A, TREE_A } from "./seed-data/sample-trees.js";
 
@@ -413,6 +414,26 @@ async function chatbotEval() {
   }
 }
 
+/** Ảnh khuôn mặt của họ Lê Đình (face-fixtures/manifest.json). Mặt tạo ở bước cuối của `npm run db:seed`. */
+async function faceSeed() {
+  console.log("\nẢnh khuôn mặt (họ Lê Đình)");
+  const seeded = FACE_PHOTOS.filter((photo) => photo.role !== "chat");
+  const rows = await prisma.asset.findMany({
+    where: { id: { startsWith: "seed-asset-le-face-" } },
+    select: { id: true, source: true, isVisible: true, title: true, description: true },
+  });
+  check("Đủ ảnh khuôn mặt (kèm 2 ảnh không có mặt)", rows.length === seeded.length + 2, `${rows.length}/${seeded.length + 2}`);
+  const hidden = rows.filter((row) => row.source === "PROFILE" && !row.isVisible).length;
+  check("Có ảnh hồ sơ đang ẩn để thử", hidden === FACE_PHOTOS.filter((p) => p.role === "profile-hidden").length, `${hidden}`);
+  check("Có ảnh khuôn mặt trong sự kiện", rows.some((row) => row.source === "EVENT"));
+  check(
+    "Ảnh khuôn mặt không nhắc cụ Khang (Q48)",
+    !rows.some((row) => `${row.title ?? ""} ${row.description ?? ""}`.includes("Khang")),
+  );
+  const faces = await prisma.faceDetection.count({ where: { treeId: LE_DINH_TREE_ID } });
+  console.log(`  · ${faces} khuôn mặt đã nhận diện${faces ? "" : " (bật face-service rồi chạy lại npm run db:seed)"}`);
+}
+
 async function main() {
   await counts();
   await coverage();
@@ -420,6 +441,7 @@ async function main() {
   await seedIds();
   await sampleTrees();
   await chatbotEval();
+  await faceSeed();
   if (failures.length) {
     console.log(`\n${failures.length} kiểm tra không đạt:`);
     failures.forEach((failure) => console.log(`  - ${failure}`));

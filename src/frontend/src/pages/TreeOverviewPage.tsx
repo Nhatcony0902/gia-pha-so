@@ -56,6 +56,7 @@ import { LocationPicker } from "../features/location/LocationPicker";
 import { MapLink } from "../features/location/MapLink";
 import { CardHeader } from "../features/overview/CardHeader";
 import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
+import { usePublicView } from "../features/family-tree/usePublicView";
 import { LatestAssets } from "../features/overview/LatestAssets";
 import { StatsCharts, StatsTiles } from "../features/overview/StatsCharts";
 import {
@@ -207,6 +208,7 @@ export function TreeOverviewPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<ProfileForm | null>(null);
   const terms = useKinshipTerms();
+  const publicView = usePublicView(treeId) === true;
   const overview = useQuery({
     queryKey: ["tree-overview", treeId],
     queryFn: () => getTreeOverview(treeId),
@@ -728,8 +730,12 @@ export function TreeOverviewPage() {
           </div>
 
           {/* Hàng 4: tư liệu mới nhất trong kho lưu trữ | cuốn gia phả. */}
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.95fr)]">
+          <div
+            className={`grid gap-5 ${publicView ? "" : "lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.95fr)]"}`}
+          >
             <LatestAssets treeId={treeId} />
+            {/* Xuất gia phả chỉ dành cho thành viên. */}
+            {!publicView && (
             <section className={`${surfaceCardClass} h-full p-5`}>
               <CardHeader
                 Icon={BookOpen}
@@ -761,6 +767,7 @@ export function TreeOverviewPage() {
                 <EmptyList Icon={BookOpen}>Chưa có bản gia phả nào được tạo.</EmptyList>
               )}
             </section>
+            )}
           </div>
 
           {canEdit && (

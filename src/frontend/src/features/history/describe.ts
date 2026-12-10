@@ -86,30 +86,103 @@ const accountEmail = (entry: TreeChangeEntry) => {
   return account?.email ?? null;
 };
 
-/** Câu chính của một thay đổi. */
-export function changeTitle(entry: TreeChangeEntry): string {
+/**
+ * Một người được nhắc tới trong câu ("#12 Lê Thị Hoa"). `personId` khi biết hồ sơ; `code` khi chỉ
+ * biết mã số (người làm là tài khoản, chỉ có mã hồ sơ đang liên kết). Giao diện dựa vào đó để dẫn
+ * tới hồ sơ nếu người đó còn trong gia phả.
+ */
+export type PersonRef = { label: string; personId?: string; code?: number };
+/** Câu chia thành đoạn chữ và người được nhắc tới. */
+export type TextPart = string | PersonRef;
+
+/** Ghép các đoạn thành câu chữ thuần. */
+export const partsText = (parts: TextPart[]) =>
+  parts.map((part) => (typeof part === "string" ? part : part.label)).join("");
+
+/** Chèn `separator` giữa các phần tử. */
+const joinParts = (items: TextPart[], separator: string): TextPart[] =>
+  items.flatMap((item, index) => (index ? [separator, item] : [item]));
+
+/** Người theo id, nhãn lấy từ `names`; không có nhãn thì ghi `fallback` (chữ thường). */
+const refOf = (names: Record<string, string>, id: string | null | undefined, fallback: string): TextPart => {
+  const label = id ? names[id] : undefined;
+  return label && id ? { label, personId: id } : fallback;
+};
+
+/** Nhãn lúc ghi của chính người được sửa (`entityLabel`). */
+const entityRef = (entry: TreeChangeEntry): TextPart =>
+  entry.entityType === "PERSON"
+    ? { label: entry.entityLabel, personId: entry.entityId }
+    : entry.entityLabel;
+
+/**
+ * Nhãn quan hệ "#1 A – #2 B": tách hai người, tìm id theo nhãn trong `names`.
+ * Không tách được thì giữ nguyên chữ.
+ */
+const relationshipLabelParts = (entry: TreeChangeEntry): TextPart[] => {
+  const pieces = entry.entityLabel.split(" – ");
+  if (pieces.length !== 2) return [entry.entityLabel];
+  const idOf = (label: string) =>
+    Object.entries(entry.names).find(([, name]) => name === label)?.[0];
+  return joinParts(
+    pieces.map((label) => {
+      const id = idOf(label);
+      return id ? { label, personId: id } : label;
+    }),
+    " – ",
+  );
+};
+
+/**
+ * Tách "#mã Tên" trong một câu có sẵn (nhãn thay đổi trong bản nháp do máy chủ ghép, như
+ * "Thêm Lê Thị Hoa làm con của #3 Lê Đình Thọ và #4 Nguyễn Thị Lan"). Tên kết thúc ở các từ nối
+ * của câu (" và ", " làm ", " là bố/mẹ của ", " – ", ", ") hoặc cuối câu.
+ */
+export function codeParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  const pattern = /#(\d+) (.+?)(?= và | làm | là bố\/mẹ của | – |, |$)/g;
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    parts.push({ label: match[0], code: Number(match[1]) });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+/** Câu chính của một thay đổi, chia đoạn để dẫn tới hồ sơ người được nhắc tới. */
+export function changeTitleParts(entry: TreeChangeEntry): TextPart[] {
   const names = entry.names;
-  const label = entry.entityLabel;
+  const label = entityRef(entry);
   switch (entry.kind) {
     case "PERSON_CREATED": {
       const relation = entry.details?.relation as
         | { kind: string; anchorPersonId: string; otherParentId: string | null }
         | undefined;
-      if (!relation) return `Thêm ${label}`;
+      if (!relation) return ["Thêm ", label];
       const anchors = [relation.anchorPersonId, relation.otherParentId]
         .filter((id): id is string => Boolean(id))
-        .map((id) => names[id] ?? "một người")
-        .join(" và ");
-      return `Thêm ${label} làm ${relationWord[relation.kind] ?? "người thân"} của ${anchors}`;
+        .map((id) => refOf(names, id, "một người"));
+      return [
+        "Thêm ",
+        label,
+        ` làm ${relationWord[relation.kind] ?? "người thân"} của `,
+        ...joinParts(anchors, " và "),
+      ];
     }
     case "PERSON_UPDATED":
-      return `Sửa hồ sơ ${label}`;
+      return ["Sửa hồ sơ ", label];
     case "PERSON_DELETED": {
-      if (entry.details?.removedWithOther) return `Xóa ${label} (bị xóa cùng người khác)`;
-      const removedWith = Array.isArray(entry.details?.removedWith)
-        ? (entry.details!.removedWith as string[]).length
-        : 0;
-      return removedWith ? `Xóa ${label} cùng ${removedWith} người bị tách ra` : `Xóa ${label}`;
+      if (entry.details?.removedWithOther) return ["Xóa ", label];
+      const removedIds = Array.isArray(entry.details?.removedWith)
+        ? (entry.details!.removedWith as string[])
+        : [];
+      if (!removedIds.length) return ["Xóa ", label];
+      const removed = removedIds.filter((id) => names[id]).map((id) => refOf(names, id, ""));
+      return removed.length === removedIds.length
+        ? ["Xóa ", label, ` cùng ${removedIds.length} người bị tách ra: `, ...joinParts(removed, ", ")]
+        : ["Xóa ", label, ` cùng ${removedIds.length} người bị tách ra`];
     }
     case "RELATIONSHIP_CREATED":
     case "RELATIONSHIP_DELETED": {
@@ -118,25 +191,28 @@ export function changeTitle(entry: TreeChangeEntry): string {
         fromPersonId?: string;
         toPersonId?: string;
       };
-      const from = names[snapshot.fromPersonId ?? ""] ?? "?";
-      const to = names[snapshot.toPersonId ?? ""] ?? "?";
+      const from = refOf(names, snapshot.fromPersonId, "?");
+      const to = refOf(names, snapshot.toPersonId, "?");
       const verb = entry.kind === "RELATIONSHIP_CREATED" ? "Thêm quan hệ" : "Xóa quan hệ";
       return snapshot.type === "SPOUSE"
-        ? `${verb} vợ chồng: ${from} và ${to}`
-        : `${verb} bố/mẹ – con: ${from} là bố/mẹ của ${to}`;
+        ? [`${verb} vợ chồng: `, from, " và ", to]
+        : [`${verb} bố/mẹ – con: `, from, " là bố/mẹ của ", to];
     }
     case "RELATIONSHIP_UPDATED":
-      return `Sửa quan hệ ${label}`;
+      return ["Sửa quan hệ ", ...relationshipLabelParts(entry)];
     case "ACCOUNT_LINKED": {
       const email = accountEmail(entry);
-      return `Tài khoản ${email ?? ""} đã liên kết với hồ sơ ${label}`.replace("  ", " ");
+      return [`Tài khoản ${email ? `${email} ` : ""}đã liên kết với hồ sơ `, label];
     }
     case "ACCOUNT_UNLINKED": {
       const email = accountEmail(entry);
-      return `Gỡ liên kết tài khoản ${email ?? ""} khỏi hồ sơ ${label}`.replace("  ", " ");
+      return [`Gỡ liên kết tài khoản ${email ? `${email} ` : ""}khỏi hồ sơ `, label];
     }
   }
 }
+
+/** Câu chính của một thay đổi. */
+export const changeTitle = (entry: TreeChangeEntry): string => partsText(changeTitleParts(entry));
 
 export type FieldChangeLine = {
   field: string;
@@ -145,7 +221,12 @@ export type FieldChangeLine = {
   hidden: boolean;
   before: string | null;
   after: string | null;
+  /** Trường là một người (fromPersonId, toPersonId): id để dẫn tới hồ sơ. */
+  beforePersonId?: string;
+  afterPersonId?: string;
 };
+
+const personFields = new Set(["fromPersonId", "toPersonId"]);
 
 /** Các dòng "Trường: trước → sau" của một thay đổi. */
 export function fieldChanges(entry: TreeChangeEntry): FieldChangeLine[] {
@@ -160,12 +241,18 @@ export function fieldChanges(entry: TreeChangeEntry): FieldChangeLine[] {
   for (const field of fields) {
     const hasBefore = entry.before !== null && field in entry.before;
     const hasAfter = entry.after !== null && field in entry.after;
+    const personIdOf = (value: unknown) =>
+      personFields.has(field) && typeof value === "string" && entry.names[value] ? value : undefined;
+    const beforePersonId = hasBefore ? personIdOf(entry.before![field]) : undefined;
+    const afterPersonId = hasAfter ? personIdOf(entry.after![field]) : undefined;
     lines.push({
       field,
       label: fieldLabel(field),
       hidden: false,
       before: hasBefore ? formatChangeValue(field, entry.before![field], entry.names) : null,
       after: hasAfter ? formatChangeValue(field, entry.after![field], entry.names) : null,
+      ...(beforePersonId ? { beforePersonId } : {}),
+      ...(afterPersonId ? { afterPersonId } : {}),
     });
   }
   for (const field of entry.privateFields)
@@ -173,14 +260,24 @@ export function fieldChanges(entry: TreeChangeEntry): FieldChangeLine[] {
   return lines;
 }
 
+/** Tên tài khoản kèm mã số hồ sơ đã liên kết trong gia phả: "#3 Lê Văn An". */
+export const actorLabel = (actor: { name: string; code?: number | null }) =>
+  actor.code ? `#${actor.code} ${actor.name}` : actor.name;
+
 /**
  * Ai làm: "Trưởng họ A đã duyệt thay đổi của B" khi thay đổi qua duyệt, còn lại "B đã thay đổi".
  */
-export function actorLine(entry: TreeChangeEntry): string {
-  if (entry.approvedBy) return `Trưởng họ ${entry.approvedBy.name} đã duyệt thay đổi của ${entry.actor.name}`;
-  if (entry.source === "AI_IMPORT") return `${entry.actor.name} đã nhập từ tài liệu`;
-  return `${entry.actor.name} đã thay đổi`;
+export function actorLineParts(entry: TreeChangeEntry): TextPart[] {
+  const accountRef = (actor: { name: string; code?: number | null }): TextPart =>
+    actor.code ? { label: actorLabel(actor), code: actor.code } : actor.name;
+  const actor = accountRef(entry.actor);
+  if (entry.approvedBy)
+    return ["Trưởng họ ", accountRef(entry.approvedBy), " đã duyệt thay đổi của ", actor];
+  if (entry.source === "AI_IMPORT") return [actor, " đã nhập từ tài liệu"];
+  return [actor, " đã thay đổi"];
 }
+
+export const actorLine = (entry: TreeChangeEntry): string => partsText(actorLineParts(entry));
 
 export type ChangeBatch = {
   batchId: string;

@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import type { Request } from "express";
-import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { JwtAuthGuard, PublicRead, viewerId } from "../auth/jwt-auth.guard.js";
 import { draftRequired, TreesService } from "./trees.service.js";
 import { CreateTreeDto, UpdatePersonDto, UpdateTreeDto } from "./trees.dto.js";
 
@@ -61,16 +61,18 @@ export class TreesController {
   }
 
   @Get(":treeId/graph")
+  @PublicRead()
   graph(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {
-    return this.trees.graph(treeId, request.user.userId);
+    return this.trees.graph(treeId, viewerId(request));
   }
 
   @Get(":treeId/persons")
+  @PublicRead()
   persons(
     @Param("treeId") treeId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.persons(treeId, request.user.userId);
+    return this.trees.persons(treeId, viewerId(request));
   }
 
   /*
@@ -86,23 +88,6 @@ export class TreesController {
   @Post(":treeId/import")
   importPeople() {
     throw draftRequired();
-  }
-
-  @Get(":treeId/person-link-candidates")
-  personLinkCandidates(
-    @Param("treeId") treeId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.personLinkCandidates(treeId, request.user.userId);
-  }
-
-  @Post(":treeId/persons/:personId/link")
-  linkPerson(
-    @Param("treeId") treeId: string,
-    @Param("personId") personId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.trees.linkPerson(treeId, personId, request.user.userId);
   }
 
   @Post(":treeId/relationships")
@@ -147,12 +132,13 @@ export class TreesController {
   }
 
   @Get(":treeId/persons/:personId")
+  @PublicRead()
   person(
     @Param("treeId") treeId: string,
     @Param("personId") personId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.trees.person(treeId, personId, request.user.userId);
+    return this.trees.person(treeId, personId, viewerId(request));
   }
 
   /** Chỉ sửa hồ sơ của chính mình (lưu vào trang cá nhân). Hồ sơ khác: qua bản nháp. */
