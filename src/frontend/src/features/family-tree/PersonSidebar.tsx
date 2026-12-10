@@ -199,11 +199,12 @@ export function KinshipBadge({
   kinship: SidebarKinship;
   className?: string;
 }) {
+  const terms = useKinshipTerms();
   if (kinship.isMe)
     return (
       <div className={className}>
         <span className="inline-flex rounded-full bg-neutral-250 px-2.5 py-1 text-xs font-semibold text-brand-800">
-          Đây là bạn
+          Đây là {terms.term("SELF")}
         </span>
       </div>
     );
@@ -219,8 +220,9 @@ export function KinshipBadge({
 
 /** Xưng hô của người xem với người đang mở, dạng chữ (không dùng nhãn). */
 function KinshipText({ kinship }: { kinship: SidebarKinship }) {
+  const terms = useKinshipTerms();
   if (kinship.isMe)
-    return <p className="m-0 text-sm font-semibold text-accent-deep">Đây là bạn</p>;
+    return <p className="m-0 text-sm font-semibold text-accent-deep">Đây là {terms.term("SELF")}</p>;
   if (!kinship.linked || !kinship.call) return null;
   return (
     <p className="m-0 text-sm text-ink-soft">

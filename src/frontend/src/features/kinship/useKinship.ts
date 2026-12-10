@@ -106,7 +106,9 @@ export function useMyKinship(graph: FamilyTreeGraph | undefined) {
     },
     [resolver, terms],
   );
-  return { meId, linked: Boolean(resolver), callOf };
+  /** Từ gọi chính người xem (khóa SELF), viết thường: mặc định "tôi". */
+  const selfCall = terms.term("SELF");
+  return { meId, linked: Boolean(resolver), callOf, selfCall };
 }
 
 /**

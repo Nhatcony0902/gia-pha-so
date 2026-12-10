@@ -1,5 +1,4 @@
 import {
-  DERIVED_TERMS,
   KINSHIP_CATALOG,
   KINSHIP_KEYS,
   isKinshipKey,
@@ -11,20 +10,14 @@ export const KINSHIP_TERM_MAX_LENGTH = 30;
 export const KINSHIP_RULE_NAME_MAX_LENGTH = 60;
 export const KINSHIP_RULES_PER_USER = 10;
 
-/** Từ mặc định của một khóa khi bộ xưng hô không tự đặt: ghép từ từ khác, hoặc từ chuẩn. */
-export function defaultKinshipTerm(
-  overrides: KinshipOverrides,
-  key: KinshipKey,
-): string {
-  const derive = DERIVED_TERMS[key];
-  return derive
-    ? derive((other) => kinshipTerm(overrides, other))
-    : KINSHIP_CATALOG[key].base;
+/** Từ mặc định của một khóa khi bộ xưng hô không tự đặt: từ chuẩn, không phụ thuộc từ nào khác. */
+export function defaultKinshipTerm(key: KinshipKey): string {
+  return KINSHIP_CATALOG[key].base;
 }
 
 /** Từ gọi của một khóa theo bộ xưng hô: từ đã đặt, không có thì lấy mặc định. */
 export function kinshipTerm(overrides: KinshipOverrides, key: KinshipKey): string {
-  return overrides[key] ?? defaultKinshipTerm(overrides, key);
+  return overrides[key] ?? defaultKinshipTerm(key);
 }
 
 /**
@@ -154,7 +147,7 @@ export function validateKinshipOverrides(input: unknown): OverridesValidation {
   const value: KinshipOverrides = {};
   for (const key of KINSHIP_KEYS) {
     const term = collected[key];
-    if (term !== undefined && term !== defaultKinshipTerm(collected, key))
+    if (term !== undefined && term !== defaultKinshipTerm(key))
       value[key] = term;
   }
   return { ok: true, value };

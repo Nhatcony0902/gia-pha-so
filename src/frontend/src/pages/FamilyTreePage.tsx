@@ -119,17 +119,17 @@ export function FamilyTreePage({
       ? deletion.deletingTarget.id
       : undefined;
 
-  const { callOf, meId } = myKinship;
+  const { callOf, meId, selfCall } = myKinship;
   const memberKinshipOf = useMemo(
     () =>
       myKinship.linked
         ? (personId: string) => {
-            if (personId === meId) return "Bạn";
+            if (personId === meId) return capitalize(selfCall);
             const call = callOf(personId);
             return call ? capitalize(call) : null;
           }
         : undefined,
-    [callOf, meId, myKinship.linked],
+    [callOf, meId, selfCall, myKinship.linked],
   );
   /** Đổi người/quan hệ đang chọn, giữ chế độ xem (bản nháp) trên URL. */
   const selectParams = (next: Record<string, string>) =>

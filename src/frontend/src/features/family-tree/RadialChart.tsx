@@ -91,7 +91,8 @@ export function RadialChart({
     const person = model.people.get(node.id);
     if (!person) return null;
     const name = `${person.fullName}${person.isDeceased ? ` ${DECEASED_MARK}` : ""}`;
-    const call = showKinship ? (node.id === meId ? "Bạn" : callOf(node.id)) : null;
+    // callOf của chính mình trả từ SELF của bộ xưng hô.
+    const call = showKinship ? callOf(node.id) : null;
     // Màu theo theme đặt qua style (biến CSS), không qua thuộc tính SVG.
     const halo = { stroke: "var(--color-neutral-50)", strokeWidth: 4, paintOrder: "stroke" as const };
     if (node.angle === null) {

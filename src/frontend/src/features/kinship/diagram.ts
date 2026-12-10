@@ -1,7 +1,7 @@
 import type { KinshipKey } from "@family-tree/shared-types/kinship";
 
-/** Một ô trên sơ đồ: một người, có thể kèm vợ/chồng của người đó. "ME" là ô của chính mình. */
-export type DiagramCard = { key: KinshipKey | "ME"; partners?: KinshipKey[] };
+/** Một ô trên sơ đồ: một người, có thể kèm vợ/chồng của người đó. "SELF" là ô của chính mình. */
+export type DiagramCard = { key: KinshipKey; partners?: KinshipKey[] };
 export type DiagramGroup = { title: string; cards: DiagramCard[] };
 export type DiagramRow = { title: string; groups: DiagramGroup[] };
 
@@ -73,7 +73,7 @@ export const KINSHIP_DIAGRAM: DiagramRow[] = [
           { key: "OLDER_SISTER", partners: ["OLDER_SISTER_HUSBAND"] },
         ],
       },
-      { title: "Tôi", cards: [{ key: "ME", partners: ["HUSBAND", "WIFE"] }] },
+      { title: "Tôi", cards: [{ key: "SELF", partners: ["HUSBAND", "WIFE"] }] },
       {
         title: "Em",
         cards: [
@@ -142,9 +142,6 @@ export const KINSHIP_DIAGRAM: DiagramRow[] = [
 export const diagramKeys = (): KinshipKey[] =>
   KINSHIP_DIAGRAM.flatMap((row) =>
     row.groups.flatMap((group) =>
-      group.cards.flatMap((card) => [
-        ...(card.key === "ME" ? [] : [card.key]),
-        ...(card.partners ?? []),
-      ]),
+      group.cards.flatMap((card) => [card.key, ...(card.partners ?? [])]),
     ),
   );

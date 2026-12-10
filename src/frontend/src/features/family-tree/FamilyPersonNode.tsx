@@ -62,12 +62,9 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
   const content = cardContent(person, details.get(person.id), fields);
   const sexColor = genderColor(preferences.colors, person.gender);
   const deceased = person.isDeceased;
-  const call =
-    showKinship && person.isMe
-      ? "Bạn"
-      : showKinship && person.kinshipCall
-        ? capitalize(person.kinshipCall)
-        : null;
+  // Thẻ của chính mình: kinshipCall là từ SELF của bộ xưng hô (mặc định "tôi").
+  const call = showKinship && person.kinshipCall ? capitalize(person.kinshipCall) : null;
+  const selfCall = person.kinshipCall ?? "tôi";
   const mark = person.draftMark ?? null;
   const removed = mark === "REMOVED";
   const borderClass = person.selectedPerson
@@ -95,7 +92,7 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
       // cỡ đã đo lần trước: mọi thẻ cùng đời luôn cao bằng nhau, nên điểm nối vợ chồng (giữa cạnh
       // thẻ) thẳng hàng và đường vợ chồng không bị chéo.
       style={{ width: "100%", minHeight: "100%" }}
-      aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? ", là bạn" : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
+      aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? `, là ${selfCall}` : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
     >
       {(mark || person.draftProblem) && (
         <span className="absolute -top-2.5 left-2 z-1 flex gap-1">
@@ -111,7 +108,7 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
       {call && (
         <span
           className={`absolute -top-2.5 right-2 max-w-[calc(100%-1.5rem)] truncate rounded-full border px-2 py-px text-[11px] font-bold ${person.isMe ? "border-[#c8913f] bg-[#c8913f] text-white" : "border-[#e3c48f] bg-[#fff4e0] text-[#7a571e]"}`}
-          title={person.isMe ? "Đây là bạn" : `Bạn gọi là ${call}`}
+          title={person.isMe ? `Đây là ${selfCall}` : `Bạn gọi là ${call}`}
         >
           {call}
         </span>

@@ -11,6 +11,7 @@ import {
 import { useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNotifications } from "../../app/providers/NotificationProvider";
+import { RowMenu } from "../../components/ui/RowMenu";
 import { ApiError } from "../../lib/api/client";
 import { deleteConversation, listConversations, renameConversation } from "./api";
 import { conversationTime } from "./chat-format";
@@ -21,8 +22,6 @@ export const conversationsKey = (treeId: string) =>
 const iconButtonClass =
   "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45";
 
-/** Nút xóa: rê chuột thì biểu tượng thùng rác chuyển đỏ. */
-const deleteButtonClass = `${iconButtonClass} hover:not-disabled:text-[#c0392b]`;
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof ApiError ? error.message : fallback;
@@ -154,7 +153,7 @@ export function ConversationList({
                           onChange={(event) => setDraftTitle(event.target.value)}
                           onKeyDown={onRenameKey}
                           aria-label="Tên cuộc trò chuyện"
-                          className="min-w-0 flex-1 rounded-md border border-focus bg-white px-2 py-1 text-sm text-ink outline-none"
+                          className="min-w-0 flex-1 rounded-md border-0 bg-white px-2 py-1 text-sm text-ink outline-none"
                         />
                         <button
                           type="button"
@@ -184,7 +183,7 @@ export function ConversationList({
                   return (
                     <li
                       key={conversation.id}
-                      className={`group flex items-center gap-0.5 rounded-lg pr-1 ${active ? "bg-[#f6ead3]" : "hover:bg-surface-hover"}`}
+                      className={`group relative flex items-center gap-0.5 rounded-lg pr-1 ${active ? "bg-[#f6ead3]" : "hover:bg-surface-hover"}`}
                     >
                       <button
                         type="button"
@@ -201,28 +200,19 @@ export function ConversationList({
                           {conversationTime(conversation.updatedAt)}
                         </span>
                       </button>
-                      {/* Hiện khi rê chuột, khi đang mở, hoặc khi dùng bàn phím. Màn hình cảm ứng luôn hiện. */}
-                      <span className="flex opacity-100 transition-opacity focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          onClick={() => startRename(conversation)}
-                          aria-label={`Đổi tên “${conversation.title}”`}
-                          title="Đổi tên"
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className={deleteButtonClass}
-                          onClick={() => void confirmRemove(conversation)}
-                          disabled={(busy && active) || remove.isPending}
-                          aria-label={`Xóa “${conversation.title}”`}
-                          title="Xóa"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </span>
+                      <RowMenu
+                        label={`Tùy chọn cho “${conversation.title}”`}
+                        items={[
+                          { Icon: Pencil, label: "Đổi tên", onClick: () => startRename(conversation) },
+                          {
+                            Icon: Trash2,
+                            label: "Xóa",
+                            danger: true,
+                            onClick: () => void confirmRemove(conversation),
+                            disabled: (busy && active) || remove.isPending,
+                          },
+                        ]}
+                      />
                     </li>
                   );
                 })}

@@ -646,9 +646,9 @@ export function toolLabel(name: string, args: Record<string, unknown>) {
  */
 export function kinshipGlossary(graph: FamilyGraph) {
   const overrides = graph.context.kinship ?? {};
-  // So theo từ thực tế, để cả từ ghép đổi theo (bố → ba thì "bố chồng" → "ba chồng") cũng được liệt kê.
+  // SELF là nhãn người dùng tự gọi mình trên giao diện ("Tôi"); chatbot luôn gọi người hỏi là "bạn".
   const changed = KINSHIP_KEYS.filter(
-    (key) => kinshipTerm(overrides, key) !== KINSHIP_CATALOG[key].base,
+    (key) => key !== "SELF" && kinshipTerm(overrides, key) !== KINSHIP_CATALOG[key].base,
   );
   if (!changed.length) return "";
   const lines = changed.map(

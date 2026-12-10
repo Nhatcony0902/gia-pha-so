@@ -276,7 +276,8 @@ export function SunburstChart({
         const selected = arc.id === selectedId;
         const matched = highlight.matched.has(arc.id);
         const isMe = showKinship && arc.id === meId;
-        const call = showKinship && !partner ? (isMe ? "Bạn" : callOf(arc.id)) : null;
+        // callOf của chính mình trả từ SELF của bộ xưng hô.
+        const call = showKinship && !partner ? callOf(arc.id) : null;
         const name = `${genderSymbol[person.gender]} ${arc.inner <= 0 ? person.fullName : shortName(person.fullName)}${deceased ? ` ${DECEASED_MARK}` : ""}`;
         const stripe = partner ? 3 : 4;
         return (

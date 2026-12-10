@@ -275,6 +275,14 @@ export function FamilyDiagram({
   const myPersonId = kinship.linked && kinship.meId && model.people.has(kinship.meId) ? kinship.meId : null;
   const locateMe = myPersonId ? () => reveal(myPersonId) : undefined;
 
+  // Thẻ của chính mình ghi từ gọi SELF của bộ xưng hô (mặc định "tôi"), như mọi người khác.
+  const selfCall = terms.term("SELF");
+  const { callOf: kinshipCallOf, meId: kinshipMeId } = kinship;
+  const callOf = useCallback(
+    (personId: string) => (personId === kinshipMeId ? selfCall : kinshipCallOf(personId)),
+    [kinshipCallOf, kinshipMeId, selfCall],
+  );
+
   const viewRef = useRef<ChartViewSnapshot | null>(null);
   const chartProps: ChartProps = {
     treeId,
@@ -286,7 +294,7 @@ export function FamilyDiagram({
     treeDirection,
     details,
     showKinship,
-    callOf: kinship.callOf,
+    callOf,
     meId: kinship.meId,
     highlight,
     selectedId,
