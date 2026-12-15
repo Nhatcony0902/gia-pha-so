@@ -42,6 +42,7 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import { formatAiQuota } from "../../lib/ai-quota";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { sameAbout } from "./about";
+import { AiConsentPanel, AiPrivacyNote } from "./AiConsentPanel";
 import { answerPlainText, messageDayKey, messageDayLabel, messageTime } from "./chat-format";
 import {
   CHAT_FILE_ACCEPT,
@@ -139,21 +140,24 @@ export function ChatThread({
   });
   const activeAbout = activeAboutOf(info, session.about);
   const outOfQuota = info.limits.remainingToday <= 0;
+  /** Máy chủ có AI và trưởng họ đã đồng ý gửi dữ liệu sang AI (LMS-023). */
+  const aiReady = info.available && info.ai.enabled;
+  const consentNeeded = info.available && !info.ai.enabled;
   // Chờ mở xong cuộc trò chuyện gần nhất, để câu hỏi không rơi vào một cuộc mới.
   const canAsk =
-    info.available && !outOfQuota && !chat.streaming && !chat.loading && session.ready;
+    aiReady && !outOfQuota && !chat.streaming && !chat.loading && session.ready;
   /** Hỏi câu mới thì dừng đọc câu cũ. */
   const prepareSpeech = () => speech.stop();
   // Backend cũ chưa trả các trường ảnh thì coi như chưa bật gửi ảnh.
   const dailyImages = info.limits.dailyImages ?? 0;
   const remainingImages = info.limits.remainingImagesToday ?? 0;
   const canAttach =
-    info.available && !outOfQuota && dailyImages > 0 && remainingImages > 0;
+    aiReady && !outOfQuota && dailyImages > 0 && remainingImages > 0;
   const preparing = preparingImage || preparingDocument;
   const dailyFiles = info.limits.dailyFiles ?? 0;
   const remainingFiles = info.limits.remainingFilesToday ?? 0;
   const canAttachDocument =
-    info.available && !outOfQuota && dailyFiles > 0 && remainingFiles > 0;
+    aiReady && !outOfQuota && dailyFiles > 0 && remainingFiles > 0;
   /**
    * Một nút gửi kèm cho cả ảnh và tệp: ảnh đi đường ảnh (AI nhìn ảnh), PDF, Word, TXT đi đường tệp.
    * Hạn mức ảnh và tệp vẫn tính riêng.
@@ -324,13 +328,16 @@ export function ChatThread({
               {chat.loadError}
             </p>
           )}
+          {consentNeeded && (
+            <AiConsentPanel treeId={treeId} settings={info.ai} compact={compact} />
+          )}
           {chat.loading || !session.ready ? (
             <p className="m-0 inline-flex items-center justify-center gap-2 py-10 text-sm text-ink-muted">
               <LoaderCircle size={16} className="animate-spin" />
               Đang mở cuộc trò chuyện…
             </p>
           ) : chat.messages.length === 0 ? (
-            <EmptyState
+            consentNeeded ? null : <EmptyState
               info={info}
               about={activeAbout}
               treeId={treeId}
@@ -437,7 +444,7 @@ export function ChatThread({
               </button>
             </Notice>
           )}
-          {info.available && outOfQuota && (
+          {aiReady && outOfQuota && (
             <Notice tone="warning">
               Bạn đã dùng hết {info.limits.dailyQuestions} câu hỏi hôm nay. Hẹn
               bạn ngày mai nhé.
@@ -559,7 +566,7 @@ export function ChatThread({
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
-              disabled={!info.available || outOfQuota}
+              disabled={!aiReady || outOfQuota}
               placeholder={
                 voice.listening
                   ? "Đang nghe… hãy nói câu hỏi"
@@ -608,7 +615,8 @@ export function ChatThread({
                 supported={voice.supported}
                 listening={voice.listening}
                 onToggle={toggleVoice}
-                disabled={!info.available || outOfQuota}
+                // Gia phả chưa bật AI thì khóa cả micro (LMS-021 sau khi có LMS-023).
+                disabled={!aiReady || outOfQuota}
                 className="size-8"
                 size={17}
               />
@@ -639,6 +647,11 @@ export function ChatThread({
           </div>
           <p className="m-0 flex flex-wrap justify-between gap-x-3 px-1 text-xs text-ink-muted">
             <span className="ml-auto">{formatAiQuota(info.limits)}</span>
+            {aiReady && (
+              <span className="basis-full">
+                <AiPrivacyNote treeId={treeId} settings={info.ai} />
+              </span>
+            )}
           </p>
         </form>
       </footer>

@@ -132,6 +132,7 @@ const actionMeta: Record<string, { icon: LucideIcon; tone: string }> = {
   PROFILE_SYNCED: { icon: UserCog, tone: tone.add },
   MEMBER_LINKED: { icon: Link2, tone: tone.add },
   MEMBER_JOINED: { icon: UserPlus, tone: tone.add },
+  AI_SETTINGS_UPDATED: { icon: ShieldCheck, tone: tone.wait },
   MEMBER_UNLINKED: { icon: Unlink, tone: tone.remove },
   MEMBER_REMOVED: { icon: UserMinus, tone: tone.remove },
   MEMBER_LEFT: { icon: UserMinus, tone: tone.plain },
@@ -1349,6 +1350,8 @@ function auditSentence(
       return <>Tham gia gia phả, liên kết hồ sơ {person}</>;
     case "MEMBER_JOINED":
       return <>Tham gia gia phả với vai trò Khách</>;
+    case "AI_SETTINGS_UPDATED":
+      return <>Đổi cài đặt trợ lý AI</>;
     case "MEMBER_UNLINKED":
       return entry.targetUser && entry.targetUser.id !== entry.actor?.id ? (
         <>Gỡ liên kết {target} khỏi hồ sơ {person}</>

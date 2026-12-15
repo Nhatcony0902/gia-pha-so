@@ -112,6 +112,8 @@ export class ExtractService {
   /** Quyền nhập người và ảnh chụp dòng họ (lọc theo quyền xem) để đối chiếu hồ sơ có sẵn. */
   protected async treeData(userId: string, treeId: string) {
     const access = await this.access.load(treeId, userId);
+    // Tài liệu gia phả gửi sang AI: trưởng họ phải đã bật AI (LMS-023).
+    await this.chat.requireAiEnabled(treeId);
     const viewer = viewerFromAccess(access);
     const snapshot = await loadTreeSnapshot(this.prisma, treeId, viewer);
     return {

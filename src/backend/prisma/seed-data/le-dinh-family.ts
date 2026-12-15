@@ -680,8 +680,10 @@ export async function seedLeDinhFamily(
   });
   await prisma.familyTree.upsert({
     where: { id: treeId },
-    update: { createdById: owner.id },
+    // Dữ liệu hư cấu: bật sẵn AI và cho AI thấy đủ chi tiết để chạy ai:eval (LMS-023).
+    update: { createdById: owner.id, ...aiDemoSettings(adminId) },
     create: {
+      ...aiDemoSettings(adminId),
       id: treeId,
       name: "Họ Lê Đình – làng An Phú",
       description:
@@ -751,4 +753,12 @@ export async function seedLeDinhFamily(
       role: person.key === LE_DINH_OWNER_KEY ? "OWNER" : "MEMBER",
     });
   }
+}
+
+function aiDemoSettings(adminId: string) {
+  return {
+    aiEnabledAt: new Date(),
+    aiEnabledById: adminId,
+    aiShareLivingDetails: true,
+  };
 }

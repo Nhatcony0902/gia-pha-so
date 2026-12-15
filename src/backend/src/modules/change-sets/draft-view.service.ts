@@ -162,6 +162,7 @@ export class DraftViewService {
       address: value("address"),
       addressLocation: (profile.addressLocation as PersonSidebarDetail["addressLocation"]) ?? null,
       biography: value("biography"),
+      biographyAiGenerated: Boolean(value("biography")) && Boolean(profile.biographyAiGenerated),
       notes: value("notes"),
       burialPlace: value("burialPlace"),
       parents,

@@ -12,8 +12,14 @@ import {
   KINSHIP_KEYS,
   kinshipTerm,
 } from "@family-tree/shared-types/kinship";
+import { PRIVACY_RULES } from "./ai-privacy.js";
 import { FamilyGraph, ToolError } from "./family-graph.js";
-import { WEB_RETRY, withModelFallback, type RetryPolicy } from "./retry.js";
+import {
+  WEB_RETRY,
+  streamWithTimeout,
+  withModelFallback,
+  type RetryPolicy,
+} from "./retry.js";
 import {
   FILTER_SCHEMA,
   GROUPS,
@@ -740,6 +746,11 @@ Cách xưng hô:
 - Từ có dấu "/" (ví dụ "bác/chú") nghĩa là gia phả thiếu dữ liệu để chọn một (thường là thiếu ngày sinh hoặc thứ tự con). Nói rõ điều đó thay vì chọn bừa.
 - Để tìm người theo vai trò: ông bà nội là bố mẹ của bố, ông bà ngoại là bố mẹ của mẹ; bác, chú, cô là anh chị em của bố; bác, cậu, dì là anh chị em của mẹ.
 - Con nuôi là con trong nhà, nhưng khi được hỏi "con ruột không" thì trả lời đúng là con nuôi.${kinshipGlossary(graph)}${
+    graph.persons.some((person) => person.detailsHidden)
+      ? `
+${PRIVACY_RULES}`
+      : ""
+  }${
     options.withHelp
       ? `
 ${HELP_RULES}`
@@ -968,29 +979,35 @@ export async function runFamilyAgent(input: {
 
   /** Một lượt gọi model, stream chữ ra ngay. Chữ "thought" không stream. */
   const streamTurn = async () => {
-    const stream = await model.generateContentStream({
-      model: activeModel,
-      contents,
-      config: {
-        systemInstruction: instruction,
-        tools: [{ functionDeclarations }],
-        ...(input.signal ? { abortSignal: input.signal } : {}),
-      },
-    });
     const parts: Part[] = [];
     let usage: GenerateContentResponseUsageMetadata | undefined;
     let text = "";
     try {
-      for await (const chunk of stream) {
-        if (chunk.usageMetadata) usage = chunk.usageMetadata;
-        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-          parts.push(part);
-          if (part.text && !part.thought) {
-            text += part.text;
-            emit({ type: "delta", text: part.text });
+      // Mỗi bước chờ tối đa retry.timeoutMs: Gemini có lúc giữ kết nối mà không trả gì (LMS-016).
+      await streamWithTimeout(
+        (abortSignal) =>
+          model.generateContentStream({
+            model: activeModel,
+            contents,
+            config: {
+              systemInstruction: instruction,
+              tools: [{ functionDeclarations }],
+              abortSignal,
+            },
+          }),
+        (chunk) => {
+          if (chunk.usageMetadata) usage = chunk.usageMetadata;
+          for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+            parts.push(part);
+            if (part.text && !part.thought) {
+              text += part.text;
+              emit({ type: "delta", text: part.text });
+            }
           }
-        }
-      }
+        },
+        retry.timeoutMs,
+        input.signal,
+      );
     } catch (error) {
       // Đứt giữa chừng: bỏ phần chữ đã stream, lượt thử lại sẽ viết lại từ đầu.
       if (text) emit({ type: "discard" });

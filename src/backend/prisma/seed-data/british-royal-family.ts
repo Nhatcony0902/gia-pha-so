@@ -303,8 +303,10 @@ export async function seedBritishRoyalFamily(
   );
   await prisma.familyTree.upsert({
     where: { id: TREE_ID },
-    update: { createdById: adminId },
+    // Người của công chúng: bật sẵn AI, chia sẻ đủ chi tiết (LMS-023).
+    update: { createdById: adminId, ...aiDemoSettings(adminId) },
     create: {
+      ...aiDemoSettings(adminId),
       id: TREE_ID,
       name: "Hoàng gia Anh – Elizabeth II và Philip",
       description:
@@ -396,4 +398,12 @@ export async function seedBritishRoyalFamily(
       passwordHash,
       ownerId: adminId,
     });
+}
+
+function aiDemoSettings(adminId: string) {
+  return {
+    aiEnabledAt: new Date(),
+    aiEnabledById: adminId,
+    aiShareLivingDetails: true,
+  };
 }

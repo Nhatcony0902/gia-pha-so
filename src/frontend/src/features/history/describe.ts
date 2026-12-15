@@ -23,6 +23,7 @@ export const changeFieldLabel: Record<string, string> = {
   addressLocation: "Vị trí trên bản đồ",
   avatarUrl: "Ảnh đại diện",
   privateFields: "Trường Riêng tư",
+  biographyAiGenerated: "Nhãn AI tạo của tiểu sử",
   type: "Loại quan hệ",
   fromPersonId: "Người thứ nhất",
   toPersonId: "Người thứ hai",
@@ -49,6 +50,8 @@ export function formatChangeValue(
       return genderLabel[value as Gender] ?? String(value);
     case "isDeceased":
       return value ? "Đã mất" : "Còn sống";
+    case "biographyAiGenerated":
+      return value ? "Có (chưa kiểm tra)" : "Đã kiểm tra";
     case "birthDate":
       return isPartialDate(value) ? (formatPartialDate(value) ?? "(trống)") : String(value);
     case "deathDate":

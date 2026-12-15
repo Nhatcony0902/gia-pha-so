@@ -296,6 +296,8 @@ export interface PersonSidebarDetail extends PersonNode {
   /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
   addressLocation: GeoPoint | null;
   biography: string | null;
+  /** Tiểu sử có phần do AI viết, chưa được xác nhận: hiện nhãn "AI tạo" (LMS-015). */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   /**
@@ -367,6 +369,8 @@ export type PersonUpdateInput = Partial<{
   /** Vị trí của địa chỉ trên bản đồ. Riêng tư cùng địa chỉ. */
   addressLocation: GeoPoint | null;
   biography: string | null;
+  /** true khi lưu bản nháp AI; người sửa hồ sơ xác nhận đã kiểm tra thì gửi false (LMS-015). */
+  biographyAiGenerated: boolean;
   notes: string | null;
   burialPlace: string | null;
   avatarUrl: string | null;
@@ -1221,6 +1225,20 @@ export interface AiAssistRequest {
    * ("2026-12-06T09:00"), có thể chưa lưu.
    */
   event?: { treeId: string; eventId?: string; category?: EventCategory; startAt?: string };
+  /**
+   * Chỉ cho ô tiểu sử (LMS-015): STORY (mặc định) là văn xuôi tự nhiên, PHA_KY là mục phả ký
+   * theo lối gia phả truyền thống.
+   */
+  style?: BiographyStyle;
+}
+
+/** Kiểu bản nháp tiểu sử (LMS-015). */
+export type BiographyStyle = "STORY" | "PHA_KY";
+
+/** Năm hoặc tên riêng trong bản nháp mà không có trong dữ liệu gửi cho AI: cần người đọc kiểm tra. */
+export interface BiographyDraftWarning {
+  kind: "YEAR" | "NAME";
+  text: string;
 }
 
 /** Body của `POST /trees/{treeId}/ai/branch-summary`: tóm tắt nhánh do một người đứng đầu. */
@@ -1242,6 +1260,10 @@ export interface AiQuotaResponse {
 
 export interface AiAssistResponse extends AiQuotaResponse {
   text: string;
+  /** Chỉ ô tiểu sử (LMS-015): năm, tên riêng trong bản viết không có trong dữ liệu gửi cho AI. */
+  warnings?: BiographyDraftWarning[];
+  /** Người này còn sống và dòng họ không chia sẻ chi tiết với AI (ADR-0008): bản viết chỉ dựa trên phần còn lại. */
+  detailsHidden?: boolean;
 }
 
 // ── Trích người và quan hệ từ ảnh, PDF gia phả (Task 21) ─────────────────
@@ -1728,10 +1750,32 @@ export type ChatStreamEvent =
     }
   | { type: "error"; code: string; message: string };
 
+/**
+ * Đồng ý dùng AI của một gia phả (LMS-023, ADR-0008). Chỉ trưởng họ (OWNER) đổi được.
+ * Chưa bật thì chatbot và các tính năng AI đọc dữ liệu gia phả trả `403 AI_CONSENT_REQUIRED`.
+ */
+export interface AiSettings {
+  enabled: boolean;
+  /** Lúc trưởng họ bật (ISO), null nếu đang tắt. */
+  enabledAt: string | null;
+  /** false (mặc định): ẩn nghề nghiệp, nơi ở, liên hệ, tiểu sử, ngày sinh cụ thể của người còn sống với AI. */
+  shareLivingDetails: boolean;
+  /** Người đang xem là trưởng họ, được bật/tắt. */
+  canManage: boolean;
+}
+
+/** Body của `PUT /trees/{treeId}/chat/settings`. Tắt AI thì xóa luôn embedding của gia phả. */
+export interface UpdateAiSettingsRequest {
+  enabled: boolean;
+  shareLivingDetails?: boolean;
+}
+
 export interface ChatContextResponse {
   treeName: string;
   /** Máy chủ đã cấu hình LLM chưa. */
   available: boolean;
+  /** Trưởng họ đã đồng ý dùng AI cho gia phả này chưa (LMS-023). */
+  ai: AiSettings;
   /** Hồ sơ gắn với tài khoản trong gia phả này ("tôi"), null nếu chưa gắn. */
   me: { personId: string; name: string } | null;
   /**

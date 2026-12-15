@@ -236,6 +236,12 @@ model FamilyTree {
   /// Cài đặt quy tắc gia phả (RuleSettings): chỉ lưu mức và tham số khác mặc định.
   ruleSettings          Json?
   ruleSettingsUpdatedAt DateTime?
+  /// Trưởng họ đã đồng ý gửi dữ liệu gia phả sang dịch vụ AI (Gemini) lúc nào. Null: AI tắt (LMS-023, ADR-0008)
+  aiEnabledAt           DateTime?
+  /// Người đã bật AI. Không đặt khóa ngoại để xóa tài khoản không ảnh hưởng gia phả
+  aiEnabledById         String?
+  /// false: ẩn nghề nghiệp, nơi ở, tiểu sử, ngày sinh cụ thể của người còn sống trước khi gửi sang AI
+  aiShareLivingDetails  Boolean            @default(false)
   /// Người tạo luôn là OWNER duy nhất của gia phả.
   createdById           String
   createdAt             DateTime           @default(now())
@@ -901,54 +907,56 @@ model ChangeOp {
 }
 
 model Person {
-  id                String             @id @default(cuid())
-  fullName          String
-  preferredName     String?
+  id                   String             @id @default(cuid())
+  fullName             String
+  preferredName        String?
   /// Bắt buộc, không có giá trị mặc định.
-  gender            Gender
+  gender               Gender
   /// Ngày sinh tách năm, tháng, ngày: chỉ năm, năm và tháng, hoặc đầy đủ. Có ngày thì có tháng,
   /// có tháng thì có năm.
-  birthYear         Int?
-  birthMonth        Int?
-  birthDay          Int?
-  birthPlace        String?
-  isDeceased        Boolean            @default(false)
+  birthYear            Int?
+  birthMonth           Int?
+  birthDay             Int?
+  birthPlace           String?
+  isDeceased           Boolean            @default(false)
   /// Thông tin về mất (ngày mất, nơi mất, nơi an táng) chỉ có khi isDeceased.
   /// Ngày mất lưu theo lịch người dùng nhập (deathCalendar); năm, tháng, ngày tính theo lịch đó.
   /// Ngày giỗ và ngày dương lịch tương ứng tính ra từ đây.
-  deathCalendar     DeathCalendar?
-  deathYear         Int?
-  deathMonth        Int?
-  deathDay          Int?
+  deathCalendar        DeathCalendar?
+  deathYear            Int?
+  deathMonth           Int?
+  deathDay             Int?
   /// Tháng nhuận, chỉ khi deathCalendar = LUNAR và có tháng.
-  deathLeap         Boolean            @default(false)
-  deathPlace        String?
-  hometown          String?
-  occupation        String?
-  title             String?
-  phone             String?
-  email             String?
-  address           String?
+  deathLeap            Boolean            @default(false)
+  deathPlace           String?
+  hometown             String?
+  occupation           String?
+  title                String?
+  phone                String?
+  email                String?
+  address              String?
   /// Vị trí của địa chỉ trên bản đồ: có cả hai tọa độ hoặc không có. Riêng tư cùng "address".
-  addressLatitude   Float?
-  addressLongitude  Float?
-  biography         String?
-  notes             String?
-  burialPlace       String?
-  avatarUrl         String?
-  avatarPublicId    String?
+  addressLatitude      Float?
+  addressLongitude     Float?
+  biography            String?
+  /// Tiểu sử có phần do AI viết, chưa được người sửa hồ sơ xác nhận (LMS-015). Hồ sơ hiện nhãn "AI tạo".
+  biographyAiGenerated Boolean            @default(false)
+  notes                String?
+  burialPlace          String?
+  avatarUrl            String?
+  avatarPublicId       String?
   /// Khóa các trường hồ sơ Riêng tư. Chỉ người sửa được hồ sơ mới thấy giá trị của chúng.
-  privateFields     String[]           @default([])
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  familyTrees       FamilyTreePerson[]
-  relationshipsFrom Relationship[]     @relation("RelationshipFrom")
-  relationshipsTo   Relationship[]     @relation("RelationshipTo")
-  assets            Asset[]
-  memberships       Membership[]
-  invitations       Invitation[]
-  embedding         PersonEmbedding?
-  milestoneEvents   FamilyEvent[]
+  privateFields        String[]           @default([])
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  familyTrees          FamilyTreePerson[]
+  relationshipsFrom    Relationship[]     @relation("RelationshipFrom")
+  relationshipsTo      Relationship[]     @relation("RelationshipTo")
+  assets               Asset[]
+  memberships          Membership[]
+  invitations          Invitation[]
+  embedding            PersonEmbedding?
+  milestoneEvents      FamilyEvent[]
 
   @@index([fullName])
 }

@@ -16,6 +16,7 @@ import type {
 import { OWNER_ONLY, TreeAccessService } from "../access/tree-access.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { ChatModel } from "./agent.js";
+import { snapshotForAi } from "./ai-privacy.js";
 import { biographyFacts, branchFacts, eventFacts, treeFacts } from "./assist-tree.js";
 import {
   AssistInputError,
@@ -24,6 +25,7 @@ import {
   cleanAssistOutput,
   type AssistPrompt,
 } from "./assist.js";
+import { checkDraft } from "./biography-check.js";
 import { ChatService, describeChatError } from "./chat.service.js";
 import { FamilyGraph } from "./family-graph.js";
 import {
@@ -31,24 +33,39 @@ import {
   WEB_RETRY,
   classifyGeminiError,
   logError,
+  streamWithTimeout,
   withModelFallback,
 } from "./retry.js";
 import { loadTreeSnapshot, viewerFromAccess } from "./tree-snapshot.js";
 
-/** Gọi model một lượt (không tool) và gom chữ trả về. Bỏ phần "thought". */
-export async function generateText(model: ChatModel, modelName: string, prompt: AssistPrompt) {
-  const stream = await model.generateContentStream({
-    model: modelName,
-    contents: [{ role: "user", parts: [{ text: prompt.userText }] }],
-    config: {
-      systemInstruction: prompt.systemInstruction,
-      temperature: prompt.temperature,
-    },
-  });
+/**
+ * Gọi model một lượt (không tool) và gom chữ trả về. Bỏ phần "thought". Mỗi bước chờ tối đa
+ * `timeoutMs`, quá hạn thì ném GeminiTimeoutError để withModelFallback thử lại (LMS-016).
+ */
+export async function generateText(
+  model: ChatModel,
+  modelName: string,
+  prompt: AssistPrompt,
+  timeoutMs: number | undefined = WEB_RETRY.timeoutMs,
+) {
   let text = "";
-  for await (const chunk of stream)
-    for (const part of chunk.candidates?.[0]?.content?.parts ?? [])
-      if (part.text && !part.thought) text += part.text;
+  await streamWithTimeout(
+    (abortSignal) =>
+      model.generateContentStream({
+        model: modelName,
+        contents: [{ role: "user", parts: [{ text: prompt.userText }] }],
+        config: {
+          systemInstruction: prompt.systemInstruction,
+          temperature: prompt.temperature,
+          abortSignal,
+        },
+      }),
+    (chunk) => {
+      for (const part of chunk.candidates?.[0]?.content?.parts ?? [])
+        if (part.text && !part.thought) text += part.text;
+    },
+    timeoutMs,
+  );
   return text;
 }
 
@@ -88,14 +105,18 @@ export class AssistService {
   /** Người ngoài gia phả nhận 404 (TreeAccessService), như mọi API của gia phả. */
   protected async treeData(userId: string, treeId: string): Promise<AssistTreeData> {
     const access = await this.access.load(treeId, userId);
+    // Đọc dữ liệu gia phả để gửi sang AI: trưởng họ phải đã bật AI (LMS-023).
+    const settings = await this.chat.requireAiEnabled(treeId);
     const viewer = viewerFromAccess(access);
-    const [snapshot, tree] = await Promise.all([
+    const [loaded, tree] = await Promise.all([
       loadTreeSnapshot(this.prisma, treeId, viewer),
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
         select: { originPlace: true, originStory: true },
       }),
     ]);
+    // Ẩn chi tiết người còn sống theo cài đặt của gia phả (ADR-0008).
+    const snapshot = snapshotForAi(loaded, settings, access.membership.personId);
     const graph = new FamilyGraph(snapshot, {
       treeId,
       userId,
@@ -105,8 +126,14 @@ export class AssistService {
     return { access, graph, tree };
   }
 
-  /** Dữ liệu gia phả cho ô đang viết, kiểm quyền trước khi trừ lượt. */
-  private async factsFor(userId: string, request: AiAssistRequest) {
+  /**
+   * Dữ liệu gia phả cho ô đang viết, kiểm quyền trước khi trừ lượt. `detailsHidden`: người được
+   * viết tiểu sử còn sống và dòng họ không chia sẻ chi tiết với AI (ADR-0008).
+   */
+  private async factsFor(
+    userId: string,
+    request: AiAssistRequest,
+  ): Promise<{ facts: string[]; detailsHidden?: boolean }> {
     if (request.person) {
       if (request.field !== "biography")
         throw new BadRequestException({
@@ -121,7 +148,10 @@ export class AssistService {
           code: "PROFILE_EDIT_FORBIDDEN",
           message: "Bạn không sửa được hồ sơ này nên không soạn được tiểu sử cho nó.",
         });
-      return biographyFacts(graph, request.person.personId);
+      return {
+        facts: biographyFacts(graph, request.person.personId),
+        detailsHidden: Boolean(graph.person(request.person.personId).detailsHidden),
+      };
     }
     if (request.tree) {
       if (request.field !== "treeDescription" && request.field !== "originStory")
@@ -133,7 +163,7 @@ export class AssistService {
       // Trang Tổng quan chỉ trưởng họ sửa được.
       if (!access.isOwner)
         throw new ForbiddenException({ code: "TREE_OWNER_REQUIRED", message: OWNER_ONLY });
-      return treeFacts(graph, tree);
+      return { facts: treeFacts(graph, tree) };
     }
     if (request.event) {
       if (request.field !== "eventDescription")
@@ -143,15 +173,17 @@ export class AssistService {
         });
       // Thành viên nào cũng xem được các dữ liệu này (trang Sự kiện, Hỏi đáp AI), đã lọc theo quyền.
       const { graph } = await this.treeData(userId, request.event.treeId);
-      return eventFacts(graph, {
-        title: request.context?.title ?? "",
-        description: request.text ?? "",
-        category: request.event.category ?? null,
-        start: request.event.startAt ?? null,
-        eventId: request.event.eventId ?? null,
-      });
+      return {
+        facts: eventFacts(graph, {
+          title: request.context?.title ?? "",
+          description: request.text ?? "",
+          category: request.event.category ?? null,
+          start: request.event.startAt ?? null,
+          eventId: request.event.eventId ?? null,
+        }),
+      };
     }
-    return [];
+    return { facts: [] };
   }
 
   /** Số lượt còn lại hôm nay, để khung AI viết giúp hiện ngay khi mở (không trừ lượt). */
@@ -161,7 +193,7 @@ export class AssistService {
 
   async assist(userId: string, request: AiAssistRequest): Promise<AiAssistResponse> {
     // Đọc dữ liệu trước khi trừ lượt: không có quyền thì không mất lượt.
-    const facts = await this.factsFor(userId, request);
+    const { facts, detailsHidden } = await this.factsFor(userId, request);
     const prompt = this.prompt(() => buildAssistPrompt(request, facts));
     const source = request.person
       ? " (dữ liệu một người)"
@@ -170,7 +202,24 @@ export class AssistService {
         : request.event
           ? ` (dữ liệu sự kiện, ${facts.length} dữ kiện)`
           : "";
-    return this.generate(userId, prompt, `assist field=${request.field} action=${request.action}${source}`);
+    const result = await this.generate(
+      userId,
+      prompt,
+      `assist field=${request.field} action=${request.action}${request.style ? ` style=${request.style}` : ""}${source}`,
+    );
+    if (request.field !== "biography") return result;
+    // Tiểu sử (LMS-015): năm, tên riêng không có trong dữ liệu đã gửi thì cảnh báo để kiểm tra.
+    const warnings = checkDraft(result.text, [
+      ...facts,
+      ...Object.values(request.context ?? {}),
+      request.text,
+      request.instruction,
+    ]);
+    return {
+      ...result,
+      ...(warnings.length ? { warnings } : {}),
+      ...(detailsHidden ? { detailsHidden: true } : {}),
+    };
   }
 
   /** Tóm tắt nhánh của một người: thành viên nào cũng xem được, dữ liệu lọc theo quyền xem. */

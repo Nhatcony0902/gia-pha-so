@@ -1,4 +1,5 @@
 import type {
+  AiSettings,
   ChatAbout,
   ChatContextResponse,
   ChatConversationDetail,
@@ -7,6 +8,7 @@ import type {
   ChatFeedbackValue,
   ChatRequest,
   ChatStreamEvent,
+  UpdateAiSettingsRequest,
 } from "@family-tree/shared-types";
 import {
   ApiError,
@@ -24,6 +26,13 @@ export const getChatContext = (treeId: string, about?: ChatAbout | null) =>
   apiGet<ChatContextResponse>(
     `/trees/${treeId}/chat${about ? `?about=${encodeURIComponent(aboutParam(about))}` : ""}`,
   );
+
+/** Trưởng họ bật/tắt trợ lý AI cho gia phả (LMS-023). */
+export const updateAiSettings = (treeId: string, body: UpdateAiSettingsRequest) =>
+  apiRequest<AiSettings>(`/trees/${treeId}/chat/settings`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
 
 const conversationsPath = (treeId: string) =>
   `/trees/${treeId}/chat/conversations`;

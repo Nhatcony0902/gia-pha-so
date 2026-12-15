@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { fileURLToPath } from "node:url";
 import type { ChatModel, ContentSearcher } from "../agent.js";
+import { AI_SETTINGS_SELECT, isAiEnabled, snapshotForAi } from "../ai-privacy.js";
 import { ContentIndex, withFileCache } from "../content-search.js";
 import { FamilyGraph } from "../family-graph.js";
 import { createGemini } from "../gemini.js";
@@ -46,7 +47,19 @@ export async function createSession(
         await resolveAskContext(prisma, email, treeId),
       );
       const context = data.context;
-      const graph = new FamilyGraph(data.snapshot, context);
+      // Cùng luật riêng tư với server (LMS-023): gia phả chưa bật AI thì không gửi dữ liệu đi.
+      const settings = await prisma.familyTree.findUniqueOrThrow({
+        where: { id: context.treeId },
+        select: AI_SETTINGS_SELECT,
+      });
+      if (!isAiEnabled(settings))
+        throw new Error(
+          `Gia phả ${context.treeId} chưa bật trợ lý AI. Trưởng họ bật trên trang Hỏi đáp AI, hoặc chạy lại npm run db:seed với dữ liệu mẫu.`,
+        );
+      const graph = new FamilyGraph(
+        snapshotForAi(data.snapshot, settings, context.mePersonId),
+        context,
+      );
       let contentIndex: ContentSearcher | null = null;
       if (options.noSearch) contentIndex = null;
       else if (fileCached) {

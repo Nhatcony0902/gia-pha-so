@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
 import {
+  IsBoolean,
   IsIn,
   IsObject,
   IsOptional,
@@ -12,6 +13,7 @@ import type {
   AiAssistAction,
   AiAssistField,
   AiExtractFileType,
+  BiographyStyle,
   ChatAboutKind,
   ChatFileKind,
   ChatImageMimeType,
@@ -220,6 +222,11 @@ export class AiAssistDto {
   @ValidateNested()
   @Type(() => AssistEventDto)
   event?: AssistEventDto;
+
+  /** Chỉ cho ô tiểu sử (LMS-015). */
+  @IsOptional()
+  @IsIn(["STORY", "PHA_KY"], { message: "Kiểu tiểu sử phải là STORY hoặc PHA_KY" })
+  style?: BiographyStyle;
 }
 
 const fileMessage = { message: "File gửi lên không hợp lệ" };
@@ -281,4 +288,12 @@ export class ChatFeedbackDto {
   @IsOptional()
   @IsIn(["up", "down"], { message: "Phản hồi phải là up hoặc down" })
   value!: "up" | "down" | null;
+}
+
+const settingsMessage = { message: "Cài đặt AI không hợp lệ" };
+
+/** Body của `PUT /trees/:treeId/chat/settings` (LMS-023). */
+export class UpdateAiSettingsDto {
+  @IsBoolean(settingsMessage) enabled!: boolean;
+  @IsOptional() @IsBoolean(settingsMessage) shareLivingDetails?: boolean;
 }

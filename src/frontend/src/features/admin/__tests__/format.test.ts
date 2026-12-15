@@ -34,10 +34,10 @@ describe("formatBytes", () => {
 });
 
 describe("actionLabel", () => {
-  it("có nhãn cho hành động quản trị và nhật ký gia phả, mã lạ vẫn đọc được", () => {
+  it("có nhãn cho hành động quản trị và tài khoản tự xóa, mã lạ hiện “Hành động khác”", () => {
     assert.equal(actionLabel("ADMIN_TREE_SUSPEND"), "Khóa gia phả");
-    assert.equal(actionLabel("MEMBER_UNLINKED"), "Gỡ liên kết hồ sơ");
-    assert.equal(actionLabel("SOMETHING_NEW"), "Something new");
+    assert.equal(actionLabel("ACCOUNT_DELETED"), "Tài khoản tự xóa");
+    assert.equal(actionLabel("SOMETHING_NEW"), "Hành động khác");
     assert.equal(isAdminAction("ADMIN_USER_RESTORE"), true);
     assert.equal(isAdminAction("GRANT_ADDED"), false);
   });

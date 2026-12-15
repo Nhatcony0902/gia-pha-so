@@ -56,6 +56,8 @@ export type SnapshotPerson = {
    * Không được thấy thì các giá trị đó đã bị xóa khỏi ảnh chụp từ lúc tải.
    */
   canSeePrivate: boolean;
+  /** Người còn sống bị ẩn chi tiết trước khi gửi sang AI (ai-privacy.ts, LMS-023). */
+  detailsHidden?: boolean;
 };
 
 /**
