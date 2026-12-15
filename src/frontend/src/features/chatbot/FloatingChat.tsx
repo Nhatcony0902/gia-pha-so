@@ -13,7 +13,13 @@ import {
   useState,
   type PointerEvent,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "react-router-dom";
+import { Select, type SelectOption } from "../../components/ui/Select";
+import { useActiveTree } from "../../components/navigation/useActiveTree";
+import { listConversations } from "./api";
+import { conversationTime } from "./chat-format";
+import { conversationsKey } from "./ConversationList";
 import {
   BUBBLE_SIZE,
   clampBubble,
@@ -34,6 +40,9 @@ const headerButtonClass =
 
 const viewport = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
 
+/** Giá trị của mục "Cuộc hội thoại mới" trong ô chọn (id cuộc trò chuyện không bao giờ trùng). */
+const NEW_CONVERSATION = "__new__";
+
 /**
  * Bong bóng Hỏi đáp AI nổi trên mọi trang của gia phả (trừ chính trang Hỏi đáp AI). Kéo thả tự do,
  * nhớ vị trí; bấm để mở khung chat cạnh bong bóng. Khung chat dùng chung phiên với trang Hỏi đáp AI.
@@ -42,7 +51,9 @@ export function FloatingChat() {
   const session = useChatSession();
   const onTree = useMatch("/trees/:treeId/*");
   const onChatPage = useMatch("/trees/:treeId/chat");
-  if (!session || !onTree || onChatPage) return null;
+  // Gia phả công khai mà mình không phải thành viên: không có Hỏi đáp AI.
+  const { tree } = useActiveTree();
+  if (!session || !onTree || onChatPage || !tree) return null;
   return <FloatingChatView session={session} />;
 }
 
@@ -78,10 +89,16 @@ function FloatingChatView({ session }: { session: ChatSession }) {
     if (panelOpen) setUnread(false);
   }, [panelOpen]);
 
+  // Đang ở trang hồ sơ một người: mở bong bóng là hỏi về người đó.
+  const onPerson = useMatch("/trees/:treeId/persons/:personId");
+  const pagePersonId = onPerson?.params.personId;
   const open = useCallback(() => {
-    session.ensureReady();
+    const aboutHere =
+      pagePersonId && pagePersonId !== "new" ? { kind: "person" as const, id: pagePersonId } : null;
+    const already = session.about?.kind === "person" && session.about.id === aboutHere?.id;
+    if (!aboutHere || already || !session.askAbout(aboutHere)) session.ensureReady();
     setPanelOpen(true);
-  }, [session, setPanelOpen]);
+  }, [session, setPanelOpen, pagePersonId]);
   const close = useCallback(() => {
     speech.stop();
     setPanelOpen(false);
@@ -145,7 +162,7 @@ function FloatingChatView({ session }: { session: ChatSession }) {
             open();
           }}
           style={{ left: point.x, top: point.y, width: BUBBLE_SIZE, height: BUBBLE_SIZE }}
-          className={`fixed z-40 grid cursor-pointer touch-none place-items-center rounded-full border-2 border-white bg-accent text-[#182b27] shadow-[0_8px_24px_rgba(4,15,13,0.28)] select-none hover:bg-[#e6bd77] ${dragPoint ? "cursor-grabbing" : ""}`}
+          className={`fixed z-40 grid cursor-pointer touch-none place-items-center rounded-full border-2 border-white bg-accent text-on-accent shadow-[0_8px_24px_rgba(4,15,13,0.28)] select-none hover:bg-[#e6bd77] ${dragPoint ? "cursor-grabbing" : ""}`}
           aria-label={
             chat.streaming
               ? "Mở Hỏi đáp AI (đang trả lời)"
@@ -189,6 +206,30 @@ function ChatPanel({
   const panelRef = useRef<HTMLElement>(null);
   const box = panelBox(bubble, size);
   const { chat, speech, treeId } = session;
+  const client = useQueryClient();
+  const conversations = useQuery({
+    queryKey: conversationsKey(treeId),
+    queryFn: () => listConversations(treeId),
+  });
+  const listed = conversations.data?.conversations;
+  // Câu đầu của cuộc mới vừa được lưu: tải lại danh sách để cuộc đó có trong ô chọn.
+  useEffect(() => {
+    if (chat.conversationId && listed && !listed.some((c) => c.id === chat.conversationId))
+      void client.invalidateQueries({ queryKey: conversationsKey(treeId) });
+  }, [chat.conversationId, listed, client, treeId]);
+  const selectedConversation = chat.conversationId ?? NEW_CONVERSATION;
+  const conversationOptions: SelectOption<string>[] = [
+    { value: NEW_CONVERSATION, label: "Cuộc hội thoại mới", icon: MessageSquarePlus },
+    ...(listed ?? []).map((c) => ({
+      value: c.id,
+      label: c.title,
+      description: conversationTime(c.updatedAt),
+    })),
+    // Cuộc đang mở chưa kịp có trong danh sách: vẫn hiện đúng là đang ở cuộc này.
+    ...(chat.conversationId && !listed?.some((c) => c.id === chat.conversationId)
+      ? [{ value: chat.conversationId, label: "Cuộc trò chuyện hiện tại" }]
+      : []),
+  ];
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -196,6 +237,19 @@ function ChatPanel({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  // Bấm ra ngoài khung thì đóng. Bỏ qua hộp thoại khác đang mở từ khung chat (chụp ảnh, xác nhận…)
+  // vì chúng nằm ngoài khung (portal) nhưng vẫn là một phần của thao tác chat.
+  useEffect(() => {
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (panelRef.current?.contains(target)) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      onClose();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [onClose]);
   // Mở khung thì đưa con trỏ vào ô hỏi, trừ trên điện thoại (sẽ bật bàn phím che mất khung).
   const ready = Boolean(context.data);
@@ -212,29 +266,27 @@ function ChatPanel({
       role="dialog"
       aria-label="Hỏi đáp AI"
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
-      className={`fixed z-40 grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden border border-border-default bg-surface-page text-ink shadow-[0_16px_48px_rgba(4,15,13,0.28)] ${box.fullscreen ? "" : "rounded-2xl"}`}
+      // grid-cols-[minmax(0,1fr)]: cột mặc định (auto) nở theo nội dung dài, đẩy nút Đóng ra ngoài khung.
+      className={`fixed z-40 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden border border-border-default bg-surface-page text-ink shadow-[0_16px_48px_rgba(4,15,13,0.28)] ${box.fullscreen ? "" : "rounded-2xl"}`}
     >
-      <header className="flex items-center gap-1 border-b border-border-default bg-surface-soft py-1.5 pr-1.5 pl-3">
-        <Sparkles size={16} className="shrink-0 text-accent-deep" />
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate font-display text-sm font-semibold">Hỏi đáp AI</p>
-          {context.data && (
-            <p className="m-0 truncate text-xs text-ink-muted">{context.data.treeName}</p>
-          )}
-        </div>
-        <button
-          type="button"
-          className={headerButtonClass}
-          onClick={() => {
+      <header className="relative z-10 flex items-center gap-1 border-b border-border-default bg-surface-soft py-1.5 pr-1.5 pl-3">
+        <Sparkles size={16} className="mr-1.5 shrink-0 text-accent-deep" />
+        {/* inline: danh sách nằm trong khung, bấm chọn không bị tính là bấm ra ngoài (đóng khung). */}
+        <Select
+          inline
+          size="sm"
+          label="Chọn cuộc trò chuyện"
+          className="min-w-0 flex-1"
+          value={selectedConversation}
+          options={conversationOptions}
+          disabled={chat.streaming}
+          onChange={(value) => {
+            if (value === selectedConversation) return;
             speech.stop();
-            session.startNew();
+            if (value === NEW_CONVERSATION) session.startNew();
+            else void session.openConversation(value);
           }}
-          disabled={chat.messages.length === 0 && !session.about}
-          aria-label="Cuộc trò chuyện mới"
-          title="Cuộc trò chuyện mới"
-        >
-          <MessageSquarePlus size={16} />
-        </button>
+        />
         <button
           type="button"
           className={headerButtonClass}

@@ -1,5 +1,4 @@
 import type { DraftChanges, FamilyTreeGraph } from "@family-tree/shared-types";
-import { isDiagramDetailField } from "@family-tree/shared-types/diagram";
 import { useTreePersons } from "../drafts/view";
 import {
   useCallback,
@@ -19,6 +18,7 @@ import type {
   SunburstView,
 } from "./chart-types";
 import { ExportDialog } from "./ExportDialog";
+import type { TreeDirection } from "./layout";
 import {
   DiagramToolbar,
   filtersActive,
@@ -127,7 +127,8 @@ export function FamilyDiagram({
 }) {
   const { preferences, update } = useDiagramPreferences();
   const model = useMemo(() => buildFamilyModel(graph), [graph]);
-  const needsDetails = preferences.fields.some(isDiagramDetailField);
+  // Phần đầu thẻ luôn có email (nằm trong hồ sơ đầy đủ), nên sơ đồ cây luôn cần tải hồ sơ.
+  const needsDetails = true;
   const persons = useTreePersons(treeId, needsDetails && preferences.chart === "tree");
   const details = useMemo(
     () => new Map((persons.data?.persons ?? []).map((person) => [person.id, person])),
@@ -138,6 +139,8 @@ export function FamilyDiagram({
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<DiagramFilters>(NO_FILTERS);
   const [focus, setFocus] = useState(false);
+  // Không lưu: mỗi lần mở trang đều bắt đầu với cây dọc.
+  const [treeDirection, setTreeDirection] = useState<TreeDirection>("vertical");
   const [centerRequest, setCenterRequest] = useState<ChartProps["centerRequest"]>(null);
 
   const hidden = useMemo(() => hiddenByCollapse(model, view.collapsed), [model, view.collapsed]);
@@ -267,6 +270,19 @@ export function FamilyDiagram({
     if (selectedId && hidden.has(selectedId)) reveal(selectedId);
   }, [selectedId, hidden, reveal]);
 
+  // Định vị thẻ của tôi: chỉ khi tài khoản đã gắn với một người có trong cây đang xem. Người đó
+  // đang bị thu gọn thì mở nhánh ra rồi đưa vào giữa.
+  const myPersonId = kinship.linked && kinship.meId && model.people.has(kinship.meId) ? kinship.meId : null;
+  const locateMe = myPersonId ? () => reveal(myPersonId) : undefined;
+
+  // Thẻ của chính mình ghi từ gọi SELF của bộ xưng hô (mặc định "tôi"), như mọi người khác.
+  const selfCall = terms.term("SELF");
+  const { callOf: kinshipCallOf, meId: kinshipMeId } = kinship;
+  const callOf = useCallback(
+    (personId: string) => (personId === kinshipMeId ? selfCall : kinshipCallOf(personId)),
+    [kinshipCallOf, kinshipMeId, selfCall],
+  );
+
   const viewRef = useRef<ChartViewSnapshot | null>(null);
   const chartProps: ChartProps = {
     treeId,
@@ -275,9 +291,10 @@ export function FamilyDiagram({
     branches,
     generationBranches,
     preferences,
+    treeDirection,
     details,
     showKinship,
-    callOf: kinship.callOf,
+    callOf,
     meId: kinship.meId,
     highlight,
     selectedId,
@@ -288,6 +305,12 @@ export function FamilyDiagram({
     onSetBranches: setBranches,
     onToggleGeneration: toggleGeneration,
     centerRequest,
+    onLocateMe: locateMe,
+    focusControl: {
+      active: focus && Boolean(selectedId),
+      enabled: Boolean(selectedId),
+      onToggle: () => setFocus((current) => !current),
+    },
     terms,
     viewRef,
     draft: draftChanges,
@@ -319,6 +342,8 @@ export function FamilyDiagram({
     onToggleBranch: noop,
     onSetBranches: noop,
     centerRequest: null,
+    onLocateMe: undefined,
+    focusControl: undefined,
   };
   delete exportProps.viewRef;
   const startExport = () => {
@@ -341,14 +366,13 @@ export function FamilyDiagram({
         }}
         filters={filters}
         onFiltersChange={setFilters}
-        focus={focus}
-        onFocusChange={setFocus}
-        canFocus={Boolean(selectedId)}
         meView={view.meView}
         onMeViewChange={(meView) => setView((current) => ({ ...current, meView }))}
         canMeView={kinship.linked}
         panelOpen={panelOpen}
         onPanelToggle={onPanelToggle}
+        treeDirection={treeDirection}
+        onTreeDirectionChange={setTreeDirection}
       />
       <div className="relative min-h-0 min-w-0 overflow-hidden">
         <Chart {...chartProps} />
@@ -357,9 +381,12 @@ export function FamilyDiagram({
         <ExportDialog
           treeName={graph.tree.name}
           chart={preferences.chart}
+          treeDirection={treeDirection}
           {...(exportView.sunburst ? { sunburst: exportView.sunburst } : {})}
           preparing={needsDetails && preferences.chart === "tree" && persons.isLoading}
-          renderChart={(exportMode) => <Chart {...exportProps} exportMode={exportMode} />}
+          renderChart={(exportMode, direction) => (
+            <Chart {...exportProps} treeDirection={direction} exportMode={exportMode} />
+          )}
           onClose={() => setExportView(null)}
         />
       )}

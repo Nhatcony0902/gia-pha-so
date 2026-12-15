@@ -1,5 +1,6 @@
 import type { AuthResponse } from "@family-tree/shared-types";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { GoogleLogin } from "@react-oauth/google";
 import {
   ArrowLeft,
@@ -26,6 +27,8 @@ import { useNotifications } from "../app/providers/NotificationProvider";
 import logo from "../assets/images/logo.svg";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { ApiError, publicApi } from "../lib/api/client";
+import { pickStartTree } from "../components/navigation/useActiveTree";
+import { getTrees } from "../features/family-tree/api";
 import { formInputClass } from "../lib/ui-classes";
 
 type Mode = "login" | "register" | "forgot-password";
@@ -74,7 +77,7 @@ const formClass = "grid gap-4";
 /** Cùng kiểu ô nhập (viền, focus) với các form khác của ứng dụng. */
 const inputClass = `${formInputClass} text-[0.95rem]`;
 const submitClass =
-  "mt-1 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-accent bg-accent px-4 text-[0.95rem] font-bold text-[#182b27] transition-colors hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-55";
+  "mt-1 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-accent bg-accent px-4 text-[0.95rem] font-bold text-on-accent transition-colors hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-55";
 
 function Heading({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -228,11 +231,11 @@ function Brand({ tone = "dark" }: { tone?: "dark" | "light" }) {
 /** Nửa bên trái: panel thương hiệu nền xanh đậm, tách hẳn với form nền trắng. Chỉ hiện trên màn hình rộng. */
 function Showcase() {
   return (
-    <aside className="relative hidden overflow-hidden bg-[#1c372f] text-white lg:flex lg:flex-col lg:p-12 xl:px-16">
+    <aside className="relative hidden overflow-hidden bg-ink text-white lg:flex lg:flex-col lg:p-12 xl:px-16">
       {/* Logo sát phần giới thiệu; dòng bản quyền nằm cuối panel. */}
       <div
         aria-hidden
-        className="absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(215,169,93,0.22),transparent_42%),radial-gradient(circle_at_90%_95%,rgba(82,121,110,0.55),transparent_50%)]"
+        className="absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(215,169,93,0.22),transparent_42%),radial-gradient(circle_at_90%_95%,color-mix(in_srgb,var(--color-focus)_55%,transparent),transparent_50%)]"
       />
       <FamilyTreeArt tone="dark" className="absolute -right-10 -bottom-4 w-[30rem] opacity-80" />
       <div className="relative">
@@ -278,6 +281,9 @@ export function AuthPage() {
   const { isAuthenticated, isInitializing, acceptSession } = useAuth();
   const notifications = useNotifications();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  /** Vừa đăng nhập xong, đang chọn trang để mở: chưa chuyển trang theo nhánh "đã đăng nhập". */
+  const [finishing, setFinishing] = useState(false);
   const [registerEmail, setRegisterEmail] = useState<string | null>(null);
   const [resetEmail, setResetEmail] = useState<string | null>(null);
   const [resetToken, setResetToken] = useState<string | null>(null);
@@ -308,10 +314,25 @@ export function AuthPage() {
   };
   const returnTo = params.get("returnTo");
   const safeReturnTo = returnTo?.startsWith("/") && !returnTo.startsWith("//") ? returnTo : null;
-  const finishLogin = (result: AuthResponse, message: string) => {
+  const finishLogin = async (result: AuthResponse, message: string) => {
+    setFinishing(true);
     acceptSession(result);
     notifications.toast(message, "success");
-    navigate(safeReturnTo ?? defaultAuthenticatedPath, { replace: true });
+    // Có đường dẫn quay lại (link mời, trang đang mở dở) thì về đúng chỗ đó. "/" là trang chủ mặc
+    // định, coi như không có: mở sẵn một gia phả thay vì dừng ở danh sách.
+    if (safeReturnTo && safeReturnTo !== "/") {
+      navigate(safeReturnTo, { replace: true });
+      return;
+    }
+    let path = defaultAuthenticatedPath;
+    try {
+      const trees = await queryClient.fetchQuery({ queryKey: ["trees"], queryFn: getTrees });
+      const tree = pickStartTree(result.user.id, trees);
+      if (tree) path = `/trees/${tree.id}/overview`;
+    } catch {
+      // Không tải được danh sách gia phả: về trang chủ như trước.
+    }
+    navigate(path, { replace: true });
   };
   // Giữ returnTo khi đổi giữa đăng nhập/đăng ký, để người mở link mời quay lại đúng chỗ.
   const switchMode = (next: Mode) => {
@@ -348,7 +369,7 @@ export function AuthPage() {
     />
   );
 
-  if (!isInitializing && isAuthenticated)
+  if (!isInitializing && isAuthenticated && !finishing)
     return <Navigate to={safeReturnTo ?? defaultAuthenticatedPath} replace />;
 
   let content: ReactNode;

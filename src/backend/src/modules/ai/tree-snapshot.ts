@@ -158,8 +158,6 @@ export type SnapshotAsset = {
   eventTitle: string | null;
   /** Hồ sơ chứa tư liệu (PROFILE), hoặc null. */
   profilePersonId: string | null;
-  /** Người được gắn trong tư liệu (có trong gia phả này). */
-  taggedPersonIds: string[];
   albumIds: string[];
   uploadedByName: string | null;
 };
@@ -374,8 +372,9 @@ export async function loadTreeSnapshot(
     }),
   ]);
   const [events, linked] = await Promise.all([
+    // Ngày sinh, ngày mất đã có trong hồ sơ (đã che Riêng tư); ở đây chỉ sự kiện có người tổ chức.
     prisma.familyEvent.findMany({
-      where: { treeId },
+      where: { treeId, milestone: null },
       orderBy: { startAt: "asc" },
       select: {
         id: true,

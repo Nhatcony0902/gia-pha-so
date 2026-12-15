@@ -1,8 +1,10 @@
 import type { EventCategory } from "@family-tree/shared-types";
 import {
+  Baby,
   Cake,
   CalendarDays,
   Flame,
+  Flower2,
   Heart,
   Landmark,
   MessagesSquare,
@@ -35,6 +37,13 @@ export const categoryIcon: Record<EventCategory, LucideIcon> = {
   BIRTHDAY: Cake,
   MEETING: MessagesSquare,
   OTHER: CalendarDays,
+};
+
+/** Biểu tượng của mọi loại dấu mốc trên dòng thời gian, gồm cả ngày sinh, ngày mất. */
+export const timelineIcon: Record<EventCategory | "BIRTH" | "DEATH", LucideIcon> = {
+  ...categoryIcon,
+  BIRTH: Baby,
+  DEATH: Flower2,
 };
 
 export const categoryTone: Record<EventCategory | "BIRTH" | "DEATH", string> = {

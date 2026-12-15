@@ -16,7 +16,12 @@ export function assertAccountActive(user: { status: AccountStatus }) {
   if (user.status === "SUSPENDED") throw accountSuspended();
 }
 
-export type AccountState = { status: AccountStatus; systemRole: SystemRole };
+export type AccountState = {
+  status: AccountStatus;
+  systemRole: SystemRole;
+  /** Lần đổi/đặt lại mật khẩu gần nhất: access token cấp trước đó bị từ chối. */
+  passwordChangedAt?: Date | null;
+};
 
 /** Thời gian giữ trạng thái tài khoản trong bộ nhớ. Khóa trong cùng tiến trình thì xóa ngay. */
 export const ACCOUNT_CACHE_TTL_MS = 30_000;
@@ -60,7 +65,7 @@ export class AccountStatusService {
     this.cache = new AccountStateCache((userId) =>
       prisma.user.findUnique({
         where: { id: userId },
-        select: { status: true, systemRole: true },
+        select: { status: true, systemRole: true, passwordChangedAt: true },
       }),
     );
   }
@@ -69,7 +74,7 @@ export class AccountStatusService {
     return this.cache.get(userId);
   }
 
-  /** Gọi sau khi khóa, mở khóa tài khoản để có hiệu lực ngay. */
+  /** Gọi sau khi khóa, mở khóa tài khoản hoặc đổi mật khẩu để có hiệu lực ngay. */
   invalidate(userId: string) {
     this.cache.invalidate(userId);
   }

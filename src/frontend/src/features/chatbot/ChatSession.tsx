@@ -44,7 +44,7 @@ export type ChatSession = {
   askAbout: (about: ChatAbout) => boolean;
   panelOpen: boolean;
   setPanelOpen: (open: boolean) => void;
-  /** Hiện hướng dẫn cài giọng đọc tiếng Việt (bấm Đọc / Tự đọc khi máy chưa có giọng). */
+  /** Hiện hướng dẫn cài giọng đọc tiếng Việt (bấm Đọc khi máy chưa có giọng). */
   voiceHint: boolean;
   setVoiceHint: (show: boolean) => void;
 };

@@ -8,14 +8,10 @@ import {
   ArrowRight,
   Ban,
   ChevronRight,
-  Clock3,
   Globe,
-  List,
   Mail,
   MapPin,
-  Network,
   Plus,
-  Sparkles,
   UserPlus,
   UserRound,
   Users,
@@ -31,7 +27,6 @@ import { useActiveTree } from "../components/navigation/useActiveTree";
 import { createTree, getTrees } from "../features/family-tree/api";
 import { TreeFormDialog } from "../features/family-tree/ManagementDialogs";
 import { TreeAvatar } from "../features/family-tree/TreeAvatar";
-import { MapLink } from "../features/location/MapLink";
 import { getMyInvitations, roleLabel } from "../features/sharing/api";
 import {
   compactPrimaryButtonClass,
@@ -97,22 +92,9 @@ function Hero({
   );
 }
 
-const shortcuts: Array<{ view: string; label: string; Icon: LucideIcon }> = [
-  { view: "tree", label: "Cây gia phả", Icon: Network },
-  { view: "members", label: "Thành viên", Icon: List },
-  { view: "timeline", label: "Dòng thời gian", Icon: Clock3 },
-  { view: "chat", label: "Hỏi đáp AI", Icon: Sparkles },
-];
-
-/** Gia phả mở gần nhất, kèm lối tắt vào các trang hay dùng. */
+/** Gia phả mở gần nhất. */
 function ContinuePanel({ tree }: { tree: Entry }) {
   const base = `/trees/${tree.id}`;
-  const tiles = [
-    ...shortcuts.map((item) => ({ ...item, to: `${base}/${item.view}` })),
-    ...(tree.myPersonId
-      ? [{ view: "me", label: "Hồ sơ của bạn", Icon: UserRound, to: `${base}/persons/${tree.myPersonId}` }]
-      : []),
-  ];
   return (
     <section aria-labelledby="continue-title" className="grid gap-3">
       <h2 id="continue-title" className="m-0 text-md font-bold text-ink-subtle">
@@ -121,7 +103,7 @@ function ContinuePanel({ tree }: { tree: Entry }) {
       <div className={`${surfaceCardClass} grid overflow-hidden md:grid-cols-[17rem_minmax(0,1fr)]`}>
         <Link
           to={`${base}/overview`}
-          className="relative block min-h-40 overflow-hidden bg-[linear-gradient(135deg,#dfeae4,#f3ead9)] [&_img]:absolute [&_img]:inset-0 [&_img]:size-full [&_img]:object-cover"
+          className="relative block min-h-40 overflow-hidden bg-[linear-gradient(135deg,var(--color-neutral-300),#f3ead9)] [&_img]:absolute [&_img]:inset-0 [&_img]:size-full [&_img]:object-cover"
           aria-label={`Mở tổng quan ${tree.name}`}
         >
           {tree.coverUrl ? (
@@ -132,10 +114,10 @@ function ContinuePanel({ tree }: { tree: Entry }) {
             </span>
           )}
         </Link>
-        <div className="grid gap-4 p-5">
+        <div className="grid content-center gap-4 p-5">
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-[#e8f0ec] px-2 py-0.5 font-bold text-[#2f5a4c]">
+              <span className="rounded-full bg-neutral-200 px-2 py-0.5 font-bold text-brand-800">
                 {roleLabel[tree.myRole]}
               </span>
               {tree.isSuspended && <SuspendedBadge />}
@@ -147,27 +129,17 @@ function ContinuePanel({ tree }: { tree: Entry }) {
             >
               {tree.name}
             </Link>
-            <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin size={14} /> {tree.originPlace ?? "Chưa cập nhật quê gốc"}
+            <div className="mt-1 grid gap-1 text-sm text-ink-muted">
+              <span className="flex items-center gap-1.5">
+                <MapPin size={14} className="shrink-0" /> {tree.originPlace ?? "Chưa cập nhật quê gốc"}
               </span>
-              {tree.location && <MapLink point={tree.location} />}
-              <span className="inline-flex items-center gap-1.5">
-                <Users size={14} /> {tree.personCount} thành viên
+              <span className="flex items-center gap-1.5">
+                <Users size={14} className="shrink-0" /> {tree.personCount} thành viên
               </span>
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            {tiles.map(({ view, label, Icon, to }) => (
-              <Link
-                key={view}
-                to={to}
-                className="flex items-center gap-2 rounded-lg border border-border-default bg-surface-soft px-3 py-2.5 text-sm font-semibold text-ink-soft no-underline transition-colors hover:border-focus hover:bg-white hover:text-ink"
-              >
-                <Icon size={16} className="shrink-0 text-accent-deep" />
-                <span className="truncate">{label}</span>
-              </Link>
-            ))}
+              <span className="flex items-center gap-1.5">
+                <UserRound size={14} className="shrink-0" /> Người tạo: {tree.createdBy.name}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -225,7 +197,7 @@ function SuspendedBadge() {
 function TreeRow({ tree }: { tree: Entry }) {
   const base = `/trees/${tree.id}`;
   return (
-    <li className="group relative flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-[#f5f8f6]">
+    <li className="group relative flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-neutral-50">
       <TreeAvatar tree={tree} className="size-12 rounded-xl text-lg" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
@@ -241,7 +213,7 @@ function TreeRow({ tree }: { tree: Entry }) {
           {tree.isSuspended && <SuspendedBadge />}
         </div>
         <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-subtle">
-          <span className="font-semibold text-[#2f5a4c]">{roleLabel[tree.myRole]}</span>
+          <span className="font-semibold text-brand-800">{roleLabel[tree.myRole]}</span>
           <span>{tree.originPlace ?? "Chưa cập nhật quê gốc"}</span>
           <span>{tree.personCount} thành viên</span>
           <span>Cập nhật {relativeTime(tree.updatedAt)}</span>
@@ -405,7 +377,7 @@ export function TreesPage() {
                 </div>
               </div>
               {rows.length ? (
-                <ul className="m-0 list-none divide-y divide-[#e7ede9] p-0">
+                <ul className="m-0 list-none divide-y divide-neutral-250 p-0">
                   {rows.map((tree) => (
                     <TreeRow key={tree.id} tree={tree} />
                   ))}

@@ -28,16 +28,16 @@ export class MemoryChatStore implements ChatStorePort {
     return { ...row };
   }
 
-  async findConversation(treeId: string, userId: string, id: string, since: Date) {
+  async findConversation(treeId: string, userId: string, id: string) {
     const row = this.conversations.find(
-      (c) => c.id === id && c.treeId === treeId && c.userId === userId && c.updatedAt >= since,
+      (c) => c.id === id && c.treeId === treeId && c.userId === userId,
     );
     return row ? this.copy(row) : null;
   }
 
-  async listConversations(treeId: string, userId: string, since: Date, limit: number) {
+  async listConversations(treeId: string, userId: string, limit: number) {
     return this.conversations
-      .filter((c) => c.treeId === treeId && c.userId === userId && c.updatedAt >= since)
+      .filter((c) => c.treeId === treeId && c.userId === userId)
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
       .slice(0, limit)
       .map((c) => this.copy(c));
@@ -70,14 +70,6 @@ export class MemoryChatStore implements ChatStorePort {
       if (m.conversationId === id) this.messagesById.delete(key);
   }
 
-  async deleteConversations(treeId: string, userId: string) {
-    const ids = this.conversations
-      .filter((c) => c.treeId === treeId && c.userId === userId)
-      .map((c) => c.id);
-    for (const id of ids) await this.deleteConversation(id);
-    return ids.length;
-  }
-
   async messages(conversationId: string, last?: number) {
     const rows = [...this.messagesById.values()]
       .filter((m) => m.conversationId === conversationId)
@@ -103,6 +95,7 @@ export class MemoryChatStore implements ChatStorePort {
       replyToId: null,
       persons: null,
       choices: null,
+      photos: null,
       feedback: null,
       createdAt: at,
     });
@@ -121,6 +114,7 @@ export class MemoryChatStore implements ChatStorePort {
       replyToId: input.replyToId,
       persons: input.persons ?? null,
       choices: input.choices ?? null,
+      photos: input.photos ?? null,
       feedback: null,
       createdAt: this.now(),
     });
@@ -136,15 +130,10 @@ export class MemoryChatStore implements ChatStorePort {
     return 1;
   }
 
-  async findAnswer(treeId: string, userId: string, messageId: string, since: Date) {
+  async findAnswer(treeId: string, userId: string, messageId: string) {
     const message = this.messagesById.get(messageId);
     if (!message || message.role !== "ASSISTANT") return null;
-    const conversation = await this.findConversation(
-      treeId,
-      userId,
-      message.conversationId,
-      since,
-    );
+    const conversation = await this.findConversation(treeId, userId, message.conversationId);
     return conversation ? { id: message.id, status: message.status } : null;
   }
 
@@ -173,9 +162,8 @@ export class MemoryChatStore implements ChatStorePort {
     if (attachment === "file") row.files -= 1;
   }
 
-  async deleteExpired(before: Date) {
-    const expired = this.conversations.filter((c) => c.updatedAt < before);
-    for (const c of expired) await this.deleteConversation(c.id);
-    return expired.length;
+  async deleteUsageBefore(day: string) {
+    for (const key of [...this.usageByKey.keys()])
+      if (key.split("|")[1]! < day) this.usageByKey.delete(key);
   }
 }

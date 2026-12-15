@@ -57,7 +57,7 @@ export type LunarDeathDate = {
 
 export type DeathRow = {
   person: BookPerson;
-  /** Mã của người trong họ, null với vợ/chồng. */
+  /** Mã trong sách: của người trong họ, hoặc của dâu/rể ("2.1-1"). */
   code: string | null;
   lunar: LunarDeathDate;
 };
@@ -186,6 +186,11 @@ export class BookModel {
   readonly root: BookPerson;
   readonly members: BookMember[] = [];
   readonly memberById = new Map<string, BookMember>();
+  /**
+   * Mã của dâu/rể (vợ/chồng không phải người trong họ): mã người trong họ kèm thứ tự vợ/chồng,
+   * ví dụ "2.1-1" là vợ/chồng thứ nhất của 2.1. Mã người trong họ không đổi.
+   */
+  readonly partnerCodes = new Map<string, string>();
   private readonly partnerCache = new Map<string, Partner[]>();
 
   constructor(
@@ -342,6 +347,18 @@ export class BookModel {
     );
     for (const member of this.members)
       this.memberById.set(member.person.id, member);
+    // Dâu/rể lấy số thứ tự theo vị trí trong danh sách vợ/chồng ("Vợ 2" là "-2"). Người lấy
+    // hai người trong họ thì giữ mã theo người có mã nhỏ hơn.
+    for (const member of this.members)
+      this.partners(member.person.id).forEach(({ person }, index) => {
+        if (!this.memberById.has(person.id) && !this.partnerCodes.has(person.id))
+          this.partnerCodes.set(person.id, `${member.code}-${index + 1}`);
+      });
+  }
+
+  /** Mã trong cuốn gia phả: mã người trong họ, hoặc mã dâu/rể. Null nếu không có trong sách. */
+  codeOf(id: string) {
+    return this.memberById.get(id)?.code ?? this.partnerCodes.get(id) ?? null;
   }
 
   private member(
@@ -377,11 +394,7 @@ export class BookModel {
     for (const { person } of this.bookPersons()) {
       const lunar = this.lunarDeathDate(person);
       if (lunar)
-        rows.push({
-          person,
-          code: this.memberById.get(person.id)?.code ?? null,
-          lunar,
-        });
+        rows.push({ person, code: this.codeOf(person.id), lunar });
     }
     return rows.sort(
       (a, b) =>

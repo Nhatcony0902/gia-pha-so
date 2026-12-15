@@ -3,6 +3,7 @@ import type {
   AlbumUpdateInput,
   ArchiveAlbum,
   ArchiveAsset,
+  ArchiveDatesResponse,
   ArchiveLimits,
   ArchiveListResponse,
   ArchiveQuery,
@@ -50,16 +51,23 @@ export const placeOf = (target: AssetTarget): AssetPlace =>
 
 // ── Đọc ─────────────────────────────────────────────────────────────────
 
-export function getArchive(treeId: string, query: ArchiveQuery) {
+function queryString(query: ArchiveQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
     if (value !== undefined && value !== null && value !== "")
       params.set(key, String(value));
   const search = params.toString();
-  return apiGet<ArchiveListResponse>(
-    `/trees/${treeId}/archive${search ? `?${search}` : ""}`,
-  );
+  return search ? `?${search}` : "";
 }
+
+export const getArchive = (treeId: string, query: ArchiveQuery) =>
+  apiGet<ArchiveListResponse>(`/trees/${treeId}/archive${queryString(query)}`);
+
+/** Ngày của mọi tư liệu khớp bộ lọc (bỏ qua cursor, limit), cho thanh trượt ngày. */
+export const getArchiveDates = (
+  treeId: string,
+  { cursor: _cursor, limit: _limit, ...query }: ArchiveQuery,
+) => apiGet<ArchiveDatesResponse>(`/trees/${treeId}/archive/dates${queryString(query)}`);
 
 export const getArchiveSummary = (treeId: string) =>
   apiGet<ArchiveSummary>(`/trees/${treeId}/archive/summary`);
@@ -92,6 +100,9 @@ export const addToAlbum = (treeId: string, albumId: string, assetIds: string[]) 
   apiPost<ArchiveAlbum>(`/trees/${treeId}/archive/albums/${albumId}/assets`, {
     assetIds,
   });
+/** Chuyển tư liệu của kho sang album `albumId` (mỗi tư liệu tối đa một album), null là bỏ khỏi album. */
+export const setAssetsAlbum = (treeId: string, assetIds: string[], albumId: string | null) =>
+  apiPost<{ album: ArchiveAlbum | null }>(`/trees/${treeId}/archive/album-assets`, { assetIds, albumId });
 export const removeFromAlbum = (
   treeId: string,
   albumId: string,

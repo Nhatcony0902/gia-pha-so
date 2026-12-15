@@ -11,6 +11,8 @@ import {
   MinLength,
 } from "class-validator";
 
+import { TREND_RANGES, type TrendRange } from "./admin-stats.js";
+
 export const REASON_MIN_LENGTH = 10;
 export const REASON_MAX_LENGTH = 500;
 
@@ -33,6 +35,11 @@ export class AdminActionDto {
 export class AdminPageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
+}
+
+/** Khoảng thời gian của biểu đồ xu hướng (mặc định 30 ngày). */
+export class AdminTrendQuery {
+  @IsOptional() @IsIn([...TREND_RANGES]) range?: TrendRange;
 }
 
 export class AdminUserQuery extends AdminPageQuery {

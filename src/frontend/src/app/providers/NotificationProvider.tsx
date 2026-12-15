@@ -51,7 +51,7 @@ const TOAST_MS = 3500;
 /** Biểu tượng và màu của từng loại thông báo: nền nhạt cho vòng biểu tượng, màu đậm cho nét và thanh thời gian. */
 const toneStyle: Record<Tone, { Icon: LucideIcon; icon: string; bar: string }> = {
   success: { Icon: CircleCheck, icon: "bg-[#e4f4ea] text-[#2f8552]", bar: "bg-[#3f9b63]" },
-  info: { Icon: Info, icon: "bg-[#e5eef0] text-[#3d6b78]", bar: "bg-[#52796e]" },
+  info: { Icon: Info, icon: "bg-[#e5eef0] text-[#3d6b78]", bar: "bg-focus" },
   warning: { Icon: TriangleAlert, icon: "bg-[#fbf0dc] text-[#a06e2b]", bar: "bg-[#c28b32]" },
   error: { Icon: CircleX, icon: "bg-[#fbe7e3] text-[#b5412f]", bar: "bg-[#c84d3c]" },
 };

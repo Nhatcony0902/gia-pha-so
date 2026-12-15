@@ -4,18 +4,26 @@ import {
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { VerificationPurpose, type User } from "@prisma/client";
+import { VerificationPurpose, type Prisma, type User } from "@prisma/client";
 import * as argon2 from "argon2";
 import { OAuth2Client } from "google-auth-library";
 import { randomInt, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { MailService } from "../mail/mail.service.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import {
+  passwordChangedMail,
+  registrationSuccessMail,
+} from "../mail/mail-templates.js";
 import { notifyPendingInvitations } from "../memberships/invitation-notify.js";
-import { assertAccountActive } from "./account-status.js";
+import { AccountStatusService, assertAccountActive } from "./account-status.js";
+import { toAuthUser } from "./auth-user.js";
 import type {
+  ChangePasswordDto,
   GoogleDto,
   LoginDto,
   RegisterDto,
@@ -39,6 +47,8 @@ export class AuthService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(JwtService) private readonly jwt: JwtService,
     @Inject(MailService) private readonly mail: MailService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
+    @Inject(AccountStatusService) private readonly accounts: AccountStatusService,
   ) {}
 
   normalizeEmail(email: string) {
@@ -46,27 +56,53 @@ export class AuthService {
   }
 
   private publicUser(user: User) {
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      hasPassword: Boolean(user.passwordHash),
-      isAdmin: user.systemRole === "ADMIN",
-    };
+    return toAuthUser(user);
   }
 
-  private async sendRegistrationSuccessEmail(user: User) {
+  /** Thông báo chào mừng và email chào mừng (xếp hàng) cho tài khoản vừa tạo, trong cùng giao dịch. */
+  private async welcome(tx: Prisma.TransactionClient, user: User) {
+    await tx.notification.create({
+      data: {
+        userId: user.id,
+        type: "ACCOUNT_WELCOME",
+        sourceType: "SYSTEM",
+        sourceName: "Hệ thống",
+        title: "Đăng ký thành công",
+        message: `Chào mừng ${user.name} đến với Gia Phả Số`,
+        actionUrl: "/trees",
+      },
+    });
+    await this.outbox.enqueue(
+      registrationSuccessMail({ email: user.email, name: user.name }),
+      tx,
+    );
+  }
+
+  /**
+   * Gửi mã xác thực. Mail lỗi thì bỏ thời gian chờ gửi lại của challenge vừa tạo (người dùng chưa
+   * nhận được mã nên được thử lại ngay) rồi báo lỗi 503. Mã OTP không được lưu rõ ở đâu cả nên
+   * không thể gửi lại sau, người dùng phải yêu cầu mã mới.
+   */
+  private async sendCode(
+    challengeId: string,
+    input: Parameters<MailService["sendVerificationCode"]>[0],
+  ) {
     try {
-      await this.mail.sendRegistrationSuccess({
-        email: user.email,
-        name: user.name,
-        url: `${process.env.WEB_ORIGIN ?? "http://localhost:5173"}/trees`,
-      });
+      await this.mail.sendVerificationCode(input);
     } catch (error) {
-      this.logger.warn(
-        `Could not send registration success email to ${user.email}: ${error instanceof Error ? error.message : String(error)}`,
+      this.logger.error(
+        `Could not send ${input.purpose} verification email: ${error instanceof Error ? error.message : String(error)}`,
       );
+      await this.prisma.verificationChallenge
+        .update({
+          where: { id: challengeId },
+          data: { resendAvailableAt: new Date() },
+        })
+        .catch(() => undefined);
+      throw new ServiceUnavailableException({
+        code: "EMAIL_SEND_FAILED",
+        message: "Không gửi được email xác thực. Vui lòng thử lại sau",
+      });
     }
   }
 
@@ -160,13 +196,13 @@ export class AuthService {
         message: "Email đã được sử dụng",
       });
     }
-    const { code } = await this.createChallenge({
+    const { challenge, code } = await this.createChallenge({
       email,
       purpose: VerificationPurpose.REGISTER,
       pendingName: dto.name.trim(),
       pendingPasswordHash: await argon2.hash(dto.password),
     });
-    await this.mail.sendVerificationCode({
+    await this.sendCode(challenge.id, {
       email,
       name: dto.name.trim(),
       code,
@@ -194,13 +230,13 @@ export class AuthService {
         code: "REGISTRATION_NOT_STARTED",
         message: "Không tìm thấy yêu cầu đăng ký",
       });
-    const { code } = await this.createChallenge({
+    const { challenge, code } = await this.createChallenge({
       email,
       purpose: VerificationPurpose.REGISTER,
       pendingName: previous.pendingName,
       pendingPasswordHash: previous.pendingPasswordHash,
     });
-    await this.mail.sendVerificationCode({
+    await this.sendCode(challenge.id, {
       email,
       name: previous.pendingName,
       code,
@@ -237,21 +273,10 @@ export class AuthService {
         where: { email, purpose: VerificationPurpose.REGISTER, usedAt: null },
         data: { usedAt: new Date() },
       });
-      await tx.notification.create({
-        data: {
-          userId: created.id,
-          type: "ACCOUNT_WELCOME",
-          sourceType: "SYSTEM",
-          sourceName: "Hệ thống",
-          title: "Đăng ký thành công",
-          message: `Chào mừng ${created.name} đến với Gia Phả Số`,
-          actionUrl: "/trees",
-        },
-      });
+      await this.welcome(tx, created);
       await notifyPendingInvitations(tx, created);
       return created;
     });
-    await this.sendRegistrationSuccessEmail(user);
     return this.issueSession(user, client);
   }
 
@@ -331,21 +356,10 @@ export class AuthService {
             emailVerifiedAt: new Date(),
           },
         });
-        await tx.notification.create({
-          data: {
-            userId: created.id,
-            type: "ACCOUNT_WELCOME",
-            sourceType: "SYSTEM",
-            sourceName: "Hệ thống",
-            title: "Đăng ký thành công",
-            message: `Chào mừng ${created.name} đến với Gia Phả Số`,
-            actionUrl: "/trees",
-          },
-        });
+        await this.welcome(tx, created);
         await notifyPendingInvitations(tx, created);
         return created;
       });
-      await this.sendRegistrationSuccessEmail(user);
     }
     await this.prisma.verificationChallenge.updateMany({
       where: { email, purpose: VerificationPurpose.REGISTER, usedAt: null },
@@ -372,11 +386,11 @@ export class AuthService {
       orderBy: { createdAt: "desc" },
     });
     if (!recent || recent.resendAvailableAt <= new Date()) {
-      const { code } = await this.createChallenge({
+      const { challenge, code } = await this.createChallenge({
         email,
         purpose: VerificationPurpose.PASSWORD_RESET,
       });
-      await this.mail.sendVerificationCode({
+      await this.sendCode(challenge.id, {
         email,
         name: user.name,
         code,
@@ -461,23 +475,86 @@ export class AuthService {
         code: "RESET_TOKEN_INVALID",
         message: "Phiên đặt lại mật khẩu đã được sử dụng hoặc hết hạn",
       });
-    const passwordHash = await argon2.hash(dto.password);
-    const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: payload.sub },
-        data: { passwordHash },
-      }),
-      this.prisma.passwordResetToken.updateMany({
-        where: { userId: payload.sub, usedAt: null },
-        data: { usedAt: now },
-      }),
-      this.prisma.refreshSession.updateMany({
-        where: { userId: payload.sub, revokedAt: null },
-        data: { revokedAt: now },
-      }),
-    ]);
+    await this.applyPasswordChange(payload.sub, await argon2.hash(dto.password), "reset");
     return { message: "Mật khẩu đã được cập nhật" };
+  }
+
+  /**
+   * Đổi mật khẩu khi đang đăng nhập: kiểm tra mật khẩu hiện tại, đăng xuất mọi thiết bị, rồi cấp
+   * phiên mới cho thiết bị đang dùng (controller đặt lại cookie). Thiết bị khác không làm mới
+   * được phiên, và access token cũ của chúng bị JwtStrategy từ chối ngay.
+   */
+  async changePassword(userId: string, dto: ChangePasswordDto, client: ClientInfo) {
+    if (dto.newPassword !== dto.passwordConfirmation)
+      throw new BadRequestException({
+        code: "PASSWORD_MISMATCH",
+        message: "Mật khẩu xác nhận không khớp",
+      });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException();
+    assertAccountActive(user);
+    if (!user.passwordHash)
+      throw new BadRequestException({
+        code: "PASSWORD_NOT_SET",
+        message: "Tài khoản đăng nhập bằng Google chưa có mật khẩu để đổi",
+      });
+    if (!(await argon2.verify(user.passwordHash, dto.currentPassword)))
+      throw new BadRequestException({
+        code: "CURRENT_PASSWORD_INVALID",
+        message: "Mật khẩu hiện tại không đúng",
+      });
+    if (await argon2.verify(user.passwordHash, dto.newPassword))
+      throw new BadRequestException({
+        code: "PASSWORD_UNCHANGED",
+        message: "Mật khẩu mới phải khác mật khẩu hiện tại",
+      });
+    const updated = await this.applyPasswordChange(
+      userId,
+      await argon2.hash(dto.newPassword),
+      "change",
+    );
+    return this.issueSession(updated, client);
+  }
+
+  /**
+   * Ghi mật khẩu mới trong một giao dịch: ghi mốc đổi mật khẩu (chặn access token cũ), hủy mã đặt
+   * lại còn mở, thu hồi mọi phiên làm mới, báo trong ứng dụng và xếp hàng email.
+   */
+  private async applyPasswordChange(userId: string, passwordHash: string, via: "reset" | "change") {
+    const now = new Date();
+    const user = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash, passwordChangedAt: now },
+      });
+      await tx.passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: now },
+      });
+      await tx.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      // Báo cả trong ứng dụng lẫn qua email: nếu không phải chủ tài khoản đổi, họ biết để xử lý.
+      await tx.notification.create({
+        data: {
+          userId: user.id,
+          type: "ACCOUNT_PASSWORD_CHANGED",
+          sourceType: "SYSTEM",
+          sourceName: "Hệ thống",
+          title: "Mật khẩu của bạn vừa được đổi",
+          message: `${via === "change" ? "Các thiết bị khác" : "Mọi thiết bị"} đã bị đăng xuất. Nếu không phải bạn, hãy đặt lại mật khẩu ngay và liên hệ quản trị viên.`,
+        },
+      });
+      await this.outbox.enqueue(
+        passwordChangedMail({ email: user.email, name: user.name, changedAt: now, via }),
+        tx,
+      );
+      return user;
+    });
+    // Bỏ trạng thái đã cache để JwtStrategy đọc mốc đổi mật khẩu mới ngay.
+    this.accounts.invalidate(userId);
+    return user;
   }
 
   private async issueSession(
@@ -567,6 +644,33 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     return { message: "Đã đăng xuất" };
+  }
+
+  /**
+   * Gửi mã xác nhận xóa tài khoản (cho tài khoản chưa có mật khẩu). Còn mã chưa hết thời gian chờ
+   * thì trả 409 OTP_RESEND_TOO_SOON như các luồng OTP khác.
+   */
+  async sendAccountDeletionCode(user: { email: string; name: string }) {
+    const { challenge, code } = await this.createChallenge({
+      email: user.email,
+      purpose: VerificationPurpose.ACCOUNT_DELETE,
+    });
+    await this.sendCode(challenge.id, {
+      email: user.email,
+      name: user.name,
+      code,
+      purpose: "delete-account",
+    });
+    return {
+      message: "Mã xác nhận đã được gửi tới email của bạn",
+      expiresInSeconds: OTP_TTL_MS / 1000,
+      resendInSeconds: RESEND_DELAY_MS / 1000,
+    };
+  }
+
+  /** Kiểm tra mã xác nhận xóa tài khoản. Sai thì ném lỗi OTP_* và tăng số lần thử. */
+  verifyAccountDeletionCode(email: string, code: string) {
+    return this.verifyChallenge(email, code, VerificationPurpose.ACCOUNT_DELETE);
   }
 
   async me(userId: string) {

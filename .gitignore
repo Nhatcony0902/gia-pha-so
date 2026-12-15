@@ -1,27 +1,22 @@
 # Dependencies
 node_modules/
-vendor/
+# Môi trường Python cho src/backend/src/modules/ai/eval/fixtures/make-fixtures.py
 .venv/
 venv/
 
-# Build output
+# Build output (Vite, NestJS)
 dist/
-build/
-out/
-target/
-*.class
 
 # Environment
 .env
 .env.*
 !.env.example
 
-# Cache (vector embedding của chatbot prototype)
+# Cache (embedding của chatbot, kết quả eval)
 .cache/
 
 # Logs
 *.log
-logs/
 
 # IDE / OS
 .idea/
@@ -29,3 +24,7 @@ logs/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Tài liệu test nội bộ (bộ test case, mô tả dữ liệu seed): không commit
+docs/test-cases/
+docs/test-data/

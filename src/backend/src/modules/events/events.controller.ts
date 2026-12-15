@@ -9,56 +9,72 @@ import {
   Post,
   Req,
   UseGuards,
+  ValidationPipe,
 } from "@nestjs/common";
 import type { Request } from "express";
-import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
+import { JwtAuthGuard, PublicRead, viewerId } from "../auth/jwt-auth.guard.js";
 import {
   AddEventGuestsDto,
   AddEventMediaDto,
   CreateEventDto,
+  EventCommentDto,
+  ReactionDto,
   SetEventCoverDto,
   UpdateEventDto,
 } from "./events.dto.js";
+import { EventDiscussionService } from "./event-discussion.service.js";
 import { EventsService } from "./events.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
+/**
+ * Chỉ rõ kiểu DTO: chạy bằng tsx (esbuild) không có decorator metadata, ValidationPipe toàn cục
+ * không biết kiểu nên sẽ bỏ qua kiểm tra (xem archive.controller.ts).
+ */
+const valid = (expectedType: new () => object) =>
+  new ValidationPipe({ expectedType, whitelist: true, transform: true });
+
 @Controller("trees/:treeId")
 @UseGuards(JwtAuthGuard)
 export class EventsController {
-  constructor(@Inject(EventsService) private readonly events: EventsService) {}
+  constructor(
+    @Inject(EventsService) private readonly events: EventsService,
+    @Inject(EventDiscussionService) private readonly discussion: EventDiscussionService,
+  ) {}
 
   @Get("timeline")
+  @PublicRead()
   timeline(
     @Param("treeId") treeId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.events.timeline(treeId, request.user.userId);
+    return this.events.timeline(treeId, viewerId(request));
   }
 
   @Post("events")
   create(
     @Param("treeId") treeId: string,
-    @Body() body: CreateEventDto,
+    @Body(valid(CreateEventDto)) body: CreateEventDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.create(treeId, request.user.userId, body);
   }
 
   @Get("events/:eventId")
+  @PublicRead()
   detail(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.events.detail(treeId, eventId, request.user.userId);
+    return this.events.detail(treeId, eventId, viewerId(request));
   }
 
   @Patch("events/:eventId")
   update(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
-    @Body() body: UpdateEventDto,
+    @Body(valid(UpdateEventDto)) body: UpdateEventDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.update(treeId, eventId, request.user.userId, body);
@@ -77,7 +93,7 @@ export class EventsController {
   addGuests(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
-    @Body() body: AddEventGuestsDto,
+    @Body(valid(AddEventGuestsDto)) body: AddEventGuestsDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.addGuests(
@@ -138,7 +154,7 @@ export class EventsController {
   addMedia(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
-    @Body() body: AddEventMediaDto,
+    @Body(valid(AddEventMediaDto)) body: AddEventMediaDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.addMedia(treeId, eventId, request.user.userId, body);
@@ -148,7 +164,7 @@ export class EventsController {
   setCover(
     @Param("treeId") treeId: string,
     @Param("eventId") eventId: string,
-    @Body() body: SetEventCoverDto,
+    @Body(valid(SetEventCoverDto)) body: SetEventCoverDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.setCover(
@@ -166,6 +182,125 @@ export class EventsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.events.removeCover(treeId, eventId, request.user.userId);
+  }
+
+  @Post("events/:eventId/reaction")
+  react(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Body(valid(ReactionDto)) body: ReactionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.setEventReaction(treeId, eventId, request.user.userId, body.type);
+  }
+
+  @Get("events/:eventId/reactions")
+  @PublicRead()
+  reactions(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.reactionList(treeId, eventId, viewerId(request));
+  }
+
+  @Get("events/:eventId/comments/:commentId/reactions")
+  @PublicRead()
+  commentReactions(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Param("commentId") commentId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.reactionList(treeId, eventId, viewerId(request), commentId);
+  }
+
+  @Delete("events/:eventId/reaction")
+  unreact(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.setEventReaction(treeId, eventId, request.user.userId, null);
+  }
+
+  @Get("events/:eventId/comments")
+  @PublicRead()
+  comments(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.comments(treeId, eventId, viewerId(request));
+  }
+
+  @Post("events/:eventId/comments")
+  addComment(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Body(valid(EventCommentDto)) body: EventCommentDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.addComment(
+      treeId,
+      eventId,
+      request.user.userId,
+      body.content,
+      body.parentId ?? null,
+      body.attachments ?? [],
+    );
+  }
+
+  @Post("events/:eventId/comments/uploads/signature")
+  commentUploadSignature(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.uploadSignature(treeId, eventId, request.user.userId);
+  }
+
+  @Delete("events/:eventId/comments/:commentId")
+  removeComment(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Param("commentId") commentId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.removeComment(treeId, eventId, commentId, request.user.userId);
+  }
+
+  @Post("events/:eventId/comments/:commentId/reaction")
+  reactComment(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Param("commentId") commentId: string,
+    @Body(valid(ReactionDto)) body: ReactionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.setCommentReaction(
+      treeId,
+      eventId,
+      commentId,
+      request.user.userId,
+      body.type,
+    );
+  }
+
+  @Delete("events/:eventId/comments/:commentId/reaction")
+  unreactComment(
+    @Param("treeId") treeId: string,
+    @Param("eventId") eventId: string,
+    @Param("commentId") commentId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.discussion.setCommentReaction(
+      treeId,
+      eventId,
+      commentId,
+      request.user.userId,
+      null,
+    );
   }
 
   @Delete("events/:eventId/media/:mediaId")

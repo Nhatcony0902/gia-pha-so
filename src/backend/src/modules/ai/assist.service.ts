@@ -186,6 +186,11 @@ export class AssistService {
     return { facts: [] };
   }
 
+  /** Số lượt còn lại hôm nay, để khung AI viết giúp hiện ngay khi mở (không trừ lượt). */
+  quota(userId: string) {
+    return this.chat.questionQuota(userId);
+  }
+
   async assist(userId: string, request: AiAssistRequest): Promise<AiAssistResponse> {
     // Đọc dữ liệu trước khi trừ lượt: không có quyền thì không mất lượt.
     const { facts, detailsHidden } = await this.factsFor(userId, request);
@@ -283,6 +288,11 @@ export class AssistService {
       });
     }
     this.logger.log(`${label} ${Date.now() - started}ms ${text.length} ký tự`);
-    return { text, remainingToday: quota.remainingToday };
+    return {
+      text,
+      remainingToday: quota.remainingToday,
+      dailyQuestions: quota.dailyQuestions,
+      resetsAt: quota.resetsAt,
+    };
   }
 }

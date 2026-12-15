@@ -61,7 +61,8 @@ type LookupCallback = (
   family?: number,
 ) => void;
 
-function safeLookup(
+/** Phân giải tên miền cho socket, từ chối nếu có địa chỉ nội bộ. Dùng chung cho tải ảnh sách gia phả. */
+export function safeLookup(
   hostname: string,
   options: { all?: boolean; family?: number },
   callback: LookupCallback,

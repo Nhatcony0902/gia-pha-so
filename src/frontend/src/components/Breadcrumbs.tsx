@@ -13,7 +13,7 @@ export function Breadcrumbs({
   items: BreadcrumbItem[];
   className?: string;
 }) {
-  const linkClass = "text-[#63756d] hover:text-ink-strong";
+  const linkClass = "text-neutral-800 hover:text-ink-strong";
   const currentClass = "text-ink";
 
   return (
@@ -28,7 +28,7 @@ export function Breadcrumbs({
             {index > 0 && (
               <ChevronRight
                 size={15}
-                className="shrink-0 text-[#9aa9a2]"
+                className="shrink-0 text-neutral-650"
                 aria-hidden="true"
               />
             )}
@@ -36,13 +36,14 @@ export function Breadcrumbs({
               <Link
                 to={item.to}
                 title={item.label}
-                className={`min-w-0 max-w-[45%] truncate font-medium no-underline transition-colors ${linkClass}`}
+                className={`min-w-0 max-w-md truncate font-medium no-underline transition-colors ${linkClass}`}
               >
                 {item.label}
               </Link>
             ) : (
               <strong
-                className={`truncate font-display font-semibold ${currentClass}`}
+                className={`min-w-0 truncate font-display font-semibold ${currentClass}`}
+                title={item.label}
                 aria-current={current ? "page" : undefined}
               >
                 {item.label}

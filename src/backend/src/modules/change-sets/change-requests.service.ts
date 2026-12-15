@@ -9,10 +9,14 @@ import type {
 import { PrismaService } from "../database/prisma.service.js";
 import { TreeAccessService } from "../access/tree-access.service.js";
 import { audit } from "../access/audit.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import { changeRejectedMail, webUrl } from "../mail/mail-templates.js";
 import { loadBaseTree } from "./base-tree.js";
 import { ChangeSetsService } from "./change-sets.service.js";
 import { opFromStored, touchedIds, type DraftOp } from "./ops.js";
 import { applyOps, type BaseTree } from "./overlay.js";
+
+const DRAFT_PATH = (treeId: string) => `/trees/${treeId}/tree?view=draft`;
 
 const notFound = () =>
   new NotFoundException({ code: "CHANGE_REQUEST_NOT_FOUND", message: "Không tìm thấy yêu cầu chỉnh sửa" });
@@ -29,6 +33,7 @@ export class ChangeRequestsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
     @Inject(ChangeSetsService) private readonly drafts: ChangeSetsService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
   async list(treeId: string, userId: string): Promise<ChangeRequestListResponse> {
@@ -125,16 +130,36 @@ export class ChangeRequestsService {
           decisionNote: reason,
         },
       });
-      if (result.count)
-        await audit(tx, {
-          treeId,
-          actorId: userId,
-          targetUserId: row.authorId,
-          action: "CHANGESET_REJECTED",
-          entityType: "CHANGE_SET",
-          entityId: row.id,
-          details: { reason, opCount: row.ops.length },
-        });
+      if (!result.count) return 0;
+      await audit(tx, {
+        treeId,
+        actorId: userId,
+        targetUserId: row.authorId,
+        action: "CHANGESET_REJECTED",
+        entityType: "CHANGE_SET",
+        entityId: row.id,
+        details: { reason, opCount: row.ops.length },
+      });
+      // Từ chối có email kèm lý do (duyệt thì chỉ báo trong ứng dụng).
+      if (row.authorId !== userId) {
+        const [author, owner, tree] = await Promise.all([
+          tx.user.findUnique({ where: { id: row.authorId }, select: { name: true, email: true } }),
+          tx.user.findUnique({ where: { id: userId }, select: { name: true } }),
+          tx.familyTree.findUnique({ where: { id: treeId }, select: { name: true } }),
+        ]);
+        if (author)
+          await this.outbox.enqueue(
+            changeRejectedMail({
+              email: author.email,
+              name: author.name,
+              treeName: tree?.name ?? "Gia phả",
+              ownerName: owner?.name ?? "Trưởng họ",
+              reason,
+              url: webUrl(DRAFT_PATH(treeId)),
+            }),
+            tx,
+          );
+      }
       return result.count;
     });
     if (!updated)
@@ -147,7 +172,7 @@ export class ChangeRequestsService {
       userId,
       "Trưởng họ đã từ chối thay đổi của bạn",
       reason ? `Lý do: ${reason}. Bạn có thể sửa bản nháp rồi gửi lại.` : "Bạn có thể sửa bản nháp rồi gửi lại.",
-      `/trees/${treeId}/tree?view=draft`,
+      DRAFT_PATH(treeId),
     );
     return { success: true };
   }

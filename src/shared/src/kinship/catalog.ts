@@ -26,7 +26,8 @@ type Entry = {
 };
 
 const entries = {
-  // Gia đình
+  // Gia đình. SELF: chính người xem (nhãn trên cây, cột "Bạn gọi là", chatbot gọi người hỏi).
+  SELF: { group: "direct", description: "Tôi", base: "tôi" },
   FATHER: { group: "direct", description: "Bố", base: "bố" },
   MOTHER: { group: "direct", description: "Mẹ", base: "mẹ" },
   HUSBAND: { group: "direct", description: "Chồng", base: "chồng" },
@@ -124,20 +125,9 @@ export const isKinshipKey = (value: unknown): value is KinshipKey =>
   typeof value === "string" && Object.prototype.hasOwnProperty.call(entries, value);
 
 /**
- * Một số từ mặc định ghép từ từ khác, để đổi "bố" thành "ba" thì "bố chồng" tự thành "ba chồng".
- * Chỉ áp dụng khi bộ xưng hô không tự đặt từ cho khóa đó.
+ * Mỗi từ gọi độc lập: đổi một từ (ví dụ "bố" thành "ba") không làm đổi từ nào khác
+ * ("bố chồng", "bố dượng" giữ nguyên). Bộ có sẵn muốn đổi theo thì tự ghi từng từ trong overrides.
  */
-export const DERIVED_TERMS: Partial<
-  Record<KinshipKey, (term: (key: KinshipKey) => string) => string>
-> = {
-  HUSBAND_FATHER: (t) => `${t("FATHER")} chồng`,
-  HUSBAND_MOTHER: (t) => `${t("MOTHER")} chồng`,
-  WIFE_FATHER: (t) => `${t("FATHER")} vợ`,
-  WIFE_MOTHER: (t) => `${t("MOTHER")} vợ`,
-  STEPFATHER: (t) => `${t("FATHER")} dượng`,
-  STEPMOTHER: (t) => `${t("MOTHER")} kế`,
-};
-
 export type KinshipOverrides = Partial<Record<KinshipKey, string>>;
 
 export const KINSHIP_PRESETS = [
@@ -154,6 +144,12 @@ export const KINSHIP_PRESETS = [
     overrides: {
       FATHER: "ba",
       MOTHER: "má",
+      STEPFATHER: "ba dượng",
+      STEPMOTHER: "má kế",
+      HUSBAND_FATHER: "ba chồng",
+      HUSBAND_MOTHER: "má chồng",
+      WIFE_FATHER: "ba vợ",
+      WIFE_MOTHER: "má vợ",
       FATHER_OLDER_SISTER: "cô",
       FATHER_OLDER_SISTER_HUSBAND: "dượng",
       FATHER_YOUNGER_SISTER_HUSBAND: "dượng",

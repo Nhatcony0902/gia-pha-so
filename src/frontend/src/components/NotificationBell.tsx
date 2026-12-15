@@ -8,14 +8,8 @@ import {
   readAllNotifications,
   readNotification,
 } from "../features/events/api";
+import { notificationCategoryLabel } from "@family-tree/shared-types/notifications";
 import { formFieldClass } from "../lib/ui-classes";
-
-const notificationTypeLabel = (type: string) => {
-  if (type.startsWith("ACCOUNT_")) return "Tài khoản";
-  if (type.startsWith("FAMILY_TREE_")) return "Gia phả";
-  if (type.startsWith("EVENT_")) return "Sự kiện";
-  return "Hệ thống";
-};
 
 const relativeTime = (value: string) => {
   const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
@@ -108,7 +102,7 @@ export function NotificationBell({
       {variant === "item" ? (
         <button
           type="button"
-          className={`flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg border-0 px-3 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-focus ${open ? "bg-[#e8f0ec] text-ink" : "bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink"}`}
+          className={`flex h-10 w-full cursor-pointer items-center gap-3 rounded-lg border-0 px-3 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-focus ${open ? "bg-neutral-200 text-ink" : "bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink"}`}
           aria-label={ariaLabel}
           aria-expanded={open}
           onClick={toggle}
@@ -139,7 +133,7 @@ export function NotificationBell({
         </button>
       )}
       {open && (
-        <section className={`absolute z-60 overflow-hidden ${placement === "side" ? "bottom-0 left-[calc(100%+0.75rem)] w-[min(30rem,calc(100vw-var(--app-sidebar-w)-1.5rem))]" : "top-[calc(100%+0.65rem)] right-0 w-[min(30rem,calc(100vw-1.5rem))]"} rounded-xl border border-[#c9d7d0] bg-[#f9fbfa] text-ink shadow-[0_12px_30px_rgba(24,55,47,0.16)]`}>
+        <section className={`absolute z-60 overflow-hidden ${placement === "side" ? "bottom-0 left-[calc(100%+0.75rem)] w-[min(30rem,calc(100vw-var(--app-sidebar-w)-1.5rem))]" : "top-[calc(100%+0.65rem)] right-0 w-[min(30rem,calc(100vw-1.5rem))]"} rounded-xl border border-neutral-450 bg-surface-soft text-ink shadow-[0_12px_30px_rgba(24,55,47,0.16)]`}>
           <header className="flex items-center justify-between border-b border-border-default px-4 py-3">
             <h2 className="m-0 font-display text-xl font-semibold">
               Thông báo ({query.data?.notifications.length ?? 0})
@@ -153,7 +147,7 @@ export function NotificationBell({
               <CheckCheck size={15} /> Đọc tất cả
             </button>
           </header>
-          <div className="grid gap-2 border-b border-border-default bg-[#f1f6f3] p-2.5">
+          <div className="grid gap-2 border-b border-border-default bg-neutral-100 p-2.5">
             <label className="relative">
               <Search
                 className="absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-subtle"
@@ -173,7 +167,19 @@ export function NotificationBell({
                 Đang tải thông báo…
               </p>
             )}
-            {!query.isLoading && !filtered.length && (
+            {query.isError && (
+              <div className="grid justify-items-center gap-2 p-4 text-center text-sm text-ink-muted" role="alert">
+                <p className="m-0">Không tải được thông báo.</p>
+                <button
+                  type="button"
+                  className="cursor-pointer border-0 bg-transparent text-sm font-bold text-accent-deep"
+                  onClick={() => void query.refetch()}
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
+            {!query.isLoading && !query.isError && !filtered.length && (
               <p className="p-6 text-center text-sm text-ink-muted">
                 Không có thông báo phù hợp.
               </p>
@@ -182,7 +188,7 @@ export function NotificationBell({
               <button
                 key={item.id}
                 type="button"
-                className={`flex w-full cursor-pointer gap-3 border-0 border-b border-border-default px-4 py-3 text-left transition-colors last:border-b-0 ${item.readAt ? "bg-white hover:bg-[#f4f7f5] focus-visible:bg-[#f4f7f5]" : "bg-[#edf6f1] hover:bg-[#e2f0e8] focus-visible:bg-[#e2f0e8]"}`}
+                className={`flex w-full cursor-pointer gap-3 border-0 border-b border-border-default px-4 py-3 text-left transition-colors last:border-b-0 ${item.readAt ? "bg-white hover:bg-neutral-50 focus-visible:bg-neutral-50" : "bg-brand-50 hover:bg-brand-100 focus-visible:bg-brand-100"}`}
                 onClick={() => {
                   if (!item.readAt) read.mutate(item.id);
                   setOpen(false);
@@ -191,7 +197,7 @@ export function NotificationBell({
               >
                 <span className="min-w-0 flex-1">
                   <span className="mb-0.5 block text-xs font-bold text-accent-deep">
-                    {notificationTypeLabel(item.type)}
+                    {notificationCategoryLabel[item.category] ?? notificationCategoryLabel.SYSTEM}
                   </span>
                   <strong className="block truncate text-sm">
                     {item.title}

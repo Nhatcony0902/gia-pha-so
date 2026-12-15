@@ -10,6 +10,7 @@ import type {
 import { PrismaService } from "../database/prisma.service.js";
 import { TreeAccessService } from "../access/tree-access.service.js";
 import { normalizePrivateFields } from "../access/person-privacy.js";
+import { linkedPersons } from "../access/person-code.js";
 import { redactChangeValues } from "./diff.js";
 
 const KINDS: readonly TreeChangeKind[] = [
@@ -108,6 +109,22 @@ export class HistoryService {
       ).map((person) => [person.id, new Set<string>(normalizePrivateFields(person.privateFields))]),
     );
 
+    // Mã số hồ sơ của người làm và người duyệt (tài khoản đang liên kết trong gia phả này).
+    const userIds = [
+      ...new Set(page.flatMap((row) => [row.actorId, row.approvedById].filter((id): id is string => Boolean(id)))),
+    ];
+    const links = userIds.length
+      ? await this.prisma.membership.findMany({
+          where: { treeId, userId: { in: userIds }, personId: { not: null } },
+          select: { userId: true, personId: true },
+        })
+      : [];
+    const linked = await linkedPersons(this.prisma, treeId, links.map((row) => row.personId));
+    const codeOfUser = new Map(
+      links.map((row) => [row.userId, linked.get(row.personId!)?.code ?? null]),
+    );
+    const codeOf = (id: string | null) => (id ? (codeOfUser.get(id) ?? null) : null);
+
     const entries = page.map((row): TreeChangeEntry => {
       const details = (row.details as Record<string, unknown> | null) ?? {};
       const { names, privateFields, ...rest } = details as {
@@ -127,9 +144,14 @@ export class HistoryService {
         entityId: row.entityId,
         entityLabel: row.entityLabel,
         personIds: row.personIds,
-        actor: { id: row.actorId, name: row.actorName, role: row.actorRole as TreeRole },
+        actor: {
+          id: row.actorId,
+          name: row.actorName,
+          role: row.actorRole as TreeRole,
+          code: codeOf(row.actorId),
+        },
         approvedBy: row.approvedByName
-          ? { id: row.approvedById, name: row.approvedByName }
+          ? { id: row.approvedById, name: row.approvedByName, code: codeOf(row.approvedById) }
           : null,
         before: before.values,
         after: after.values,

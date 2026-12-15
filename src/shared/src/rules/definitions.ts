@@ -162,7 +162,7 @@ export const FIXED_RULES: readonly string[] = [
   "Phải gỡ liên kết tài khoản trước khi xóa thành viên khỏi gia phả",
   "Không tạo quan hệ với chính mình",
   "Trong một gia phả, giữa 2 thành viên có tối đa 1 quan hệ",
-  "Một người có tối đa 2 bố mẹ",
+  "Một người có nhiều nhất 1 bố và 1 mẹ (tính cả ruột và nuôi)",
   "Không thêm tổ tiên hoặc vợ/chồng khác cho dâu/rể",
   "Ngày mất của mẹ không trước ngày sinh của con",
 ];

@@ -31,12 +31,13 @@ import { cardTone, type CardTone } from "./CardHeader";
 
 const headingClass = "mt-0 mb-3 text-sm font-bold text-ink-label";
 /** Ô biểu đồ: cao bằng ô cùng hàng (h-full), nội dung dồn lên trên. */
-const panelClass = "flex h-full flex-col rounded-xl border border-[#e4ebe7] bg-white p-4";
+const panelClass = "flex h-full flex-col rounded-xl border border-neutral-250 bg-white p-4";
 const noteClass = "mt-auto mb-0 pt-3 text-xs text-ink-subtle";
 const LIVING_COLOR = "#3aa56d";
-const DECEASED_COLOR = "#aab5b0";
-const BAR_COLOR = "#52796e";
-const EMPTY_BAR = "#dbe4df";
+// Màu theo theme (biến CSS): chỉ dùng trong style, không qua thuộc tính SVG hay tint.
+const DECEASED_COLOR = "var(--color-neutral-600)";
+const BAR_COLOR = "var(--color-focus)";
+const EMPTY_BAR = "var(--color-neutral-350)";
 
 const GENDERS: Array<{ gender: Gender; key: "maleCount" | "femaleCount" | "otherGenderCount" }> = [
   { gender: "MALE", key: "maleCount" },
@@ -61,7 +62,7 @@ function Tile({
   note?: ReactNode;
 }) {
   return (
-    <div className="flex h-full items-start gap-3 rounded-xl border border-[#e4ebe7] bg-surface-soft p-3.5">
+    <div className="flex h-full items-start gap-3 rounded-xl border border-neutral-250 bg-surface-soft p-3.5">
       <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${cardTone[tone]}`}>
         <Icon size={19} />
       </span>
@@ -88,7 +89,7 @@ function GenderTriple({
     <span className="tabular-nums">
       {GENDERS.map(({ gender, key }, index) => (
         <span key={key}>
-          {index > 0 && <span className="text-[#b3c0b9]"> / </span>}
+          {index > 0 && <span className="text-neutral-550"> / </span>}
           <span style={{ color: genderColor(colors, gender) }} className="font-semibold">
             {counts[key]}
           </span>
@@ -109,7 +110,7 @@ function GenerationTable({ stats }: { stats: TreeStats }) {
       <div className="overflow-x-auto">
         <div className="grid min-w-[24rem] gap-1 text-sm">
           <div
-            className={`grid ${columns} items-end gap-2 border-b border-[#e4ebe7] pb-1.5 text-xs font-semibold text-ink-subtle`}
+            className={`grid ${columns} items-end gap-2 border-b border-neutral-250 pb-1.5 text-xs font-semibold text-ink-subtle`}
           >
             <span>Đời</span>
             <span />
@@ -160,7 +161,7 @@ function GenerationTable({ stats }: { stats: TreeStats }) {
                 <span className="font-semibold" style={{ color: LIVING_COLOR }}>
                   {row.livingCount}
                 </span>
-                <span className="text-[#b3c0b9]"> / </span>
+                <span className="text-neutral-550"> / </span>
                 <span className="text-ink-subtle">{row.count - row.livingCount}</span>
               </span>
               <strong className="text-right tabular-nums">{row.count}</strong>
@@ -194,7 +195,7 @@ function Donut({ title, segments }: { title: string; segments: Segment[] }) {
           aria-label={segments.map((s) => `${s.label} ${s.value}`).join(", ")}
           className="shrink-0"
         >
-          <circle cx={48} cy={48} r={radius} fill="none" stroke={EMPTY_BAR} strokeWidth={14} />
+          <circle cx={48} cy={48} r={radius} fill="none" style={{ stroke: EMPTY_BAR }} strokeWidth={14} />
           {segments.map((segment) => {
             const length = (segment.value / total) * circumference;
             const dash = (
@@ -204,7 +205,7 @@ function Donut({ title, segments }: { title: string; segments: Segment[] }) {
                 cy={48}
                 r={radius}
                 fill="none"
-                stroke={segment.color}
+                style={{ stroke: segment.color }}
                 strokeWidth={14}
                 strokeDasharray={`${length} ${circumference - length}`}
                 strokeDashoffset={-offset}
@@ -214,7 +215,7 @@ function Donut({ title, segments }: { title: string; segments: Segment[] }) {
             offset += length;
             return segment.value ? dash : null;
           })}
-          <text x={48} y={48} textAnchor="middle" dominantBaseline="central" fontSize={16} fontWeight={700} fill="#18332e">
+          <text x={48} y={48} textAnchor="middle" dominantBaseline="central" fontSize={16} fontWeight={700} style={{ fill: "var(--color-ink)" }}>
             {percent(first.value, total)}
           </text>
         </svg>

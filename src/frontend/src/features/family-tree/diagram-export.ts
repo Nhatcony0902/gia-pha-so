@@ -1,7 +1,7 @@
 import { isHexColor } from "@family-tree/shared-types/diagram";
 
 /**
- * Tùy chọn và phép tính của chức năng xuất ảnh sơ đồ (không đụng tới DOM).
+ * Tùy chọn và phép tính của chức năng xuất ảnh sơ đồ (chỉ đọc DOM để lấy màu nền của theme).
  * Ảnh được tạo ngay trên trình duyệt từ đúng dữ liệu người xem đang thấy, không gửi lên máy chủ.
  */
 
@@ -68,10 +68,26 @@ export function saveExportOptions(options: ExportOptions) {
   }
 }
 
+/**
+ * Màu nền sơ đồ của theme đang dùng. `DEFAULT_BACKGROUND` là giá trị đã lưu của lựa chọn
+ * "Mặc định" (nền của theme gốc); theme khác thì nền thật sự lấy theo màn hình lúc xuất.
+ */
+export function screenBackground() {
+  if (typeof document === "undefined") return DEFAULT_BACKGROUND;
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue("--color-surface-page")
+    .trim()
+    .toLowerCase();
+  return isHexColor(value) ? value : DEFAULT_BACKGROUND;
+}
+
 /** Màu nền thật sự dùng; null là trong suốt. */
 export function backgroundColor(options: Pick<ExportOptions, "format" | "background">) {
-  if (options.background !== "transparent") return options.background;
-  return options.format === "jpg" ? DEFAULT_BACKGROUND : null;
+  if (options.background === "transparent")
+    return options.format === "jpg" ? screenBackground() : null;
+  return options.background.toLowerCase() === DEFAULT_BACKGROUND
+    ? screenBackground()
+    : options.background;
 }
 
 /**

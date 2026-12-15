@@ -15,6 +15,8 @@ export type ChatAnswerInput = {
   text: string;
   persons?: unknown;
   choices?: unknown;
+  /** Ảnh có mặt người được nhận ra: chỉ tham chiếu [{ assetId, personId }]. */
+  photos?: unknown;
   model?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -32,18 +34,8 @@ const attachmentColumn = (attachment: UsageAttachment) =>
 
 /** Giao diện dùng trong ChatService, để test thay bằng bản trong bộ nhớ. */
 export interface ChatStorePort {
-  findConversation(
-    treeId: string,
-    userId: string,
-    id: string,
-    since: Date,
-  ): Promise<ConversationRow | null>;
-  listConversations(
-    treeId: string,
-    userId: string,
-    since: Date,
-    limit: number,
-  ): Promise<ConversationRow[]>;
+  findConversation(treeId: string, userId: string, id: string): Promise<ConversationRow | null>;
+  listConversations(treeId: string, userId: string, limit: number): Promise<ConversationRow[]>;
   createConversation(
     treeId: string,
     userId: string,
@@ -51,7 +43,6 @@ export interface ChatStorePort {
   ): Promise<ConversationRow>;
   renameConversation(id: string, title: string): Promise<ConversationRow>;
   deleteConversation(id: string): Promise<void>;
-  deleteConversations(treeId: string, userId: string): Promise<number>;
   /** Tin nhắn của cuộc trò chuyện, cũ trước. `last`: chỉ lấy chừng đó tin mới nhất. */
   messages(conversationId: string, last?: number): Promise<ChatMessageRow[]>;
   addQuestion(input: {
@@ -68,7 +59,6 @@ export interface ChatStorePort {
     treeId: string,
     userId: string,
     messageId: string,
-    since: Date,
   ): Promise<{ id: string; status: ChatMessageRow["status"] } | null>;
   setFeedback(messageId: string, value: "UP" | "DOWN" | null): Promise<void>;
   usage(userId: string, day: string): Promise<ChatUsageCount>;
@@ -79,7 +69,8 @@ export interface ChatStorePort {
     attachment: UsageAttachment,
   ): Promise<ChatUsageCount>;
   decrementUsage(userId: string, day: string, attachment: UsageAttachment): Promise<void>;
-  deleteExpired(before: Date): Promise<number>;
+  /** Xóa số đếm lượt hỏi của các ngày trước `day` ("2026-12-01"), không còn dùng tới. */
+  deleteUsageBefore(day: string): Promise<void>;
 }
 
 const conversationSelect = {
@@ -99,6 +90,7 @@ const messageSelect = {
   replyToId: true,
   persons: true,
   choices: true,
+  photos: true,
   feedback: true,
   createdAt: true,
 } as const;
@@ -112,16 +104,16 @@ const json = (value: unknown) =>
 export class ChatStore implements ChatStorePort {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  findConversation(treeId: string, userId: string, id: string, since: Date) {
+  findConversation(treeId: string, userId: string, id: string) {
     return this.prisma.chatConversation.findFirst({
-      where: { id, treeId, userId, updatedAt: { gte: since } },
+      where: { id, treeId, userId },
       select: conversationSelect,
     });
   }
 
-  listConversations(treeId: string, userId: string, since: Date, limit: number) {
+  listConversations(treeId: string, userId: string, limit: number) {
     return this.prisma.chatConversation.findMany({
-      where: { treeId, userId, updatedAt: { gte: since } },
+      where: { treeId, userId },
       orderBy: { updatedAt: "desc" },
       take: limit,
       select: conversationSelect,
@@ -145,13 +137,6 @@ export class ChatStore implements ChatStorePort {
 
   async deleteConversation(id: string) {
     await this.prisma.chatConversation.delete({ where: { id } });
-  }
-
-  async deleteConversations(treeId: string, userId: string) {
-    const { count } = await this.prisma.chatConversation.deleteMany({
-      where: { treeId, userId },
-    });
-    return count;
   }
 
   async messages(conversationId: string, last?: number) {
@@ -194,6 +179,7 @@ export class ChatStore implements ChatStorePort {
         text: input.text,
         persons: json(input.persons),
         choices: json(input.choices),
+        photos: json(input.photos),
         model: input.model ?? null,
         inputTokens: input.inputTokens ?? null,
         outputTokens: input.outputTokens ?? null,
@@ -209,12 +195,12 @@ export class ChatStore implements ChatStorePort {
     return count;
   }
 
-  findAnswer(treeId: string, userId: string, messageId: string, since: Date) {
+  findAnswer(treeId: string, userId: string, messageId: string) {
     return this.prisma.chatMessage.findFirst({
       where: {
         id: messageId,
         role: "ASSISTANT",
-        conversation: { treeId, userId, updatedAt: { gte: since } },
+        conversation: { treeId, userId },
       },
       select: { id: true, status: true },
     });
@@ -259,16 +245,7 @@ export class ChatStore implements ChatStorePort {
     });
   }
 
-  async deleteExpired(before: Date) {
-    const [conversations] = await this.prisma.$transaction([
-      this.prisma.chatConversation.deleteMany({
-        where: { updatedAt: { lt: before } },
-      }),
-      // Số đếm của những ngày đã qua không còn dùng tới.
-      this.prisma.chatUsage.deleteMany({
-        where: { day: { lt: before.toISOString().slice(0, 10) } },
-      }),
-    ]);
-    return conversations.count;
+  async deleteUsageBefore(day: string) {
+    await this.prisma.chatUsage.deleteMany({ where: { day: { lt: day } } });
   }
 }

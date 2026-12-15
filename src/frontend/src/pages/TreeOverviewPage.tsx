@@ -29,13 +29,15 @@ import {
   Trash2,
   UserRound,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
+import { DateBadge } from "../components/ui/DateBadge";
+import { EmptyList } from "../components/ui/EmptyList";
+import { MetaRow } from "../components/ui/MetaRow";
 import {
   categoryIcon,
   categoryLabel,
@@ -54,6 +56,7 @@ import { LocationPicker } from "../features/location/LocationPicker";
 import { MapLink } from "../features/location/MapLink";
 import { CardHeader } from "../features/overview/CardHeader";
 import { AiAssistButton } from "../features/ai-assist/AiAssistButton";
+import { usePublicView } from "../features/family-tree/usePublicView";
 import { LatestAssets } from "../features/overview/LatestAssets";
 import { StatsCharts, StatsTiles } from "../features/overview/StatsCharts";
 import {
@@ -68,10 +71,13 @@ import {
 
 const hintClass = "m-0 text-sm text-ink-subtle";
 const listItemClass =
-  "flex items-center gap-3 rounded-lg bg-[#f3f7f5] p-2.5 text-ink-strong no-underline transition-colors hover:bg-[#e6eee9]";
+  "flex items-center gap-3 rounded-lg bg-neutral-50 p-2.5 text-ink-strong no-underline transition-colors hover:bg-neutral-200";
 /** Nút nổi trên ảnh đại diện: nền trắng mờ để đọc được trên mọi ảnh. */
-const coverButtonClass =
-  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/70 bg-white/90 px-3 text-sm font-semibold text-ink shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60";
+const coverButtonBaseClass =
+  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60";
+const coverButtonClass = `${coverButtonBaseClass} border-white/50 bg-white/55 text-ink hover:bg-white/80`;
+/** Nút xóa ảnh: cùng khung với nút đổi ảnh nhưng tông đỏ. */
+const coverDangerButtonClass = `${coverButtonBaseClass} border-white/30 bg-[#b91c1c]/65 text-white hover:not-disabled:bg-[#b91c1c]/85`;
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",
@@ -84,9 +90,6 @@ const dateTimeFormat = new Intl.DateTimeFormat("vi-VN", {
   hour: "2-digit",
   minute: "2-digit",
 });
-const dayFormat = new Intl.DateTimeFormat("vi-VN", { day: "2-digit" });
-/** "Th 12": ngắn để vừa ô ngày (Intl cho "Tháng 12", quá dài). */
-const monthLabel = (date: Date) => `Th ${date.getMonth() + 1}`;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
@@ -127,14 +130,14 @@ const textSections: Array<{
   },
   {
     key: "clanRules",
-    title: "Quy ước của dòng họ",
+    title: "Quy ước dòng họ",
     hint: "Ngày họp họ, việc giỗ chạp, trách nhiệm của con cháu…",
   },
 ];
 
 function Paragraphs({ text }: { text: string }) {
   return (
-    <div className="grid gap-2 text-sm leading-6 text-ink-soft">
+    <div className="grid gap-2 text-sm leading-6 text-ink">
       {text
         .split(/\n\s*\n/)
         .map((paragraph) => paragraph.trim())
@@ -181,56 +184,6 @@ function ClampedParagraphs({ text }: { text: string }) {
   );
 }
 
-/** Thẻ danh sách trống: biểu tượng mờ và một dòng chữ. */
-function EmptyList({ Icon, children }: { Icon: LucideIcon; children: ReactNode }) {
-  return (
-    <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
-      <Icon size={24} className="text-[#a3b1aa]" />
-      <p className={hintClass}>{children}</p>
-    </div>
-  );
-}
-
-/** Ô ngày kiểu tờ lịch: ngày to, tháng nhỏ. */
-function DateBadge({ date, tone }: { date: Date; tone: string }) {
-  return (
-    <span
-      className="grid w-11 shrink-0 justify-items-center overflow-hidden rounded-lg border bg-white leading-none"
-      style={{ borderColor: `${tone}40` }}
-    >
-      <span
-        className="w-full py-0.5 text-center text-[0.62rem] font-bold text-white"
-        style={{ background: tone }}
-      >
-        {monthLabel(date)}
-      </span>
-      <span className="py-1 font-display text-base font-semibold text-ink">
-        {dayFormat.format(date)}
-      </span>
-    </span>
-  );
-}
-
-function MetaRow({
-  Icon,
-  label,
-  children,
-}: {
-  Icon: LucideIcon;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Icon size={15} className="shrink-0 text-ink-subtle" />
-      <dt className="text-ink-subtle">{label}</dt>
-      <dd className="m-0 ml-auto min-w-0 truncate text-right font-semibold text-ink-strong">
-        {children}
-      </dd>
-    </div>
-  );
-}
-
 const daysLeftLabel = (days: number) =>
   days === 0 ? "Hôm nay" : days === 1 ? "Ngày mai" : `Còn ${days} ngày`;
 
@@ -255,6 +208,7 @@ export function TreeOverviewPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState<ProfileForm | null>(null);
   const terms = useKinshipTerms();
+  const publicView = usePublicView(treeId) === true;
   const overview = useQuery({
     queryKey: ["tree-overview", treeId],
     queryFn: () => getTreeOverview(treeId),
@@ -452,7 +406,7 @@ export function TreeOverviewPage() {
             {/* min-w-0, grid-cols-1: chữ dài không xuống dòng (dòng phụ cắt "…") không kéo cột rộng ra. */}
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
               <section className={`${surfaceCardClass} overflow-hidden`}>
-                <div className="relative aspect-[16/10] bg-[#eef3ee]">
+                <div className="relative aspect-[16/10] bg-neutral-150">
                   {profile.coverUrl ? (
                     <img
                       src={profile.coverUrl}
@@ -478,7 +432,7 @@ export function TreeOverviewPage() {
                       {profile.coverUrl && (
                         <button
                           type="button"
-                          className={`${coverButtonClass} border-[#f0c9c2] text-[#b23a2c] hover:bg-[#fff1ee] hover:text-[#8f2a1e]`}
+                          className={coverDangerButtonClass}
                           disabled={cover.isPending}
                           title="Xóa ảnh đại diện"
                           onClick={async () => {
@@ -535,7 +489,7 @@ export function TreeOverviewPage() {
                       </p>
                     </div>
                   )}
-                  <dl className="m-0 grid gap-2.5 border-t border-[#e4ebe7] pt-4 text-sm">
+                  <dl className="m-0 grid gap-2.5 border-t border-neutral-250 pt-4 text-sm">
                     <MetaRow Icon={Crown} label="Tổ tiên đời đầu">
                       {data.founder ? (
                         <Link
@@ -608,8 +562,11 @@ export function TreeOverviewPage() {
                   title="Thông tin chung"
                   className=""
                 />
-                {textSections.map((section) => (
-                  <div key={section.key} className="grid gap-1.5">
+                {textSections.map((section, index) => (
+                  <div
+                    key={section.key}
+                    className={`grid ${editing ? "gap-1.5" : "gap-2"} ${!editing && index > 0 ? "border-t border-border-default pt-4" : ""}`}
+                  >
                     {editing ? (
                       <label className={formLabelClass}>
                         <span className="flex items-center justify-between gap-2">
@@ -644,15 +601,14 @@ export function TreeOverviewPage() {
                       </label>
                     ) : (
                       <>
-                        <h3 className="m-0 text-sm font-bold text-ink-label">
+                        <h3 className="m-0 text-xs font-bold tracking-wide text-ink-subtle uppercase">
                           {section.title}
                         </h3>
                         {profile[section.key]?.trim() ? (
                           <ClampedParagraphs text={profile[section.key]!} />
                         ) : (
-                          <p className={hintClass}>
+                          <p className={`${hintClass} italic`}>
                             Chưa có thông tin.
-                            {canEdit ? " Bấm Chỉnh sửa để bổ sung." : ""}
                           </p>
                         )}
                       </>
@@ -665,7 +621,6 @@ export function TreeOverviewPage() {
                 <CardHeader
                   Icon={Sigma}
                   title="Số liệu"
-                  subtitle="Không tính các thông tin Riêng tư trong hồ sơ"
                 />
                 <StatsTiles
                   stats={stats}
@@ -681,7 +636,6 @@ export function TreeOverviewPage() {
               <CardHeader
                 Icon={ChartColumn}
                 title="Biểu đồ thống kê"
-                subtitle="Không tính các thông tin Riêng tư trong hồ sơ"
               />
               <StatsCharts stats={stats} treeId={treeId} />
             </section>
@@ -693,7 +647,6 @@ export function TreeOverviewPage() {
               <CardHeader
                 Icon={Flame}
                 title="Ngày giỗ sắp tới"
-                subtitle="Tính theo ngày mất âm lịch"
               />
               {data.upcomingAnniversaries.length ? (
                 <ul className="m-0 grid list-none gap-2 p-0">
@@ -763,7 +716,7 @@ export function TreeOverviewPage() {
                           </span>
                           <ChevronRight
                             size={15}
-                            className="shrink-0 text-[#82938b]"
+                            className="shrink-0 text-neutral-700"
                           />
                         </Link>
                       </li>
@@ -777,8 +730,12 @@ export function TreeOverviewPage() {
           </div>
 
           {/* Hàng 4: tư liệu mới nhất trong kho lưu trữ | cuốn gia phả. */}
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.95fr)]">
+          <div
+            className={`grid gap-5 ${publicView ? "" : "lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.95fr)]"}`}
+          >
             <LatestAssets treeId={treeId} />
+            {/* Xuất gia phả chỉ dành cho thành viên. */}
+            {!publicView && (
             <section className={`${surfaceCardClass} h-full p-5`}>
               <CardHeader
                 Icon={BookOpen}
@@ -786,7 +743,7 @@ export function TreeOverviewPage() {
                 to={`/trees/${treeId}/book`}
               />
               {data.latestBook ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-[#f3f7f5] p-2.5">
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-50 p-2.5">
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white text-accent-deep ring-1 ring-[#ead9b9]">
                     <FileText size={17} />
                   </span>
@@ -810,6 +767,7 @@ export function TreeOverviewPage() {
                 <EmptyList Icon={BookOpen}>Chưa có bản gia phả nào được tạo.</EmptyList>
               )}
             </section>
+            )}
           </div>
 
           {canEdit && (

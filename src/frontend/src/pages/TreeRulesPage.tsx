@@ -51,7 +51,7 @@ const LEVELS: RuleLevel[] = ["ENFORCE", "WARN", "OFF"];
 const cardTitleClass = "m-0 flex items-center gap-2 font-display text-xl font-semibold";
 /** Ô số nằm trong câu: chỉ có gạch dưới, cao bằng dòng chữ để không làm dòng cao thêm. */
 const underlineInputClass =
-  "h-6 w-14 rounded-none border-0 border-b-2 bg-transparent p-0 text-center text-base leading-6 font-semibold text-ink outline-none transition-colors [appearance:textfield] disabled:cursor-not-allowed disabled:border-dashed disabled:text-[#52645c] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+  "h-6 w-14 rounded-none border-0 border-b-2 bg-transparent p-0 text-center text-base leading-6 font-semibold text-ink outline-none transition-colors [appearance:textfield] disabled:cursor-not-allowed disabled:border-dashed disabled:text-neutral-850 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
 const levelStyle: Record<RuleLevel, { icon: typeof CircleCheck; active: string; hint: string }> = {
   ENFORCE: {
@@ -66,7 +66,7 @@ const levelStyle: Record<RuleLevel, { icon: typeof CircleCheck; active: string; 
   },
   OFF: {
     icon: CircleOff,
-    active: "border-[#c9d3ce] bg-[#eef2f0] text-ink-soft",
+    active: "border-neutral-450 bg-neutral-150 text-ink-soft",
     hint: "Không kiểm tra quy tắc này",
   },
 };
@@ -310,7 +310,7 @@ export function TreeRulesPage() {
             <h2 className={`${cardTitleClass} mb-1`}>
               <SlidersHorizontal size={20} className="text-accent-deep" /> Quy tắc tùy chỉnh
             </h2>
-            <ul className="m-0 divide-y divide-[#e2e8e4] p-0">
+            <ul className="m-0 divide-y divide-neutral-300 p-0">
               {CONFIGURABLE_RULES.map((code) => {
                 const rule = RULES[code];
                 const param = rule.param;

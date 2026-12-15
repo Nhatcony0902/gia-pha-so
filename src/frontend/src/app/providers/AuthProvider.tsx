@@ -5,9 +5,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   publicApi,
   refreshAccessToken,
@@ -31,14 +33,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isInitializing, setInitializing] = useState(true);
   const notifications = useNotifications();
-  const acceptSession = useCallback((result: AuthResponse) => {
-    setAccessToken(result.accessToken);
-    setUser(result.user);
-  }, []);
+  const client = useQueryClient();
+  const currentUserId = useRef<string | null>(null);
+  /**
+   * Đổi phiên (đăng nhập, đăng xuất, hết phiên). Đổi người dùng thì dữ liệu đã tải theo người cũ
+   * không còn đúng (vd. đang xem gia phả công khai với tư cách khách rồi đăng nhập): làm mới ngay
+   * tại đây, trước khi nơi gọi tải dữ liệu của người mới (trang đăng nhập tải danh sách gia phả
+   * để mở sẵn một gia phả, làm mới sau đó sẽ hủy lần tải này).
+   */
+  const switchSession = useCallback(
+    (token: string | null, next: AuthUser | null) => {
+      setAccessToken(token);
+      const id = next?.id ?? null;
+      if (currentUserId.current !== id) {
+        currentUserId.current = id;
+        void client.resetQueries();
+      }
+      setUser(next);
+    },
+    [client],
+  );
+  const acceptSession = useCallback(
+    (result: AuthResponse) => switchSession(result.accessToken, result.user),
+    [switchSession],
+  );
   const expire = useCallback(
     (code?: string) => {
-      setAccessToken(null);
-      setUser(null);
+      switchSession(null, null);
       if (code === "ACCOUNT_SUSPENDED")
         notifications.alert(
           "Tài khoản bị tạm khóa",
@@ -52,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "warning",
         );
     },
-    [notifications],
+    [notifications, switchSession],
   );
   useEffect(() => {
     setSessionExpiredHandler(expire);
@@ -66,10 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await publicApi("/auth/logout", { method: "POST" });
     } finally {
-      setAccessToken(null);
-      setUser(null);
+      switchSession(null, null);
     }
-  }, []);
+  }, [switchSession]);
   const value = useMemo(
     () => ({
       user,

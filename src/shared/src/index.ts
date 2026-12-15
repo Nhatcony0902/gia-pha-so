@@ -1,6 +1,10 @@
 import type { KinshipOverrides, KinshipPresetId } from "./kinship/catalog.js";
 import type { DeathDate, PartialDate, PersonPrivacyField } from "./person/index.js";
 import type { RuleSettings } from "./rules/definitions.js";
+import type { NotificationCategory } from "./notifications/index.js";
+import type { UserSettings } from "./settings/index.js";
+
+export type { ThemeId, UserSettings } from "./settings/index.js";
 
 export type {
   DeathCalendar,
@@ -25,6 +29,8 @@ export interface AuthUser {
   hasPassword: boolean;
   /** Quản trị viên hệ thống (SystemRole ADMIN). Không liên quan tới vai trò trong gia phả. */
   isAdmin: boolean;
+  /** Cài đặt đi theo tài khoản (theme). Luôn đầy đủ: máy chủ điền mặc định khi chưa lưu. */
+  settings: UserSettings;
 }
 
 export interface AuthResponse {
@@ -34,6 +40,30 @@ export interface AuthResponse {
 
 export interface MeResponse extends AuthUser {
   memberships: unknown[];
+}
+
+/** `GET /auth/account/deletion`: tài khoản có tự xóa được không và xác nhận bằng cách nào. */
+export interface AccountDeletionStatus {
+  /** PASSWORD: nhập mật khẩu. EMAIL_CODE: tài khoản chưa có mật khẩu, nhập mã gửi qua email. */
+  method: "PASSWORD" | "EMAIL_CODE";
+  /** Quản trị viên hệ thống không tự xóa được tài khoản. */
+  isAdmin: boolean;
+  /** Gia phả tài khoản đang là trưởng họ: phải xóa hết trước khi xóa tài khoản. */
+  ownedTrees: Array<{ id: string; name: string; memberCount: number }>;
+  canDelete: boolean;
+}
+
+/** `POST /auth/account/delete`: `password` với method PASSWORD, `code` với method EMAIL_CODE. */
+export interface DeleteAccountRequest {
+  password?: string;
+  code?: string;
+}
+
+/** `POST /auth/account/deletion-code`: đã gửi mã xác nhận xóa tài khoản. */
+export interface AccountDeletionCodeResponse {
+  message: string;
+  expiresInSeconds: number;
+  resendInSeconds: number;
 }
 
 /** Một vi phạm quy tắc gia phả trả về khi thao tác bị chặn hoặc cần xác nhận. */
@@ -99,6 +129,8 @@ export interface FamilyTreeSummary {
   location: GeoPoint | null;
   personCount: number;
   updatedAt: string;
+  /** Tài khoản tạo gia phả (cũng là trưởng họ). */
+  createdBy: { id: string; name: string };
   myRole: TreeRole;
   visibility: TreeVisibility;
   /** Hồ sơ của chính tài khoản trong gia phả này. */
@@ -106,10 +138,17 @@ export interface FamilyTreeSummary {
   canCreateEvent: boolean;
   /** OWNER, hoặc tài khoản còn quyền tải tư liệu thẳng vào kho lưu trữ. */
   canContributeArchive: boolean;
+  /** OWNER, hoặc tài khoản được trưởng họ cho phép xuất Excel và ảnh sơ đồ. */
+  canExport: boolean;
   /** OWNER, hoặc đang quản lý ít nhất một nhánh (giao tiếp được nhánh con). */
   canDelegate: boolean;
   /** Quản trị viên đang tạm khóa gia phả: mọi API của gia phả trả TREE_SUSPENDED. */
   isSuspended: boolean;
+  /**
+   * Người xem không phải thành viên (chưa đăng nhập hoặc chưa được mời) đang xem gia phả công
+   * khai: chỉ đọc cây, thành viên, quan hệ, dòng thời gian, kho lưu trữ và tổng quan.
+   */
+  publicView: boolean;
 }
 
 /** Quyền của người đang xem trên từng người trong cây, server tính sẵn. */
@@ -117,6 +156,8 @@ export interface TreePermissions {
   isOwner: boolean;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  /** Xuất Excel danh sách thành viên, quan hệ và ảnh sơ đồ. */
+  canExport: boolean;
   /** Thay đổi của người xem phải được trưởng họ duyệt. Trưởng họ luôn false. */
   requiresApproval: boolean;
   /** Thêm người không kèm quan hệ, sửa thông tin gia phả, mời người xem, phân quyền mọi nhánh. */
@@ -139,6 +180,8 @@ export interface TreePermissions {
   mappedHerePersonIds: string[];
   /** Người gốc của các nhánh người xem giao được cho tài khoản khác. */
   delegablePersonIds: string[];
+  /** Người gốc của các nhánh người xem được giao quản lý (trưởng họ: rỗng, vì quản lý cả cây). */
+  branchRootIds: string[];
 }
 
 export interface FamilyTreeListResponse {
@@ -307,14 +350,6 @@ export interface PersonListResponse {
   persons: PersonListItem[];
 }
 
-export interface PersonLinkCandidate extends Omit<PersonListItem, "code"> {
-  sourceTrees: Array<Pick<FamilyTreeSummary, "id" | "name">>;
-}
-
-export interface PersonLinkCandidatesResponse {
-  persons: PersonLinkCandidate[];
-}
-
 export type PersonUpdateInput = Partial<{
   fullName: string;
   preferredName: string | null;
@@ -417,8 +452,123 @@ export interface TimelineEntry {
   imageUrl: string | null;
   startAt: string;
   endAt: string | null;
+  /** Id của sự kiện (cả ngày sinh, ngày mất): trang chi tiết, cảm xúc, bình luận, tư liệu. */
   eventId: string | null;
+  /** Ngày sinh, ngày mất: người có ngày đó. */
   personId: string | null;
+  /** Sự kiện: người tạo (`code`: mã số hồ sơ của họ trong gia phả). Null với ngày sinh, ngày mất. */
+  createdBy: { id: string; name: string; avatarUrl: string | null; code: number | null } | null;
+  /** Sự kiện: số người được mời và số người đã nhận lời. */
+  invitedCount: number;
+  acceptedCount: number;
+  /** Sự kiện: vài người đã nhận lời (có tài khoản), theo thứ tự nhận lời. */
+  participants: TimelinePerson[];
+  /** Sự kiện: tổng số tư liệu (ảnh, video, tài liệu, liên kết). */
+  mediaCount: number;
+  /** Sự kiện: số ảnh, video xem trước được (công khai) và vài cái mới nhất (ảnh thu nhỏ). */
+  visualCount: number;
+  mediaPreview: Array<{ id: string; url: string; kind: "IMAGE" | "VIDEO" }>;
+  /** Sự kiện: tư liệu còn lại (tài liệu, liên kết, file riêng tư), vài cái mới nhất. */
+  filePreview: TimelineFile[];
+  /** Sự kiện: cảm xúc và số bình luận. */
+  reactions: ReactionSummary;
+  commentCount: number;
+  /** Sự kiện: lời mời của người đang xem, null nếu không được mời. */
+  myInvitationStatus: "PENDING" | "ACCEPTED" | "DECLINED" | null;
+  /** Ngày sinh, ngày mất: giới tính và đã mất, để vẽ ảnh đại diện mặc định. */
+  personGender: Gender | null;
+  personDeceased: boolean;
+}
+
+export interface TimelinePerson {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface TimelineFile {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  format: string | null;
+  bytes: number | null;
+  isPrivate: boolean;
+}
+
+export type ReactionType = "LIKE" | "LOVE" | "CARE" | "HAHA" | "WOW" | "SAD";
+
+export interface ReactionSummary {
+  /** Số lượt theo từng loại (chỉ có các loại có người chọn). */
+  counts: Partial<Record<ReactionType, number>>;
+  total: number;
+  /** Cảm xúc của người đang xem. */
+  mine: ReactionType | null;
+}
+
+export interface ReactionInput {
+  type: ReactionType;
+}
+
+/** Danh sách người đã bày tỏ cảm xúc (mới nhất trước). */
+export interface ReactionListResponse {
+  reactions: Array<{ user: TimelinePerson; type: ReactionType; createdAt: string }>;
+}
+
+/** Ảnh, video, tệp đính kèm bình luận. */
+export interface EventCommentAttachment {
+  id: string;
+  kind: "IMAGE" | "VIDEO" | "DOCUMENT";
+  url: string;
+  /** Ảnh thu nhỏ (ảnh, khung đầu video). */
+  thumbnailUrl: string | null;
+  name: string;
+  format: string | null;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+}
+
+/** Tệp đã tải lên Cloudinary bằng chữ ký của bình luận, gửi kèm khi đăng bình luận. */
+export interface EventCommentAttachmentInput {
+  kind: EventCommentAttachment["kind"];
+  url: string;
+  publicId: string;
+  name: string;
+  mimeType?: string | null;
+  format?: string | null;
+  bytes?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface EventComment {
+  id: string;
+  attachments: EventCommentAttachment[];
+  /** Bình luận gốc khi đây là trả lời (chỉ một cấp). */
+  parentId: string | null;
+  /** Có thể chứa người được gắn tên dạng `@[Tên](userId)`. */
+  content: string;
+  /** Null khi tài khoản tác giả đã bị xóa. */
+  author: TimelinePerson | null;
+  createdAt: string;
+  reactions: ReactionSummary;
+  /** Tác giả, người tạo sự kiện hoặc trưởng họ. */
+  canDelete: boolean;
+}
+
+export interface EventCommentsResponse {
+  comments: EventComment[];
+  /** Thành viên có tài khoản trong gia phả: gắn tên được trong bình luận. */
+  mentionable: TimelinePerson[];
+}
+
+export interface EventCommentInput {
+  /** Có thể để trống khi có tệp đính kèm. */
+  content: string;
+  /** Tối đa 10 tệp. */
+  attachments?: EventCommentAttachmentInput[];
+  /** Trả lời bình luận này. Trả lời một phản hồi thì máy chủ gắn vào bình luận gốc. */
+  parentId?: string | null;
 }
 
 export interface TimelineResponse {
@@ -433,8 +583,10 @@ export interface FamilyEventInput {
   category: EventCategory;
   description?: string | null;
   location?: string | null;
+  /** Ghim địa điểm trên bản đồ. Null để bỏ ghim. */
+  locationPoint?: GeoPoint | null;
   startAt: string;
-  endAt?: string | null;
+  endAt: string;
 }
 
 export type FamilyEventUpdateInput = Partial<FamilyEventInput>;
@@ -470,15 +622,31 @@ export interface FamilyEventDetail {
   treeId: string;
   treeName: string;
   title: string;
-  category: EventCategory;
+  category: EventCategory | "BIRTH" | "DEATH";
   description: string | null;
   location: string | null;
+  locationPoint: GeoPoint | null;
   coverUrl: string | null;
   startAt: string;
+  /** Null với sự kiện cũ tạo trước khi thời gian kết thúc là bắt buộc. */
   endAt: string | null;
   createdAt: string;
   updatedAt: string;
-  createdBy: { id: string; name: string; email: string };
+  /** Null với sự kiện ngày sinh, ngày mất (không có người tổ chức). */
+  createdBy: { id: string; name: string; email: string } | null;
+  /** Sự kiện ngày sinh, ngày mất tự tạo từ hồ sơ: chỉ xem, tiêu đề và thời gian theo hồ sơ. */
+  milestone: {
+    kind: "BIRTH" | "DEATH";
+    person: {
+      id: string;
+      fullName: string;
+      avatarUrl: string | null;
+      gender: Gender;
+      isDeceased: boolean;
+    };
+  } | null;
+  reactions: ReactionSummary;
+  commentCount: number;
   guests: EventGuest[];
   media: EventMedia[];
   /** Người tạo sự kiện hoặc OWNER. */
@@ -512,6 +680,8 @@ export interface EventCoverInput {
 export interface AppNotification {
   id: string;
   type: string;
+  /** Nhóm hiển thị, suy ra từ `type` (xem `@family-tree/shared-types/notifications`). */
+  category: NotificationCategory;
   sourceType: string;
   sourceName: string;
   title: string;
@@ -522,7 +692,9 @@ export interface AppNotification {
 }
 
 export interface NotificationListResponse {
+  /** Tối đa 200 thông báo mới nhất. */
   notifications: AppNotification[];
+  /** Tổng số chưa đọc, kể cả thông báo cũ hơn 200 bản đầu. */
   unreadCount: number;
 }
 
@@ -531,6 +703,12 @@ export interface LinkedPerson {
   fullName: string;
   /** Mã số trong gia phả, null nếu người này không còn trong gia phả. */
   code: number | null;
+}
+
+/** Người kèm ảnh đại diện (không có ảnh thì hiện chữ cái đầu theo màu giới tính). */
+export interface PersonBrief extends LinkedPerson {
+  avatarUrl: string | null;
+  gender: Gender;
 }
 
 /** Quyền quản lý nhánh của `person`: người đó, con cháu và vợ/chồng của họ. */
@@ -554,6 +732,7 @@ export interface TreeMember {
   person: LinkedPerson | null;
   canCreateEvent: boolean;
   canContributeArchive: boolean;
+  canExport: boolean;
   /** Thay đổi của tài khoản này phải được trưởng họ duyệt. Trưởng họ luôn false. */
   requiresApproval: boolean;
   /**
@@ -665,6 +844,7 @@ export interface GrantInput {
 export interface MemberPermissionsInput {
   canCreateEvent?: boolean;
   canContributeArchive?: boolean;
+  canExport?: boolean;
 }
 
 export interface AuditLogEntry {
@@ -672,8 +852,9 @@ export interface AuditLogEntry {
   action: string;
   entityType: string;
   entityId: string | null;
-  actor: { id: string; name: string } | null;
-  targetUser: { id: string; name: string } | null;
+  /** `code`: mã số hồ sơ tài khoản đang liên kết trong gia phả này. */
+  actor: { id: string; name: string; code: number | null } | null;
+  targetUser: { id: string; name: string; code: number | null } | null;
   details: Record<string, unknown> | null;
   createdAt: string;
 }
@@ -896,6 +1077,12 @@ export type BookSection =
 
 export type BookPaperSize = "A4" | "A3";
 
+/**
+ * Hướng của sơ đồ cây. Dọc: các đời xếp từ trên xuống, anh chị em từ trái sang phải.
+ * Ngang: các đời xếp từ trái sang phải, anh chị em từ trên xuống.
+ */
+export type ChartDirection = "vertical" | "horizontal";
+
 /** Một bản cuốn gia phả PDF đã tạo, lưu trên Cloudinary. */
 export interface BookFile {
   id: string;
@@ -906,6 +1093,7 @@ export interface BookFile {
   pageCount: number;
   paperSize: BookPaperSize;
   maxGenerations: number;
+  chartDirection: ChartDirection;
   sections: BookSection[];
   includePhotos: boolean;
 }
@@ -916,12 +1104,13 @@ export interface BookOverview {
   canManage: boolean;
   /** Tổ tiên đời đầu, người bắt đầu cuốn gia phả. */
   defaultRoot: { personId: string; name: string } | null;
+  /** Số đời của gia phả, tính từ tổ tiên đời đầu (0 nếu chưa có ai). */
+  generationCount: number;
   /** Các phần có dữ liệu để in. */
   availableSections: BookSection[];
   files: BookFile[];
   limits: {
     maxPersons: number;
-    maxPhotos: number;
     minGenerations: number;
     maxGenerations: number;
     nameMaxLength: number;
@@ -934,6 +1123,8 @@ export interface BookFileInput {
   paperSize: BookPaperSize;
   /** Số đời nhiều nhất trong một sơ đồ, tối thiểu 2. */
   maxGenerations: number;
+  /** Hướng các sơ đồ trong sách. Sơ đồ ngang in trên trang khổ dọc. */
+  chartDirection: ChartDirection;
   includePhotos: boolean;
   /** Các phần cần in, theo đúng thứ tự in. */
   sections: BookSection[];
@@ -1057,10 +1248,18 @@ export interface AiBranchSummaryRequest {
   instruction?: string;
 }
 
-export interface AiAssistResponse {
-  text: string;
-  /** Số lượt hỏi AI còn lại hôm nay (dùng chung với Hỏi đáp AI). */
+/** Hạn mức hỏi AI trong ngày của tài khoản (dùng chung giữa Hỏi đáp AI và AI viết giúp). */
+export interface AiQuotaResponse {
+  /** Số lượt hỏi AI còn lại hôm nay. */
   remainingToday: number;
+  /** Tổng số lượt hỏi AI mỗi ngày. */
+  dailyQuestions: number;
+  /** Thời điểm hạn mức được làm mới (ISO 8601). */
+  resetsAt: string;
+}
+
+export interface AiAssistResponse extends AiQuotaResponse {
+  text: string;
   /** Chỉ ô tiểu sử (LMS-015): năm, tên riêng trong bản viết không có trong dữ liệu gửi cho AI. */
   warnings?: BiographyDraftWarning[];
   /** Người này còn sống và dòng họ không chia sẻ chi tiết với AI (ADR-0008): bản viết chỉ dựa trên phần còn lại. */
@@ -1162,9 +1361,12 @@ export interface TreeChangeEntry {
   /** Nhãn lúc ghi ("#12 Nguyễn Văn A", "#1 A – #2 B"). */
   entityLabel: string;
   personIds: string[];
-  /** Người làm. Có `approvedBy` thì đây là người đề xuất, trưởng họ đã duyệt. */
-  actor: { id: string | null; name: string; role: TreeRole };
-  approvedBy: { id: string | null; name: string } | null;
+  /**
+   * Người làm. Có `approvedBy` thì đây là người đề xuất, trưởng họ đã duyệt.
+   * `code`: mã số hồ sơ tài khoản đang liên kết trong gia phả này (để phân biệt người trùng tên).
+   */
+  actor: { id: string | null; name: string; role: TreeRole; code: number | null };
+  approvedBy: { id: string | null; name: string; code: number | null } | null;
   /** Giá trị trước/sau của các trường đã đổi (tạo: chỉ có after, xóa: chỉ có before). */
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
@@ -1465,6 +1667,8 @@ export interface ChatStoredMessage {
   fileName: string | null;
   persons: ChatPersonRef[];
   choices?: ChatChoice[];
+  /** Ảnh có mặt người được nhận ra. Ảnh không còn xem được thì không có trong danh sách. */
+  photos?: ChatPhotoRef[];
   feedback: ChatFeedbackValue | null;
   createdAt: string;
 }
@@ -1479,8 +1683,6 @@ export interface ChatConversationSummary {
 /** `GET /trees/{treeId}/chat/conversations`: mới nhất trước. */
 export interface ChatConversationListResponse {
   conversations: ChatConversationSummary[];
-  /** Số ngày giữ cuộc trò chuyện kể từ lần dùng cuối. */
-  retentionDays: number;
 }
 
 /** `GET /trees/{treeId}/chat/conversations/{id}`. */
@@ -1492,6 +1694,18 @@ export interface ChatPersonRef {
   personId: string;
   name: string;
   /** Đường dẫn trang hồ sơ, ví dụ `/trees/{treeId}/persons/{personId}`. */
+  link: string;
+}
+
+/** Một ảnh có mặt người được nhận ra, hiện dưới câu trả lời của chatbot. */
+export interface ChatPhotoRef {
+  assetId: string;
+  personId: string;
+  /** Họ tên người có trong ảnh. */
+  name: string;
+  /** Ảnh thu nhỏ (hoặc ảnh gốc nếu không có bản thu nhỏ). */
+  url: string;
+  /** Trang hồ sơ của người đó. */
   link: string;
 }
 
@@ -1530,6 +1744,8 @@ export type ChatStreamEvent =
       answer: string;
       persons: ChatPersonRef[];
       choices?: ChatChoice[];
+      /** Ảnh có mặt người chatbot nhận ra trong ảnh gửi kèm (đã kiểm tra quyền xem). */
+      photos?: ChatPhotoRef[];
       usage: { rounds: number; inputTokens: number; outputTokens: number };
     }
   | { type: "error"; code: string; message: string };
@@ -1572,6 +1788,8 @@ export interface ChatContextResponse {
     questionMaxLength: number;
     dailyQuestions: number;
     remainingToday: number;
+    /** Thời điểm hạn mức câu hỏi được làm mới (ISO 8601). */
+    resetsAt: string;
     /** Dung lượng tối đa của ảnh gửi kèm (byte, sau khi giải mã base64). */
     imageMaxBytes: number;
     dailyImages: number;
@@ -1619,6 +1837,9 @@ export type KinshipRuleUpdateInput = Partial<KinshipRuleInput>;
 
 export type AssetKind = "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK";
 
+/** Nhóm loại tư liệu trên trang Kho lưu trữ. MEDIA: ảnh và video. */
+export type AssetKindGroup = "MEDIA" | "DOCUMENT" | "LINK";
+
 /** ARCHIVE: tải thẳng vào kho. EVENT: tư liệu sự kiện. PROFILE: hồ sơ người, trang cá nhân. */
 export type AssetSource = "ARCHIVE" | "EVENT" | "PROFILE";
 
@@ -1646,32 +1867,32 @@ export interface ArchiveAsset {
   /** Chỉ có ý nghĩa với PROFILE: ẩn thì chỉ chủ hồ sơ thấy. */
   isVisible: boolean;
   link: { host: string; siteName: string | null; imageUrl: string | null } | null;
-  uploadedBy: { id: string; name: string } | null;
+  /** `personId`: hồ sơ tài khoản này đã liên kết trong gia phả đang xem. */
+  uploadedBy: { id: string; name: string; avatarUrl: string | null; personId: string | null } | null;
   /** Sự kiện chứa tư liệu (EVENT). */
-  event: { id: string; title: string } | null;
+  /** `category`: loại sự kiện, hoặc BIRTH/DEATH với ngày sinh, ngày mất (ảnh mặc định khi chưa có bìa). */
+  event: { id: string; title: string; coverUrl: string | null; category: EventCategory | "BIRTH" | "DEATH" } | null;
   /** Hồ sơ chứa tư liệu (PROFILE) trong gia phả đang xem. */
-  person: LinkedPerson | null;
-  /** Người được gắn (tư liệu của kho). */
-  people: LinkedPerson[];
-  /** Sự kiện được gắn (tư liệu của kho). */
-  events: Array<{ id: string; title: string }>;
-  albumIds: string[];
+  person: PersonBrief | null;
+  /** Album thường chứa tư liệu (chỉ tư liệu của kho, tối đa một album). */
+  album: { id: string; name: string } | null;
   /** Sửa tiêu đề, mô tả, ngày. */
   canEdit: boolean;
   canDelete: boolean;
   /** Bật/tắt hiển thị (chỉ chủ hồ sơ). */
   canChangeVisibility: boolean;
-  /** Gắn người, sự kiện (chỉ tư liệu của kho). */
-  canTag: boolean;
 }
 
 export type ArchiveSort = "newest" | "oldest";
 
 export interface ArchiveQuery {
-  kind?: AssetKind;
+  kind?: AssetKindGroup;
   source?: AssetSource;
+  /** Album hồ sơ: tư liệu trong hồ sơ người này và trên trang cá nhân của tài khoản đã liên kết. */
   personId?: string;
+  /** Album sự kiện: tư liệu tải lên trong sự kiện. */
   eventId?: string;
+  /** Album thường. */
   albumId?: string;
   uploadedById?: string;
   /** Ngày bắt đầu (YYYY-MM-DD hoặc ISO), tính cả ngày đó. */
@@ -1718,25 +1939,40 @@ export interface ArchiveSummary {
   /** Tải tư liệu thẳng vào kho, tạo album. */
   canContribute: boolean;
   total: number;
-  kinds: Record<AssetKind, number>;
-  sources: Record<AssetSource, number>;
+  kinds: Record<AssetKindGroup, number>;
+  /** Album thường. */
   albums: ArchiveAlbum[];
-  people: Array<{
-    person: LinkedPerson;
-    avatarUrl: string | null;
-    gender: Gender;
-    isDeceased: boolean;
-    count: number;
-  }>;
-  events: Array<{
+  /** Album sự kiện: mỗi sự kiện có tư liệu là một album. */
+  eventAlbums: Array<{
     id: string;
     title: string;
     startAt: string;
     coverUrl: string | null;
     count: number;
   }>;
-  uploaders: Array<{ id: string; name: string; count: number }>;
+  /** Album hồ sơ: mỗi người có tư liệu trong hồ sơ là một album. */
+  profileAlbums: Array<{
+    person: LinkedPerson;
+    avatarUrl: string | null;
+    gender: Gender;
+    isDeceased: boolean;
+    coverUrl: string | null;
+    count: number;
+  }>;
+  /** `code`: mã số hồ sơ của người tải lên trong gia phả (khách chưa liên kết thì null). */
+  uploaders: Array<{
+    id: string;
+    name: string;
+    avatarUrl: string | null;
+    code: number | null;
+    count: number;
+  }>;
   limits: ArchiveLimits;
+}
+
+/** `GET /trees/{treeId}/archive/dates`: ngày của mọi tư liệu khớp bộ lọc, theo thứ tự danh sách. */
+export interface ArchiveDatesResponse {
+  dates: string[];
 }
 
 /** Chữ ký để trình duyệt tải ảnh, video thẳng lên Cloudinary. */
@@ -1750,10 +1986,6 @@ export interface AssetMetaInput {
   title?: string | null;
   description?: string | null;
   takenAt?: string | null;
-  /** Chỉ tư liệu của kho. */
-  personIds?: string[];
-  /** Chỉ tư liệu của kho. */
-  eventIds?: string[];
   /** Thêm ngay vào album (tư liệu của kho). */
   albumId?: string | null;
   /** Chỉ tư liệu hồ sơ. Mặc định ẩn. */
@@ -1818,14 +2050,46 @@ export interface AdminDayCount {
 /** `GET /admin/stats` */
 export interface AdminStats {
   users: { total: number; suspended: number; admins: number; newLast30Days: number };
-  trees: { total: number; public: number; suspended: number };
+  /**
+   * `public`: mọi gia phả công khai (kể cả đang bị khóa). `activePrivate`, `activePublic`: gia phả
+   * không bị khóa theo chế độ xem; cộng với `suspended` bằng `total` (biểu đồ tròn theo trạng thái).
+   */
+  trees: { total: number; public: number; suspended: number; activePrivate: number; activePublic: number };
   persons: number;
   /** Tư liệu của kho lưu trữ, sự kiện và hồ sơ. `bytes` không tính liên kết. */
   assets: { count: number; bytes: number };
   ai: { questionsToday: number; questionsLast30Days: number };
-  /** 30 ngày gần nhất, cũ đến mới, ngày không có thì count = 0. */
-  newUsersByDay: AdminDayCount[];
-  questionsByDay: AdminDayCount[];
+  /** Dung lượng theo loại tư liệu, đủ 4 loại theo thứ tự IMAGE, VIDEO, DOCUMENT, LINK (LINK luôn 0 byte). */
+  assetsByKind: Array<{ kind: "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK"; count: number; bytes: number }>;
+  /**
+   * Câu trả lời của chatbot trong 30 ngày qua. `errorRate`: ERROR / tổng (null khi chưa có câu trả
+   * lời). Bị dừng (người dùng bấm dừng) không tính là lỗi.
+   */
+  aiAnswers: { total: number; errors: number; stopped: number; errorRate: number | null };
+  /** Đánh giá câu trả lời trong 30 ngày qua. `upRate`: UP / (UP + DOWN), null khi chưa có đánh giá. */
+  aiFeedback: { up: number; down: number; upRate: number | null };
+  /** Hàng đợi nhận diện khuôn mặt lúc này (không theo 30 ngày). */
+  faceJobs: { pending: number; failed: number };
+}
+
+/** Khoảng thời gian của biểu đồ xu hướng: 7 / 30 ngày (theo ngày), 3 tháng (theo tuần), 12 tháng (theo tháng), tất cả (theo năm). */
+export type AdminTrendRange = "7d" | "30d" | "3m" | "12m" | "all";
+
+/**
+ * `GET /admin/stats/trends?range=` — các biểu đồ theo thời gian, chia cột theo giờ Việt Nam.
+ * Mọi mảng cùng độ dài và thứ tự với `buckets` (cũ đến mới).
+ */
+export interface AdminTrends {
+  range: AdminTrendRange;
+  unit: "day" | "week" | "month" | "year";
+  /** `key`: "YYYY-MM-DD" của đầu cột; `label`: "15/12", "12/2026" hoặc "2026". */
+  buckets: Array<{ key: string; label: string }>;
+  newUsers: number[];
+  newTrees: number[];
+  /** Câu trả lời của chatbot theo trạng thái. */
+  answers: Array<{ done: number; error: number; stopped: number }>;
+  /** Dung lượng tư liệu tải lên (byte). */
+  uploadBytes: number[];
 }
 
 export interface AdminPage<T> {
@@ -1865,7 +2129,7 @@ export interface AdminTree {
   suspendedReason: string | null;
   createdAt: string;
   updatedAt: string;
-  owner: { id: string; name: string; email: string };
+  owner: { id: string; name: string; email: string; avatarUrl: string | null };
   personCount: number;
   memberCount: number;
   assetCount: number;
@@ -1883,11 +2147,107 @@ export interface AdminAuditEntry {
   action: string;
   entityType: string;
   entityId: string | null;
-  /** Gia phả liên quan: nhật ký của gia phả, hoặc gia phả quản trị viên đã xử lý. */
+  /** Gia phả quản trị viên đã xử lý (khóa, mở khóa). Nhật ký hệ thống không gồm nhật ký nội bộ của gia phả. */
   tree: { id: string; name: string } | null;
-  actor: { id: string; name: string; email: string } | null;
-  targetUser: { id: string; name: string; email: string } | null;
+  actor: { id: string; name: string; email: string; avatarUrl: string | null } | null;
+  targetUser: { id: string; name: string; email: string; avatarUrl: string | null } | null;
   /** Chỉ có với hành động của quản trị viên (lý do, tên gia phả). Nhật ký của gia phả không trả. */
   details: Record<string, unknown> | null;
   createdAt: string;
+}
+
+// ── Nhận diện khuôn mặt ────────────────────────────────────────────────────
+
+/** Khung mặt theo tỉ lệ 0..1 của ảnh. */
+export interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Ảnh chứa một khuôn mặt, đủ để vẽ ô mặt cắt (mặt cắt bằng CSS theo `box`). */
+export interface FaceImage {
+  id: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
+/** Một khuôn mặt (để vẽ ô mặt cắt và mở ảnh chứa nó). */
+export interface FaceReviewItem {
+  id: string;
+  box: FaceBox;
+  image: FaceImage;
+}
+
+/**
+ * Các mặt chưa xác nhận được coi là cùng một người (giống nhau, hoặc cùng được gợi ý một người).
+ * Trưởng họ xác nhận cả nhóm một lần.
+ */
+export interface FaceGroup {
+  /** Id mặt đầu tiên, để làm key. */
+  id: string;
+  faces: FaceReviewItem[];
+  /** Người được gợi ý cho cả nhóm; null là chưa đoán được. */
+  suggested: LinkedPerson | null;
+}
+
+/** Một người đã có mặt được xác nhận, kèm một mặt làm ảnh đại diện. */
+export interface FacePersonGroup {
+  person: LinkedPerson;
+  count: number;
+  cover: FaceReviewItem;
+}
+
+/** `GET /trees/{treeId}/faces`: mọi người xem được gia phả. */
+export interface FaceReviewResponse {
+  /** Máy chủ đã cấu hình dịch vụ nhận diện chưa. */
+  available: boolean;
+  /** Trưởng họ: xác nhận, gán, gỡ được. */
+  canManage: boolean;
+  /** Chưa xác nhận (có hoặc chưa có gợi ý). */
+  groups: FaceGroup[];
+  /** Đã xác nhận, theo người. */
+  people: FacePersonGroup[];
+  /** Các ảnh chứa những mặt trên (`FaceImage.id`), để mở trình xem ảnh. */
+  assets: ArchiveAsset[];
+}
+
+/** Khuôn mặt đã gắn người trong một ảnh. */
+export interface AssetFace {
+  id: string;
+  box: FaceBox;
+  person: PersonBrief;
+}
+
+/** `GET /trees/{treeId}/archive/assets/{assetId}/faces`. */
+export interface AssetFacesResponse {
+  faces: AssetFace[];
+}
+
+/** Một ảnh có mặt của một người. */
+export interface PersonFacePhoto {
+  faceId: string;
+  box: FaceBox;
+  asset: ArchiveAsset;
+}
+
+/** `GET /trees/{treeId}/persons/{personId}/faces`: ảnh có mặt người này, mới trước. */
+export interface PersonFacesResponse {
+  photos: PersonFacePhoto[];
+  /** Trưởng họ gỡ được mặt khỏi người này. */
+  canManage: boolean;
+}
+
+/** `POST /trees/{treeId}/faces/assign`: gán nhiều mặt (một cụm) cho một người. */
+export interface FaceAssignInput {
+  faceIds: string[];
+  personId: string;
+}
+
+export interface FaceAssignResponse {
+  assigned: number;
+  /** Mặt bỏ qua vì ảnh đó đã có mặt của người này. */
+  skipped: number;
 }

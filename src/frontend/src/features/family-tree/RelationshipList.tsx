@@ -5,22 +5,20 @@ import type {
 } from "@family-tree/shared-types";
 import { Columns3, FilterX, ListFilter, Pencil, Trash2 } from "lucide-react";
 import { DraftBadge } from "../drafts/DraftBadge";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Avatar } from "../../components/ui/Avatar";
 import { SurfaceCard } from "../../components/ui/SurfaceCard";
 import { PageHeading } from "../../components/PageHeader";
 import {
   ColumnFilterPopup,
   StyledCheckbox,
+  compareForSort,
   type ColumnFilter,
 } from "./ListFilterControls";
-import {
-  compactDangerButtonClass,
-  compactPrimaryButtonClass,
-  compactSecondaryButtonClass,
-} from "../../lib/ui-classes";
+import { compactDangerButtonClass, compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { capitalize, marriageStatusLabel } from "@family-tree/shared-types/kinship";
 import { useKinshipTerms, type KinshipTerms } from "../kinship/useKinship";
+import type { SheetData } from "./excel-export";
 
 type Row = {
   relationship: PrimitiveRelationship;
@@ -39,6 +37,8 @@ type Column = {
   label: string;
   default?: boolean;
   enumValues?: Array<[string, string]>;
+  /** Luôn hiện, không bỏ chọn được. */
+  locked?: boolean;
 };
 type Filter = ColumnFilter;
 
@@ -46,15 +46,17 @@ type Filter = ColumnFilter;
 function relationshipColumns(terms: KinshipTerms): Column[] {
   const parent = capitalize(terms.parentWord);
   const types = [terms.typeLabel("PARENT_CHILD"), terms.typeLabel("SPOUSE")];
+  // Thứ tự cột: hai người trước, rồi loại và trạng thái quan hệ.
   return [
+    { key: "firstPerson", label: "Thành viên thứ nhất", default: true, locked: true },
+    { key: "secondPerson", label: "Thành viên thứ hai", default: true, locked: true },
     {
       key: "type",
       label: "Loại quan hệ",
       default: true,
+      locked: true,
       enumValues: types.map((value) => [value, value]),
     },
-    { key: "firstPerson", label: "Thành viên thứ nhất", default: true },
-    { key: "secondPerson", label: "Thành viên thứ hai", default: true },
     {
       key: "status",
       label: "Trạng thái",
@@ -75,8 +77,56 @@ const statusLabel = (relationship: PrimitiveRelationship, terms: KinshipTerms) =
     return `${capitalize(terms.parentWord)} ${relationship.parentKind === "ADOPTIVE" ? "nuôi" : "ruột"}`;
   return marriageStatusLabel[relationship.marriageStatus ?? "MARRIED"];
 };
-const valueOf = (row: Row, key: Key) => row[key];
-const format = (value: unknown, column: Column) => {
+function buildRows(
+  people: Map<string, PersonNode>,
+  relationships: PrimitiveRelationship[],
+  terms: KinshipTerms,
+): Row[] {
+  return relationships.map((relationship) => ({
+    relationship,
+    type: terms.typeLabel(relationship.type),
+    firstPerson: people.get(relationship.fromPersonId)?.fullName ?? "Không tìm thấy",
+    secondPerson: people.get(relationship.toPersonId)?.fullName ?? "Không tìm thấy",
+    status: statusLabel(relationship, terms),
+    birthOrder: relationship.birthOrder,
+    marriageOrder: relationship.marriageOrder,
+    first: people.get(relationship.fromPersonId),
+    second: people.get(relationship.toPersonId),
+  }));
+}
+
+/**
+ * Sheet "Quan hệ" của file Excel: mọi quan hệ, theo các cột `keys` (mặc định: mọi cột). Người
+ * được ghi kèm mã số ("#8 Nguyễn Văn A") để đối chiếu với sheet Thành viên.
+ */
+export function relationshipSheet(
+  persons: PersonNode[],
+  relationships: PrimitiveRelationship[],
+  terms: KinshipTerms,
+  keys?: Key[],
+): SheetData {
+  const chosen = relationshipColumns(terms).filter((column) =>
+    keys ? keys.includes(column.key) : column.default,
+  );
+  const people = new Map(persons.map((person) => [person.id, person]));
+  const personText = (person: PersonNode | undefined, fallback: string) =>
+    person ? `#${person.code} ${person.fullName}` : fallback;
+  return {
+    name: "Quan hệ",
+    headers: ["STT", ...chosen.map((column) => column.label)],
+    rows: buildRows(people, relationships, terms).map((row, index) => [
+      index + 1,
+      ...chosen.map((column) => {
+        if (column.key === "firstPerson") return personText(row.first, row.firstPerson);
+        if (column.key === "secondPerson") return personText(row.second, row.secondPerson);
+        const value = valueOf(row, column.key);
+        return value === null || value === undefined ? "" : value;
+      }),
+    ]),
+  };
+}
+
+const valueOf = (row: Row, key: Key) => row[key];const format = (value: unknown, column: Column) => {
   if (value === null || value === undefined || value === "") return "—";
   return String(value);
 };
@@ -148,6 +198,7 @@ export function RelationshipList({
   readOnly = false,
   canEdit,
   draftChanges = null,
+  exportRef,
 }: {
   /** Đang xem bản nháp: đánh dấu quan hệ Mới / Đã sửa / Sẽ xóa. */
   draftChanges?: DraftChanges | null;
@@ -161,6 +212,8 @@ export function RelationshipList({
   readOnly?: boolean;
   /** Quan hệ nào người xem sửa được. Không truyền: sửa được tất cả. */
   canEdit?: (relationship: PrimitiveRelationship) => boolean;
+  /** Gắn hàm tạo sheet Excel: mọi quan hệ, chỉ gồm các cột đang bật. */
+  exportRef?: MutableRefObject<(() => SheetData) | null>;
 }) {
   const terms = useKinshipTerms();
   const columns = useMemo(() => relationshipColumns(terms), [terms]);
@@ -169,27 +222,27 @@ export function RelationshipList({
     [persons],
   );
   const sourceRows = useMemo<Row[]>(
-    () =>
-      relationships.map((relationship) => ({
-        relationship,
-        type: terms.typeLabel(relationship.type),
-        firstPerson:
-          people.get(relationship.fromPersonId)?.fullName ?? "Không tìm thấy",
-        secondPerson:
-          people.get(relationship.toPersonId)?.fullName ?? "Không tìm thấy",
-        status: statusLabel(relationship, terms),
-        birthOrder: relationship.birthOrder,
-        marriageOrder: relationship.marriageOrder,
-        first: people.get(relationship.fromPersonId),
-        second: people.get(relationship.toPersonId),
-      })),
+    () => buildRows(people, relationships, terms),
     [people, relationships, terms],
   );
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
-  const [draftVisible, setDraftVisible] = useState<Key[]>(visible);
   const [filters, setFilters] = useState<Partial<Record<Key, Filter>>>({});
+  /** Bật/tắt cột ngay khi tick. Ẩn cột thì bỏ luôn bộ lọc, sắp xếp của cột đó. */
+  const applyVisible = (next: Key[]) => {
+    // Cột khóa (hai thành viên, loại quan hệ) luôn được giữ, kể cả khi bỏ "Chọn tất cả".
+    const keys = [
+      ...columns.filter((column) => column.locked).map((column) => column.key),
+      ...next.filter((key) => !columns.find((column) => column.key === key)?.locked),
+    ];
+    setVisible(keys);
+    setFilters((current) => {
+      const next = { ...current };
+      for (const column of columns) if (!keys.includes(column.key)) delete next[column.key];
+      return next;
+    });
+  };
   const [open, setOpen] = useState<string | null>(null);
   const [columnWidths, setColumnWidths] = useState<Record<Key, number>>(
     () =>
@@ -216,6 +269,13 @@ export function RelationshipList({
   const activeFilterCount = columns.filter((column) =>
     isFilterActive(filters[column.key]),
   ).length;
+  useEffect(() => {
+    if (!exportRef) return;
+    exportRef.current = () => relationshipSheet(persons, relationships, terms, visible);
+    return () => {
+      exportRef.current = null;
+    };
+  }, [exportRef, persons, relationships, terms, visible]);
   const rows = useMemo(() => {
     let result = [...sourceRows];
     for (const column of columns) {
@@ -236,13 +296,9 @@ export function RelationshipList({
     const sorted = columns.find((column) => filters[column.key]?.sort);
     if (sorted) {
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
-      result.sort(
-        (left, right) =>
-          String(valueOf(left, sorted.key) ?? "").localeCompare(
-            String(valueOf(right, sorted.key) ?? ""),
-            "vi",
-            { numeric: true },
-          ) * direction,
+      // Ô trống (ví dụ "Con thứ" của quan hệ vợ chồng) luôn ở cuối, dù tăng hay giảm dần.
+      result.sort((left, right) =>
+        compareForSort(valueOf(left, sorted.key), valueOf(right, sorted.key), direction),
       );
     }
     return result;
@@ -269,30 +325,23 @@ export function RelationshipList({
             >
               <button
                 type="button"
-                onClick={() => {
-                  if (open === "columns") return setOpen(null);
-                  setDraftVisible(visible);
-                  setOpen("columns");
-                }}
+                onClick={() => setOpen(open === "columns" ? null : "columns")}
                 className={compactSecondaryButtonClass}
+                aria-label={`Cột: hiện ${activeColumns.length} trên ${columns.length} cột`}
               >
-                <Columns3 size={17} /> Chọn cột
+                <Columns3 size={17} /> Cột ({activeColumns.length}/{columns.length})
               </button>
               {open === "columns" && (
+                // Tick / bỏ tick là áp dụng ngay.
                 <div className="absolute top-full right-0 z-30 mt-2 flex max-h-96 w-72 flex-col rounded-xl border border-border-control bg-white p-2">
                   <div className="grid min-h-0 gap-1 overflow-auto">
                     <StyledCheckbox
                       className="rounded-lg px-2 py-2 text-sm font-bold hover:bg-surface-hover"
-                      checked={draftVisible.length === columns.length}
-                      indeterminate={
-                        draftVisible.length > 0 &&
-                        draftVisible.length < columns.length
-                      }
+                      checked={visible.length === columns.length}
+                      indeterminate={visible.length > 0 && visible.length < columns.length}
                       onChange={() =>
-                        setDraftVisible(
-                          draftVisible.length === columns.length
-                            ? []
-                            : columns.map((column) => column.key),
+                        applyVisible(
+                          visible.length === columns.length ? [] : columns.map((column) => column.key),
                         )
                       }
                       label="Chọn tất cả"
@@ -300,37 +349,19 @@ export function RelationshipList({
                     {columns.map((column) => (
                       <StyledCheckbox
                         key={column.key}
-                        className="rounded-lg px-2 py-2 text-sm hover:bg-surface-hover"
-                        checked={draftVisible.includes(column.key)}
+                        className={`rounded-lg px-2 py-2 text-sm ${column.locked ? "" : "hover:bg-surface-hover"}`}
+                        checked={column.locked || visible.includes(column.key)}
+                        disabled={column.locked}
                         onChange={() =>
-                          setDraftVisible((current) =>
-                            current.includes(column.key)
-                              ? current.filter((key) => key !== column.key)
-                              : [...current, column.key],
+                          applyVisible(
+                            visible.includes(column.key)
+                              ? visible.filter((key) => key !== column.key)
+                              : [...visible, column.key],
                           )
                         }
                         label={column.label}
                       />
                     ))}
-                  </div>
-                  <div className="mt-2 flex justify-end border-t border-[#e4ebe7] pt-2">
-                    <button
-                      type="button"
-                      className={compactPrimaryButtonClass}
-                      onClick={() => {
-                        setVisible(draftVisible);
-                        setFilters((current) => {
-                          const next = { ...current };
-                          for (const column of columns)
-                            if (!draftVisible.includes(column.key))
-                              delete next[column.key];
-                          return next;
-                        });
-                        setOpen(null);
-                      }}
-                    >
-                      Áp dụng
-                    </button>
                   </div>
                 </div>
               )}
@@ -338,6 +369,7 @@ export function RelationshipList({
             <button
               type="button"
               className={compactSecondaryButtonClass}
+              disabled={activeFilterCount === 0}
               onClick={() => {
                 setFilters({});
                 setOpen(null);
@@ -381,7 +413,7 @@ export function RelationshipList({
                         onClick={() =>
                           setOpen(open === column.key ? null : column.key)
                         }
-                        className={`grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent hover:bg-white ${isFilterActive(filters[column.key]) ? "text-accent-deep" : "text-[#60746a]"}`}
+                        className={`grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent hover:bg-white ${isFilterActive(filters[column.key]) ? "text-accent-deep" : "text-neutral-800"}`}
                       >
                         <ListFilter size={15} />
                       </button>
@@ -413,7 +445,7 @@ export function RelationshipList({
                       onLostPointerCapture={() =>
                         (resizingColumn.current = null)
                       }
-                      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:top-1/4 after:right-0.5 after:h-1/2 after:w-px after:bg-[#aebfb6] hover:after:bg-focus"
+                      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:top-1/4 after:right-0.5 after:h-1/2 after:w-px after:bg-neutral-600 hover:after:bg-focus"
                     />
                     {open === column.key && (
                       <ColumnFilterPopup
@@ -455,7 +487,7 @@ export function RelationshipList({
               {rows.map((row, index) => (
                 <tr
                   key={row.relationship.id}
-                  className="border-t border-[#e0e7e3] hover:bg-[#edf4f0]"
+                  className="border-t border-neutral-300 hover:bg-neutral-150"
                 >
                   <td className="px-4 py-3 text-center tabular-nums text-ink-subtle">
                     <span className="grid justify-items-center gap-1">
@@ -468,7 +500,7 @@ export function RelationshipList({
                   {activeColumns.map((column) => (
                     <td
                       key={column.key}
-                      className={`min-w-0 overflow-hidden border-l border-[#edf1ef] px-4 py-3 ${draftChanges?.relationships[row.relationship.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b] opacity-70" : draftChanges?.relationships[row.relationship.id]?.fields.includes(column.key === "status" ? "marriageStatus" : column.key) ? "bg-[#fff6e6]" : ""}`}
+                      className={`min-w-0 overflow-hidden border-l border-neutral-150 px-4 py-3 ${draftChanges?.relationships[row.relationship.id]?.mark === "REMOVED" ? "line-through decoration-[#c0392b] opacity-70" : draftChanges?.relationships[row.relationship.id]?.fields.includes(column.key === "status" ? "marriageStatus" : column.key) ? "bg-[#fff6e6]" : ""}`}
                     >
                       {column.key === "firstPerson" ? (
                         <PersonCell
@@ -498,12 +530,12 @@ export function RelationshipList({
                     </td>
                   ))}
                   {!readOnly && !(canEdit?.(row.relationship) ?? true) && (
-                    <td className="border-l border-[#edf1ef] px-4 py-3 text-right text-xs text-ink-subtle">
+                    <td className="border-l border-neutral-150 px-4 py-3 text-right text-xs text-ink-subtle">
                       Ngoài phạm vi
                     </td>
                   )}
                   {!readOnly && (canEdit?.(row.relationship) ?? true) && (
-                    <td className="border-l border-[#edf1ef] px-4 py-3">
+                    <td className="border-l border-neutral-150 px-4 py-3">
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"

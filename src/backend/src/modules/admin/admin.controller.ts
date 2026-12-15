@@ -20,6 +20,7 @@ import { AdminService } from "./admin.service.js";
 import {
   AdminActionDto,
   AdminAuditQuery,
+  AdminTrendQuery,
   AdminTreeQuery,
   AdminUserQuery,
 } from "./admin.dto.js";
@@ -46,6 +47,11 @@ export class AdminController {
   @Get("stats")
   stats() {
     return this.admin.stats();
+  }
+
+  @Get("stats/trends")
+  trends(@Query(valid(AdminTrendQuery)) query: AdminTrendQuery) {
+    return this.admin.trends(query.range ?? "30d");
   }
 
   @Get("users")
@@ -75,6 +81,28 @@ export class AdminController {
     return this.admin.restoreUser(request.user.userId, id, body.reason);
   }
 
+  @Post("users/:id/grant-admin")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  grantAdmin(
+    @Param("id") id: string,
+    @Body(valid(AdminActionDto)) body: AdminActionDto,
+    @Req() request: AdminRequest,
+  ) {
+    return this.admin.setUserRole(request.user.userId, id, "ADMIN", body.reason);
+  }
+
+  @Post("users/:id/revoke-admin")
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  revokeAdmin(
+    @Param("id") id: string,
+    @Body(valid(AdminActionDto)) body: AdminActionDto,
+    @Req() request: AdminRequest,
+  ) {
+    return this.admin.setUserRole(request.user.userId, id, "USER", body.reason);
+  }
+
   @Get("trees")
   trees(@Query(valid(AdminTreeQuery)) query: AdminTreeQuery) {
     return this.admin.trees(query);
@@ -100,17 +128,6 @@ export class AdminController {
     @Req() request: AdminRequest,
   ) {
     return this.admin.restoreTree(request.user.userId, id, body.reason);
-  }
-
-  @Post("trees/:id/unpublish")
-  @HttpCode(200)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  unpublishTree(
-    @Param("id") id: string,
-    @Body(valid(AdminActionDto)) body: AdminActionDto,
-    @Req() request: AdminRequest,
-  ) {
-    return this.admin.unpublishTree(request.user.userId, id, body.reason);
   }
 
   @Get("audit-logs")

@@ -90,7 +90,7 @@ const draftStale = () =>
   });
 
 export const changeRequestUrl = (treeId: string, changeSetId: string) =>
-  `/trees/${treeId}/change-requests?changeSet=${changeSetId}`;
+  `/trees/${treeId}/history?view=requests&changeSet=${changeSetId}`;
 
 /**
  * Bản nháp chỉnh sửa gia phả: soạn (gộp thao tác, kiểm tra bằng cách ghi thử rồi rollback),

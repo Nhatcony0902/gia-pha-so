@@ -10,7 +10,7 @@ export function TreeAvatar({
 }) {
   return (
     <span
-      className={`grid shrink-0 place-items-center overflow-hidden bg-[linear-gradient(135deg,#dfeae4,#f3ead9)] font-display font-semibold text-accent-deep [&_img]:size-full [&_img]:object-cover ${className}`}
+      className={`grid shrink-0 place-items-center overflow-hidden bg-[linear-gradient(135deg,var(--color-neutral-300),#f3ead9)] font-display font-semibold text-accent-deep [&_img]:size-full [&_img]:object-cover ${className}`}
       aria-hidden
     >
       {tree?.coverUrl ? (

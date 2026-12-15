@@ -32,6 +32,10 @@ export function LocationPicker({
   mapClassName = "h-60",
   mapLabel,
   placeholder = "Gõ địa chỉ để tìm, ví dụ: Đình làng An Phú, Nam Định",
+  onQueryChange,
+  presets,
+  presetsTitle = "Gợi ý",
+  maxLength = 300,
 }: {
   value: GeoPoint | null;
   onChange: (value: GeoPoint | null) => void;
@@ -41,8 +45,22 @@ export function LocationPicker({
   mapClassName?: string;
   mapLabel?: string;
   placeholder?: string;
+  /**
+   * Báo mỗi lần chữ trong ô đổi (gõ, xóa, chọn gợi ý, tra ngược từ ghim). Có prop này thì ô tìm
+   * cũng là ô địa chỉ của trang chứa: chữ gõ tay không cần chọn gợi ý vẫn được giữ.
+   */
+  onQueryChange?: (text: string) => void;
+  /** Địa điểm hay dùng (ví dụ địa điểm của dòng họ), hiện khi bấm vào ô lúc chưa gõ. */
+  presets?: Array<{ label: string; description?: string; point: GeoPoint | null }>;
+  presetsTitle?: string;
+  maxLength?: number;
 }) {
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQueryState] = useState(initialQuery);
+  const setQuery = (text: string) => {
+    setQueryState(text);
+    onQueryChange?.(text);
+  };
+  const [presetOpen, setPresetOpen] = useState(false);
   /** Chỉ gợi ý sau khi người dùng đã gõ, không gợi ý theo chữ điền sẵn. */
   const [typed, setTyped] = useState(false);
   const [results, setResults] = useState<PlaceResult[] | null>(null);
@@ -183,6 +201,16 @@ export function LocationPicker({
   };
 
   const shown = open && results && results.length > 0 ? results : null;
+  const shownPresets = !shown && presetOpen && presets?.length ? presets : null;
+  const pickPreset = (preset: NonNullable<typeof presets>[number]) => {
+    cancelReverse();
+    if (preset.point) onChange(preset.point);
+    onAddressSuggest?.(preset.label);
+    setQuery(preset.label);
+    setTyped(false);
+    setResults(null);
+    setPresetOpen(false);
+  };
 
   return (
     <div className="grid gap-2.5">
@@ -197,17 +225,26 @@ export function LocationPicker({
           <input
             className={`${formInputClass} pr-9 pl-9`}
             value={query}
-            maxLength={300}
+            maxLength={maxLength}
             placeholder={placeholder}
             role="combobox"
-            aria-expanded={Boolean(shown)}
+            aria-expanded={Boolean(shown || shownPresets)}
             aria-autocomplete="list"
             onChange={(event) => {
               setQuery(event.target.value);
               setTyped(true);
+              setPresetOpen(false);
             }}
-            onFocus={() => results?.length && setOpen(true)}
-            onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+            onFocus={() => {
+              if (results?.length) setOpen(true);
+              else if (presets?.length) setPresetOpen(true);
+            }}
+            onBlur={() =>
+              window.setTimeout(() => {
+                setOpen(false);
+                setPresetOpen(false);
+              }, 150)
+            }
             onKeyDown={(event) => {
               if (event.key === "ArrowDown" && shown) {
                 event.preventDefault();
@@ -222,6 +259,7 @@ export function LocationPicker({
                 else if (query.trim()) void run(query.trim(), searchPlaces, true);
               } else if (event.key === "Escape") {
                 setOpen(false);
+                setPresetOpen(false);
               }
             }}
           />
@@ -270,6 +308,28 @@ export function LocationPicker({
               </li>
             ))}
           </ul>
+        )}
+        {shownPresets && (
+          <div className="absolute top-full right-0 left-0 z-30 mt-1 grid gap-0.5 rounded-lg border border-border-default bg-white p-1 shadow-[0_12px_32px_rgba(24,51,46,0.16)]">
+            <p className="m-0 px-2 pt-1 pb-0.5 text-xs font-bold text-ink-subtle">{presetsTitle}</p>
+            {shownPresets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="flex w-full cursor-pointer items-start gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm text-ink hover:bg-surface-hover"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pickPreset(preset)}
+              >
+                <MapPin size={14} className="mt-0.5 shrink-0 text-accent-deep" />
+                <span className="grid min-w-0">
+                  <span>{preset.label}</span>
+                  {preset.description && (
+                    <span className="text-xs text-ink-subtle">{preset.description}</span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
         )}
       </div>
       {error && <p className="m-0 text-xs text-[#a33d32]">{error}</p>}

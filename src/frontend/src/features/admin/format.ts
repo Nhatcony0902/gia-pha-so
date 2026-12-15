@@ -36,13 +36,38 @@ export function formatBytes(bytes: number) {
 
 export const formatNumber = (value: number) => value.toLocaleString("vi-VN");
 
+/** Dung lượng viết gọn để ghi trên cột biểu đồ: 18 MB -> "18M", 1,4 GB -> "1,4G", 0 -> "0". */
+export function formatBytesCompact(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0";
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1);
+  const value = bytes / 1024 ** exponent;
+  const digits = exponent === 0 || value >= 10 ? 0 : 1;
+  return `${value.toLocaleString("vi-VN", { maximumFractionDigits: digits })}${UNITS[exponent]!.replace("B", "") || "B"}`;
+}
+
+/** 0.0325 -> "3,3%". null (chưa có dữ liệu để tính) -> "—". */
+export const formatPercent = (value: number | null) =>
+  value === null ? "—" : `${(value * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
+
+const dateTimeParts = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** ISO -> "14:05 15/12/2026" (giờ Việt Nam). */
 export function formatDateTime(iso: string | null) {
   if (!iso) return "—";
-  return new Date(iso).toLocaleString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    dateStyle: "short",
-    timeStyle: "short",
-  });
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const part = Object.fromEntries(
+    dateTimeParts.formatToParts(date).map((item) => [item.type, item.value]),
+  ) as Record<Intl.DateTimeFormatPartTypes, string>;
+  return `${part.hour}:${part.minute} ${part.day}/${part.month}/${part.year}`;
 }
 
 export function formatDate(iso: string | null) {
@@ -54,46 +79,23 @@ export function formatDate(iso: string | null) {
 export const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 
 const ACTION_LABELS: Record<string, string> = {
+  // Nhật ký hệ thống chỉ gồm thao tác của quản trị viên và tài khoản tự xóa (xem AdminService.auditLogs).
+  // Nhật ký nội bộ của gia phả chỉ trưởng họ xem, ở trang Phân quyền.
   ADMIN_USER_SUSPEND: "Khóa tài khoản",
   ADMIN_USER_RESTORE: "Mở khóa tài khoản",
+  ADMIN_USER_GRANT_ADMIN: "Cấp quyền quản trị viên",
+  ADMIN_USER_REVOKE_ADMIN: "Thu hồi quyền quản trị viên",
   ADMIN_TREE_SUSPEND: "Khóa gia phả",
   ADMIN_TREE_RESTORE: "Mở khóa gia phả",
-  ADMIN_TREE_UNPUBLISH: "Gỡ công khai gia phả",
-  // Nhật ký của gia phả (cùng nhãn với trang Phân quyền).
-  GRANT_ADDED: "Giao quản lý nhánh",
-  GRANT_REMOVED: "Thu hồi quản lý nhánh",
-  EVENT_CREATE_GRANTED: "Cho phép tạo sự kiện",
-  EVENT_CREATE_REVOKED: "Thu hồi quyền tạo sự kiện",
-  ARCHIVE_CONTRIBUTE_GRANTED: "Cho phép đóng góp kho",
-  ARCHIVE_CONTRIBUTE_REVOKED: "Thu hồi quyền đóng góp kho",
-  MEMBER_LINKED: "Liên kết hồ sơ",
-  MEMBER_JOINED: "Tham gia gia phả",
-  AI_SETTINGS_UPDATED: "Đổi cài đặt trợ lý AI",
-  MEMBER_UNLINKED: "Gỡ liên kết hồ sơ",
-  MEMBER_REMOVED: "Gỡ khỏi gia phả",
-  MEMBER_LEFT: "Rời gia phả",
-  INVITATION_SENT: "Gửi lời mời",
-  PROFILE_SYNCED: "Đồng bộ hồ sơ",
-  PERSON_DELETED: "Xóa thành viên",
-  RELATIONSHIP_DELETED: "Xóa quan hệ",
-  TREE_VISIBILITY_CHANGED: "Đổi chế độ công khai",
-  TREE_RULES_CHANGED: "Đổi quy tắc gia phả",
+  ACCOUNT_DELETED: "Tài khoản tự xóa",
 };
 
-/** Mã hành động cho bộ lọc của trang Nhật ký. */
+/** Mã hành động cho bộ lọc của trang Nhật ký (chỉ các hành động còn được ghi). */
 export const AUDIT_ACTION_FILTERS = Object.keys(ACTION_LABELS);
 
-/** Nhãn tiếng Việt của mã hành động; mã chưa biết thì hiện dạng dễ đọc. */
+/** Nhãn tiếng Việt của mã hành động. Mã chưa có nhãn hiện "Hành động khác" (mã gốc xem ở tooltip). */
 export function actionLabel(action: string) {
-  return (
-    ACTION_LABELS[action] ??
-    action
-      .toLowerCase()
-      .split("_")
-      .filter(Boolean)
-      .join(" ")
-      .replace(/^./, (first) => first.toUpperCase())
-  );
+  return ACTION_LABELS[action] ?? "Hành động khác";
 }
 
 export const isAdminAction = (action: string) => action.startsWith("ADMIN_");

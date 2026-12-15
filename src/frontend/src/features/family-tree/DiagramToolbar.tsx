@@ -2,7 +2,6 @@ import type { Gender } from "@family-tree/shared-types";
 import {
   DIAGRAM_COLOR_PRESETS,
   DIAGRAM_DETAIL_FIELDS,
-  DIAGRAM_HEADER_FIELDS,
   DIAGRAM_MAX_GENERATION_COLORS,
   presetColors,
   type DiagramChart,
@@ -11,11 +10,13 @@ import {
   type DiagramPreferences,
 } from "@family-tree/shared-types/diagram";
 import {
-  Crosshair,
+  ArrowDown,
+  ArrowRight,
   Filter,
   LayoutGrid,
   ListTree,
   Network,
+  Orbit,
   Palette,
   PanelRightClose,
   PanelRightOpen,
@@ -29,18 +30,20 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
-import { detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
+import { HEADER_FIELD_ORDER, detailFieldLabel, headerFieldLabel, lifespanText } from "./card-layout";
 import { StyledCheckbox } from "./ListFilterControls";
+import type { TreeDirection } from "./layout";
 import { normalizeSearch, type FamilyModel } from "./model";
 import { genderLabel, genderSymbol, readableText } from "./person-style";
 import {
   PanelHeading,
   Segmented,
   ToolbarPopover,
+  ToolbarSelect,
   toolbarActiveClass,
-  toolbarButtonClass,
+  toolbarCompactButtonClass,
+  toolbarIconButtonClass,
   toolbarIdleClass,
-  toolbarLabelClass,
 } from "./ToolbarPopover";
 
 export type DiagramFilters = {
@@ -63,6 +66,33 @@ export const chartOptions: ReadonlyArray<{
 }> = [
   { value: "tree", label: "Cây phả hệ", icon: <ListTree size={15} /> },
   { value: "radial", label: "Cây tỏa tròn", icon: <Network size={15} /> },
+  { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
+];
+
+export const treeDirectionOptions: ReadonlyArray<{
+  value: TreeDirection;
+  label: string;
+  icon: JSX.Element;
+}> = [
+  { value: "vertical", label: "Dọc", icon: <ArrowDown size={15} /> },
+  { value: "horizontal", label: "Ngang", icon: <ArrowRight size={15} /> },
+];
+
+/** Dạng sơ đồ trong ô chọn của thanh công cụ: kiểu sơ đồ, gộp cả hướng của cây phả hệ. */
+export type DiagramView = "tree-vertical" | "tree-horizontal" | Exclude<DiagramChart, "tree">;
+
+const diagramViewOptions: ReadonlyArray<{
+  value: DiagramView;
+  label: string;
+  icon: JSX.Element;
+}> = [
+  { value: "tree-vertical", label: "Cây phả hệ dọc", icon: <Network size={15} /> },
+  {
+    value: "tree-horizontal",
+    label: "Cây phả hệ ngang",
+    icon: <Network size={15} className="-rotate-90" />,
+  },
+  { value: "radial", label: "Cây tỏa tròn", icon: <Orbit size={15} /> },
   { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
 ];
 
@@ -249,9 +279,6 @@ function FilterPanel({
           ]}
         />
       </div>
-      <p className="m-0 text-xs text-ink-subtle">
-        Người không khớp được làm mờ, vẫn giữ nguyên vị trí trên sơ đồ.
-      </p>
       <button
         type="button"
         className={`${compactSecondaryButtonClass} justify-self-start`}
@@ -288,13 +315,15 @@ function DisplayPanel({
     <div className="grid gap-3">
       <div>
         <PanelHeading>Phần đầu thẻ</PanelHeading>
+        {/* Luôn hiện trên thẻ: đánh dấu sẵn và khóa. */}
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-          {DIAGRAM_HEADER_FIELDS.map((field) => (
+          {HEADER_FIELD_ORDER.map((field) => (
             <StyledCheckbox
               key={field}
-              className="rounded-md p-1 text-[0.8rem] hover:bg-surface-hover"
-              checked={fields.has(field)}
-              onChange={() => toggle(field)}
+              className="rounded-md p-1 text-[0.8rem]"
+              checked
+              disabled
+              onChange={() => undefined}
               label={headerFieldLabel[field]}
             />
           ))}
@@ -302,9 +331,6 @@ function DisplayPanel({
       </div>
       <div>
         <PanelHeading>Thông tin hồ sơ</PanelHeading>
-        <p className="mt-0 mb-1.5 text-xs text-ink-subtle">
-          Thẻ tự giãn cho vừa mọi thông tin đã chọn. Trường trống hoặc Riêng tư thì bỏ qua.
-        </p>
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
           {DIAGRAM_DETAIL_FIELDS.map((field) => (
             <StyledCheckbox
@@ -394,13 +420,8 @@ function ColorPanel({
       colors: next,
       customColors: next,
     }));
-  const genderEntries: Array<{ key: "male" | "female" | "other"; gender: Gender }> = [
-    { key: "male", gender: "MALE" },
-    { key: "female", gender: "FEMALE" },
-    { key: "other", gender: "OTHER" },
-  ];
   const optionClass = (selected: boolean) =>
-    `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-[#eef5f1] font-bold" : "border-transparent hover:bg-surface-hover"}`;
+    `flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[0.8rem] ${selected ? "border-focus bg-neutral-150 font-bold" : "border-transparent hover:bg-surface-hover"}`;
   return (
     <div className="grid gap-3">
       <div role="radiogroup" aria-label="Bộ màu" className="grid gap-1">
@@ -500,21 +521,6 @@ function ColorPanel({
               Nhiều đời hơn số màu thì màu lặp lại từ đầu.
             </p>
           </div>
-          <div>
-            <PanelHeading>Màu giới tính</PanelHeading>
-            <div className="flex flex-wrap gap-3">
-              {genderEntries.map(({ key, gender }) => (
-                <span key={key} className="flex items-center gap-1.5 text-[0.8rem]">
-                  <ColorInput
-                    label={genderLabel[gender]}
-                    value={colors[key]}
-                    onChange={(value) => editCustom({ ...colors, [key]: value })}
-                  />
-                  {genderSymbol[gender]} {genderLabel[gender]}
-                </span>
-              ))}
-            </div>
-          </div>
         </>
       )}
     </div>
@@ -523,10 +529,9 @@ function ColorPanel({
 
 /** Các mức gọn của thanh công cụ, thử lần lượt tới khi mọi nút nằm trong thanh. */
 const FIT_LEVELS = [
-  { seg: "", labels: "", wrap: "" },
-  { seg: "hidden", labels: "", wrap: "" },
-  { seg: "hidden", labels: "hidden", wrap: "" },
-  { seg: "hidden", labels: "hidden", wrap: "true" },
+  { labels: "", wrap: "" },
+  { labels: "hidden", wrap: "" },
+  { labels: "hidden", wrap: "true" },
 ] as const;
 
 /**
@@ -545,7 +550,6 @@ function useToolbarFit() {
     const end = endRef.current;
     if (!root || !row || !end) return;
     for (const level of FIT_LEVELS) {
-      root.dataset.seg = level.seg;
       root.dataset.labels = level.labels;
       root.dataset.wrap = level.wrap;
       if (end.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5) return;
@@ -573,15 +577,17 @@ export function DiagramToolbar({
   onPickPerson,
   filters,
   onFiltersChange,
-  focus,
-  onFocusChange,
-  canFocus,
   meView,
   onMeViewChange,
   canMeView,
   panelOpen,
   onPanelToggle,
+  treeDirection,
+  onTreeDirectionChange,
 }: {
+  /** Hướng sơ đồ cây (chỉ hiện nút khi đang xem Cây phả hệ). */
+  treeDirection: TreeDirection;
+  onTreeDirectionChange: (direction: TreeDirection) => void;
   /** Bảng thông tin bên phải đang mở (ẩn/hiện như menu). Không truyền thì không có nút. */
   panelOpen?: boolean | undefined;
   onPanelToggle?: (() => void) | undefined;
@@ -593,18 +599,22 @@ export function DiagramToolbar({
   onPickPerson: (personId: string) => void;
   filters: DiagramFilters;
   onFiltersChange: (filters: DiagramFilters) => void;
-  focus: boolean;
-  onFocusChange: (value: boolean) => void;
-  canFocus: boolean;
   meView: boolean;
   onMeViewChange: (value: boolean) => void;
   canMeView: boolean;
 }) {
   const chart = preferences.chart;
   const { rootRef, rowRef, endRef } = useToolbarFit();
+  const view: DiagramView = chart === "tree" ? `tree-${treeDirection}` : chart;
+  const changeView = (next: DiagramView) => {
+    if (next === "tree-vertical" || next === "tree-horizontal") {
+      if (chart !== "tree") onPreferencesChange({ chart: "tree" });
+      onTreeDirectionChange(next === "tree-vertical" ? "vertical" : "horizontal");
+    } else onPreferencesChange({ chart: next });
+  };
   return (
-    // Rộng: một hàng đủ chữ. Hẹp dần: kiểu sơ đồ chỉ còn biểu tượng, rồi mọi nút chỉ còn biểu
-    // tượng, rồi ô tìm kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
+    // Rộng: một hàng, ô chọn dạng sơ đồ có cả tên. Hẹp dần: ô chọn chỉ còn biểu tượng, rồi ô tìm
+    // kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
     <div
       ref={rootRef}
       className="group/toolbar relative z-20 border-b border-border-default bg-surface-soft px-3 py-2"
@@ -620,6 +630,12 @@ export function DiagramToolbar({
           onPick={onPickPerson}
         />
         <div className="flex min-w-0 flex-1 items-center gap-2 group-data-[wrap=true]/toolbar:basis-full group-data-[wrap=true]/toolbar:justify-between group-data-[wrap=true]/toolbar:gap-1">
+          <ToolbarSelect<DiagramView>
+            label="Dạng sơ đồ"
+            value={view}
+            onChange={changeView}
+            options={diagramViewOptions}
+          />
           <ToolbarPopover
             label="Lọc"
             icon={<Filter size={14} />}
@@ -636,50 +652,39 @@ export function DiagramToolbar({
           <ToolbarPopover label="Màu sắc" icon={<Palette size={14} />} width={320}>
             <ColorPanel preferences={preferences} onChange={onPreferencesChange} />
           </ToolbarPopover>
-          <button
-            type="button"
-            aria-pressed={focus}
-            disabled={!canFocus}
-            title={
-              canFocus
-                ? "Chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
-                : "Chọn một người trên sơ đồ để dùng chế độ tập trung"
-            }
-            className={`${toolbarButtonClass} ${focus && canFocus ? toolbarActiveClass : toolbarIdleClass}`}
-            onClick={() => onFocusChange(!focus)}
-          >
-            <Crosshair size={14} />
-            <span className={toolbarLabelClass}>Tập trung</span>
-          </button>
           {canMeView && (
+            // Công tắc: biểu tượng và rãnh gạt trong một nút, tên nằm ở title và aria-label.
             <button
               type="button"
-              aria-pressed={meView}
-              title="Hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
-              className={`${toolbarButtonClass} ${meView ? toolbarActiveClass : toolbarIdleClass}`}
+              role="switch"
+              aria-checked={meView}
+              aria-label="Góc nhìn của tôi"
+              title="Góc nhìn của tôi: hiện cách bạn gọi từng người và tô huyết thống trực hệ của bạn"
+              className={`${toolbarCompactButtonClass} ${toolbarIdleClass}`}
               onClick={() => onMeViewChange(!meView)}
             >
               <UserRound size={14} />
-              <span className={toolbarLabelClass}>Góc nhìn của tôi</span>
+              <span
+                aria-hidden="true"
+                className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${meView ? "bg-focus" : "bg-neutral-450"}`}
+              >
+                <span
+                  className={`absolute top-0.5 size-3 rounded-full bg-white shadow transition-[left] ${meView ? "left-3.5" : "left-0.5"}`}
+                />
+              </span>
             </button>
           )}
           <div
             ref={endRef}
             className="ml-auto flex shrink-0 items-center gap-2 group-data-[wrap=true]/toolbar:ml-0 group-data-[wrap=true]/toolbar:gap-1"
           >
-            <Segmented
-              label="Kiểu sơ đồ"
-              value={chart}
-              onChange={(value) => onPreferencesChange({ chart: value })}
-              options={chartOptions}
-            />
             {onPanelToggle && (
               <button
                 type="button"
                 aria-pressed={panelOpen}
                 title={panelOpen ? "Ẩn bảng thông tin bên phải" : "Hiện bảng thông tin bên phải"}
                 aria-label={panelOpen ? "Ẩn bảng thông tin" : "Hiện bảng thông tin"}
-                className={`${toolbarButtonClass} ${panelOpen ? toolbarActiveClass : toolbarIdleClass}`}
+                className={`${toolbarIconButtonClass} ${panelOpen ? toolbarActiveClass : toolbarIdleClass}`}
                 onClick={onPanelToggle}
               >
                 {panelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}

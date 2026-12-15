@@ -10,10 +10,11 @@ import type { Prisma } from "@prisma/client";
 import type {
   ArchiveAlbum,
   ArchiveAsset,
+  ArchiveDatesResponse,
   ArchiveListResponse,
   ArchiveSummary,
   AssetKind,
-  AssetSource,
+  AssetKindGroup,
   AssetUploadSignature,
   MyAssetsResponse,
 } from "@family-tree/shared-types";
@@ -47,11 +48,15 @@ import {
   assetInclude,
   assetPermissions,
   assetViews,
+  listedInTree,
   meViewer,
   visibleInTree,
   type AssetRow,
   type AssetViewer,
+  publicAssetFilter,
 } from "./asset-view.js";
+import { hiddenMilestoneIds } from "../events/milestones.js";
+import { FaceWorkerService } from "../faces/face-worker.service.js";
 import { allowedUrl, fetchLinkPreview } from "./link-preview.js";
 import type {
   AlbumDto,
@@ -62,8 +67,6 @@ import type {
   AssetUpdateDto,
   AssetUploadDto,
 } from "./archive.dto.js";
-
-type Db = PrismaService | Prisma.TransactionClient;
 
 /** File đã nhận qua multipart (multer, lưu trong bộ nhớ). */
 export type ReceivedFile = {
@@ -157,26 +160,45 @@ export class AssetsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
+    @Inject(FaceWorkerService) private readonly faces: FaceWorkerService,
   ) {}
 
   // ── Quyền ───────────────────────────────────────────────────────────────
 
-  /** Quyền của người xem trong gia phả và điều kiện lọc tư liệu họ thấy được. */
-  async treeContext(treeId: string, userId: string) {
-    const access = await this.access.load(treeId, userId);
+  /**
+   * Quyền của người xem trong gia phả và điều kiện lọc tư liệu họ thấy được. Ghi (sửa, xóa, tải
+   * lên) luôn cần thành viên; `readOnly` cho route chỉ đọc: người ngoài xem được gia phả công khai
+   * (không có tư liệu Riêng tư, không có quyền nào).
+   */
+  async treeContext(treeId: string, userId: string | null, readOnly = false) {
+    const access = readOnly
+      ? await this.access.viewer(treeId, userId)
+      : await this.access.load(treeId, userId ?? "");
     const editable = [...access.graph.personIds].filter((id) =>
       access.canEditProfile(id),
     );
     const viewer: AssetViewer = {
-      userId,
+      userId: access.userId,
       treeId,
       isOwner: access.isOwner,
       canEditProfile: (personId) => access.canEditProfile(personId),
+      publicView: access.publicView,
+    };
+    // Tư liệu của sự kiện ngày sinh, ngày mất Riêng tư chỉ hiện với người thấy được sự kiện đó.
+    const hidden = await hiddenMilestoneIds(this.prisma, access);
+    const restrict = (where: Prisma.AssetWhereInput): Prisma.AssetWhereInput => {
+      const and: Prisma.AssetWhereInput[] = [where];
+      if (hidden.length) and.push({ OR: [{ eventId: null }, { eventId: { notIn: hidden } }] });
+      if (access.publicView) and.push(publicAssetFilter(viewer));
+      return and.length > 1 ? { AND: and } : where;
     };
     return {
       access,
       viewer,
-      visible: visibleInTree(treeId, userId, editable),
+      /** Mở, sửa, xóa, tải một tư liệu (kể cả tư liệu hồ sơ Riêng tư của chính chủ hồ sơ). */
+      visible: restrict(visibleInTree(treeId, access.userId, editable)),
+      /** Liệt kê trong kho: tư liệu hồ sơ Riêng tư không hiện. */
+      listed: restrict(listedInTree(treeId)),
     };
   }
 
@@ -234,8 +256,11 @@ export class AssetsService {
     context: TreeContext,
     query: ArchiveQueryDto,
   ): Promise<Prisma.AssetWhereInput> {
-    const and: Prisma.AssetWhereInput[] = [context.visible];
-    if (query.kind) and.push({ kind: query.kind });
+    const and: Prisma.AssetWhereInput[] = [context.listed];
+    if (query.kind)
+      and.push(
+        query.kind === "MEDIA" ? { kind: { in: ["IMAGE", "VIDEO"] } } : { kind: query.kind },
+      );
     if (query.source) and.push({ source: query.source });
     if (query.uploadedById) and.push({ uploadedById: query.uploadedById });
     const from = parseDate(query.from);
@@ -246,13 +271,10 @@ export class AssetsService {
       });
     if (query.albumId)
       and.push({ albums: { some: { albumId: query.albumId, album: { treeId } } } });
-    if (query.eventId)
-      and.push({
-        OR: [
-          { eventId: query.eventId },
-          { events: { some: { eventId: query.eventId } } },
-        ],
-      });
+    // Album sự kiện: tư liệu tải lên trong sự kiện.
+    if (query.eventId) and.push({ source: "EVENT", eventId: query.eventId });
+    // Album hồ sơ: hồ sơ người, cộng trang cá nhân của tài khoản đã liên kết người đó, cộng ảnh
+    // có mặt người đó đã được xác nhận.
     if (query.personId) {
       const mapped = await this.prisma.membership.findFirst({
         where: { treeId, personId: query.personId },
@@ -260,11 +282,14 @@ export class AssetsService {
       });
       and.push({
         OR: [
-          { people: { some: { personId: query.personId } } },
-          { source: "PROFILE", personId: query.personId },
-          ...(mapped
-            ? [{ source: "PROFILE" as const, ownerUserId: mapped.userId }]
-            : []),
+          {
+            source: "PROFILE",
+            OR: [
+              { personId: query.personId },
+              ...(mapped ? [{ ownerUserId: mapped.userId }] : []),
+            ],
+          },
+          { faces: { some: { treeId, personId: query.personId, status: "CONFIRMED" } } },
         ],
       });
     }
@@ -276,9 +301,7 @@ export class AssetsService {
           { title: contains },
           { description: contains },
           { linkSiteName: contains },
-          { people: { some: { person: { fullName: contains } } } },
           { event: { title: contains } },
-          { events: { some: { event: { title: contains } } } },
         ],
       });
     }
@@ -287,10 +310,10 @@ export class AssetsService {
 
   async list(
     treeId: string,
-    userId: string,
+    userId: string | null,
     query: ArchiveQueryDto,
   ): Promise<ArchiveListResponse> {
-    const context = await this.treeContext(treeId, userId);
+    const context = await this.treeContext(treeId, userId, true);
     const where = await this.filterWhere(treeId, context, query);
     const limit = query.limit ?? DEFAULT_PAGE;
     const direction = query.sort === "oldest" ? "asc" : "desc";
@@ -308,30 +331,53 @@ export class AssetsService {
     };
   }
 
-  async asset(treeId: string, userId: string, assetId: string) {
-    const context = await this.treeContext(treeId, userId);
+  /** Ngày của mọi tư liệu khớp bộ lọc (cùng thứ tự với `list`), cho thanh trượt ngày. */
+  async dates(
+    treeId: string,
+    userId: string | null,
+    query: ArchiveQueryDto,
+  ): Promise<ArchiveDatesResponse> {
+    const context = await this.treeContext(treeId, userId, true);
+    const where = await this.filterWhere(treeId, context, query);
+    const direction = query.sort === "oldest" ? "asc" : "desc";
+    const rows = await this.prisma.asset.findMany({
+      where,
+      select: { sortDate: true },
+      orderBy: [{ sortDate: direction }, { id: direction }],
+    });
+    return { dates: rows.map((row) => row.sortDate.toISOString()) };
+  }
+
+  async asset(treeId: string, userId: string | null, assetId: string) {
+    const context = await this.treeContext(treeId, userId, true);
     const row = await this.visibleAsset(context, assetId);
     return (await assetViews(this.prisma, [row], context.viewer))[0]!;
   }
 
-  async summary(treeId: string, userId: string): Promise<ArchiveSummary> {
-    const context = await this.treeContext(treeId, userId);
-    const [tree, rows, albums, events] = await Promise.all([
+  async summary(treeId: string, userId: string | null): Promise<ArchiveSummary> {
+    const context = await this.treeContext(treeId, userId, true);
+    const [tree, rows, albums] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
         select: { name: true },
       }),
       this.prisma.asset.findMany({
-        where: context.visible,
+        where: context.listed,
+        // Mới nhất trước: tư liệu ảnh, video đầu tiên của mỗi album làm ảnh bìa dự phòng.
+        orderBy: [{ sortDate: "desc" }, { id: "desc" }],
         select: {
           id: true,
           kind: true,
           source: true,
+          url: true,
+          isPrivate: true,
+          linkImageUrl: true,
           personId: true,
           eventId: true,
-          uploadedBy: { select: { id: true, name: true } },
-          people: { select: { personId: true } },
-          events: { select: { eventId: true } },
+          event: {
+            select: { id: true, title: true, startAt: true, coverUrl: true },
+          },
+          uploadedById: true,
           owner: {
             select: {
               memberships: {
@@ -340,64 +386,78 @@ export class AssetsService {
               },
             },
           },
+          // Ảnh có mặt đã xác nhận cũng nằm trong album hồ sơ của người đó.
+          faces: {
+            where: { treeId, status: "CONFIRMED", personId: { not: null } },
+            select: { personId: true },
+          },
         },
       }),
       this.albumRows(treeId, context),
-      this.prisma.familyEvent.findMany({
-        where: { treeId },
-        select: { id: true, title: true, startAt: true, coverUrl: true },
-        orderBy: { startAt: "desc" },
-      }),
     ]);
-    const kinds: Record<AssetKind, number> = {
-      IMAGE: 0,
-      VIDEO: 0,
-      DOCUMENT: 0,
-      LINK: 0,
+    const kinds: Record<AssetKindGroup, number> = { MEDIA: 0, DOCUMENT: 0, LINK: 0 };
+    type Counted = { count: number; coverUrl: string | null };
+    const tally = (map: Map<string, Counted>, key: string, row: (typeof rows)[number]) => {
+      const entry = map.get(key) ?? { count: 0, coverUrl: null };
+      entry.count += 1;
+      if (!entry.coverUrl && (row.kind === "IMAGE" || row.kind === "VIDEO"))
+        entry.coverUrl = thumbnailOf(row);
+      map.set(key, entry);
     };
-    const sources: Record<AssetSource, number> = {
-      ARCHIVE: 0,
-      EVENT: 0,
-      PROFILE: 0,
-    };
-    const personCounts = new Map<string, number>();
-    const eventCounts = new Map<string, number>();
-    const uploaders = new Map<string, { id: string; name: string; count: number }>();
-    const bump = (map: Map<string, number>, key: string) =>
-      map.set(key, (map.get(key) ?? 0) + 1);
+    const personCounts = new Map<string, Counted>();
+    const eventCounts = new Map<string, Counted>();
+    const eventsById = new Map<string, NonNullable<(typeof rows)[number]["event"]>>();
+    const uploadCounts = new Map<string, number>();
     for (const row of rows) {
-      kinds[row.kind] += 1;
-      sources[row.source] += 1;
-      const personIds = new Set(
-        [
-          row.personId,
-          row.owner?.memberships[0]?.personId,
-          ...row.people.map((tag) => tag.personId),
-        ].filter((id): id is string => Boolean(id)),
-      );
-      personIds.forEach((id) => bump(personCounts, id));
-      const eventIds = new Set(
-        [row.eventId, ...row.events.map((tag) => tag.eventId)].filter(
-          (id): id is string => Boolean(id),
-        ),
-      );
-      eventIds.forEach((id) => bump(eventCounts, id));
-      if (row.uploadedBy) {
-        const entry = uploaders.get(row.uploadedBy.id) ?? {
-          ...row.uploadedBy,
-          count: 0,
-        };
-        entry.count += 1;
-        uploaders.set(entry.id, entry);
+      kinds[row.kind === "IMAGE" || row.kind === "VIDEO" ? "MEDIA" : row.kind] += 1;
+      const profiles = new Set<string>();
+      if (row.source === "PROFILE") {
+        const personId = row.personId ?? row.owner?.memberships[0]?.personId;
+        if (personId) profiles.add(personId);
       }
+      for (const face of row.faces) profiles.add(face.personId!);
+      for (const personId of profiles) tally(personCounts, personId, row);
+      if (row.source === "EVENT" && row.event) {
+        tally(eventCounts, row.event.id, row);
+        eventsById.set(row.event.id, row.event);
+      }
+      if (row.uploadedById)
+        uploadCounts.set(row.uploadedById, (uploadCounts.get(row.uploadedById) ?? 0) + 1);
     }
-    const [names, avatars] = await Promise.all([
+    const [names, avatars, uploaderRows] = await Promise.all([
       linkedPersons(this.prisma, treeId, personCounts.keys()),
       this.prisma.person.findMany({
         where: { id: { in: [...personCounts.keys()] } },
         select: { id: true, avatarUrl: true, gender: true, isDeceased: true },
       }),
+      // Người tải lên: ảnh đại diện tài khoản và mã số hồ sơ đã liên kết trong gia phả.
+      this.prisma.user.findMany({
+        where: { id: { in: [...uploadCounts.keys()] } },
+        select: {
+          id: true,
+          name: true,
+          avatarUrl: true,
+          memberships: { where: { treeId }, select: { personId: true } },
+        },
+      }),
     ]);
+    const uploaderCodes = await linkedPersons(
+      this.prisma,
+      treeId,
+      uploaderRows.map((user) => user.memberships[0]?.personId ?? null),
+    );
+    const uploaders = uploaderRows
+      .map((user) => {
+        const personId = user.memberships[0]?.personId;
+        return {
+          id: user.id,
+          name: user.name,
+          avatarUrl: user.avatarUrl,
+          code: personId ? (uploaderCodes.get(personId)?.code ?? null) : null,
+          count: uploadCounts.get(user.id) ?? 0,
+        };
+      })
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "vi"));
     const avatarOf = new Map(avatars.map((row) => [row.id, row]));
     const visibleIds = new Set(rows.map((row) => row.id));
     return {
@@ -406,30 +466,31 @@ export class AssetsService {
       canContribute: context.access.canContributeArchive,
       total: rows.length,
       kinds,
-      sources,
       albums: albums.map((album) => this.albumView(album, context, visibleIds)),
-      people: [...personCounts]
-        .map(([id, count]) => ({
+      eventAlbums: [...eventCounts]
+        .map(([id, { count, coverUrl }]) => {
+          const event = eventsById.get(id)!;
+          return {
+            id,
+            title: event.title,
+            startAt: event.startAt.toISOString(),
+            coverUrl: event.coverUrl ?? coverUrl,
+            count,
+          };
+        })
+        .sort((a, b) => b.startAt.localeCompare(a.startAt)),
+      profileAlbums: [...personCounts]
+        .map(([id, { count, coverUrl }]) => ({
           person: names.get(id)!,
           avatarUrl: avatarOf.get(id)?.avatarUrl ?? null,
           gender: avatarOf.get(id)?.gender ?? "OTHER",
           isDeceased: avatarOf.get(id)?.isDeceased ?? false,
+          coverUrl,
           count,
         }))
         .filter((entry) => entry.person?.code != null)
-        .sort(
-          (a, b) =>
-            b.count - a.count ||
-            a.person.fullName.localeCompare(b.person.fullName, "vi"),
-        ),
-      events: events.map((event) => ({
-        id: event.id,
-        title: event.title,
-        startAt: event.startAt.toISOString(),
-        coverUrl: event.coverUrl,
-        count: eventCounts.get(event.id) ?? 0,
-      })),
-      uploaders: [...uploaders.values()].sort((a, b) => b.count - a.count),
+        .sort((a, b) => a.person.fullName.localeCompare(b.person.fullName, "vi")),
+      uploaders,
       limits: ARCHIVE_LIMITS,
     };
   }
@@ -566,25 +627,67 @@ export class AssetsService {
     userId: string,
     assetIds: string[],
   ) {
+    await this.setAlbum(treeId, userId, assetIds, albumId);
+    return this.oneAlbum(await this.treeContext(treeId, userId), albumId);
+  }
+
+  /**
+   * Đặt album cho các tư liệu của kho. Mỗi tư liệu thuộc tối đa một album: đang ở album khác thì
+   * chuyển sang, `albumId` null thì bỏ khỏi album. Phải sửa được cả album đích và album đang chứa.
+   */
+  async setAlbum(treeId: string, userId: string, assetIds: string[], albumId: string | null) {
     const context = await this.treeContext(treeId, userId);
-    await this.editableAlbum(context, albumId);
+    const target = albumId ? await this.editableAlbum(context, albumId) : null;
     const ids = [...new Set(assetIds)];
     const visible = await this.prisma.asset.findMany({
       where: { id: { in: ids }, AND: [context.visible] },
-      select: { id: true },
+      select: { id: true, source: true },
     });
     if (visible.length !== ids.length) throw assetNotFound();
+    // Tư liệu sự kiện, hồ sơ đã thuộc album sự kiện, album hồ sơ.
+    if (visible.some((asset) => asset.source !== "ARCHIVE"))
+      throw new BadRequestException({
+        code: "ALBUM_ASSET_INVALID",
+        message: "Chỉ thêm được tư liệu của kho vào album",
+      });
+    const current = await this.prisma.albumAsset.findMany({
+      where: { assetId: { in: ids }, ...(albumId ? { albumId: { not: albumId } } : {}) },
+      select: { album: { select: { id: true, name: true, createdById: true, coverAssetId: true } } },
+    });
+    const sources = [...new Map(current.map((row) => [row.album.id, row.album])).values()];
+    const locked = sources.find(
+      (album) => !context.access.isOwner && album.createdById !== context.viewer.userId,
+    );
+    if (locked)
+      throw forbidden(
+        "ALBUM_EDIT_FORBIDDEN",
+        `Tư liệu đang ở album "${locked.name}" do người khác tạo, bạn không chuyển ra được`,
+      );
+    const now = new Date();
     await this.prisma.$transaction([
-      this.prisma.albumAsset.createMany({
-        data: ids.map((assetId) => ({ albumId, assetId })),
-        skipDuplicates: true,
+      this.prisma.albumAsset.deleteMany({
+        where: { assetId: { in: ids }, albumId: { in: sources.map((album) => album.id) } },
       }),
-      this.prisma.album.update({
-        where: { id: albumId },
-        data: { updatedAt: new Date() },
-      }),
+      ...(target
+        ? [
+            this.prisma.albumAsset.createMany({
+              data: ids.map((assetId) => ({ albumId: target.id, assetId })),
+              skipDuplicates: true,
+            }),
+            this.prisma.album.update({ where: { id: target.id }, data: { updatedAt: now } }),
+          ]
+        : []),
+      ...sources.map((album) =>
+        this.prisma.album.update({
+          where: { id: album.id },
+          data: {
+            updatedAt: now,
+            ...(album.coverAssetId && ids.includes(album.coverAssetId) ? { coverAssetId: null } : {}),
+          },
+        }),
+      ),
     ]);
-    return this.oneAlbum(context, albumId);
+    return { album: target ? await this.oneAlbum(context, target.id) : null };
   }
 
   async removeFromAlbum(
@@ -622,33 +725,6 @@ export class AssetsService {
     };
   }
 
-  /** Người, sự kiện gắn với tư liệu của kho phải thuộc gia phả. */
-  private async validTags(
-    db: Db,
-    treeId: string,
-    personIds: string[] = [],
-    eventIds: string[] = [],
-  ) {
-    const people = [...new Set(personIds)];
-    const events = [...new Set(eventIds)];
-    const [personCount, eventCount] = await Promise.all([
-      people.length
-        ? db.familyTreePerson.count({
-            where: { treeId, personId: { in: people } },
-          })
-        : 0,
-      events.length
-        ? db.familyEvent.count({ where: { treeId, id: { in: events } } })
-        : 0,
-    ]);
-    if (personCount !== people.length || eventCount !== events.length)
-      throw new BadRequestException({
-        code: "ASSET_TAG_INVALID",
-        message: "Người hoặc sự kiện được gắn không thuộc gia phả này",
-      });
-    return { personIds: people, eventIds: events };
-  }
-
   private async create(
     scope: AssetScope,
     uploaderId: string,
@@ -674,9 +750,6 @@ export class AssetsService {
     const takenAt = parseDate(meta.takenAt);
     const now = new Date();
     const isArchive = scope.source === "ARCHIVE";
-    const tags = isArchive
-      ? await this.validTags(this.prisma, scope.treeId, meta.personIds, meta.eventIds)
-      : { personIds: [], eventIds: [] };
     const album =
       isArchive && meta.albumId && context
         ? await this.editableAlbum(context, meta.albumId)
@@ -713,12 +786,12 @@ export class AssetsService {
         createdAt: now,
         // Tư liệu hồ sơ mặc định ẩn, chủ hồ sơ tự bật hiện.
         isVisible: scope.source === "PROFILE" ? (meta.isVisible ?? false) : true,
-        people: { create: tags.personIds.map((personId) => ({ personId })) },
-        events: { create: tags.eventIds.map((eventId) => ({ eventId })) },
         ...(album ? { albums: { create: { albumId: album.id } } } : {}),
       },
       include: assetInclude(viewer.treeId),
     });
+    // Ảnh mới: xếp hàng nhận diện khuôn mặt ở các gia phả đã bật (chạy nền, không chặn tải lên).
+    void this.faces.enqueueAsset(row);
     if (album)
       await this.prisma.album.update({
         where: { id: album.id },
@@ -873,14 +946,8 @@ export class AssetsService {
       body.title !== undefined ||
       body.description !== undefined ||
       body.takenAt !== undefined;
-    const editsTags = body.personIds !== undefined || body.eventIds !== undefined;
     if (editsMeta && !permissions.canEdit)
       throw forbidden("ASSET_EDIT_FORBIDDEN", "Bạn không sửa được tư liệu này");
-    if (editsTags && !permissions.canTag)
-      throw forbidden(
-        "ASSET_TAG_FORBIDDEN",
-        "Chỉ người tải lên hoặc trưởng họ gắn được người, sự kiện cho tư liệu này",
-      );
     if (body.isVisible !== undefined && !permissions.canChangeVisibility)
       throw forbidden(
         "ASSET_VISIBILITY_FORBIDDEN",
@@ -888,48 +955,36 @@ export class AssetsService {
       );
     const takenAt =
       body.takenAt !== undefined ? parseDate(body.takenAt) : undefined;
-    const updated = await this.prisma.$transaction(async (tx) => {
-      if (editsTags && row.treeId) {
-        const tags = await this.validTags(
-          tx,
-          row.treeId,
-          body.personIds ?? row.people.map((tag) => tag.personId),
-          body.eventIds ?? row.events.map((tag) => tag.event.id),
-        );
-        if (body.personIds !== undefined) {
-          await tx.assetPerson.deleteMany({ where: { assetId: row.id } });
-          await tx.assetPerson.createMany({
-            data: tags.personIds.map((personId) => ({ assetId: row.id, personId })),
-          });
-        }
-        if (body.eventIds !== undefined) {
-          await tx.assetEvent.deleteMany({ where: { assetId: row.id } });
-          await tx.assetEvent.createMany({
-            data: tags.eventIds.map((eventId) => ({ assetId: row.id, eventId })),
-          });
-        }
-      }
-      return tx.asset.update({
-        where: { id: row.id },
-        data: {
-          ...(body.title !== undefined
-            ? {
-                title:
-                  cleanText(body.title, 300) ??
-                  (row.kind === "DOCUMENT" ? row.title : null),
-              }
-            : {}),
-          ...(body.description !== undefined
-            ? { description: cleanDescription(body.description) }
-            : {}),
-          ...(takenAt !== undefined
-            ? { takenAt, sortDate: takenAt ?? row.createdAt }
-            : {}),
-          ...(body.isVisible !== undefined ? { isVisible: body.isVisible } : {}),
-        },
-        include: assetInclude(viewer.treeId),
-      });
+    const updated = await this.prisma.asset.update({
+      where: { id: row.id },
+      data: {
+        ...(body.title !== undefined
+          ? {
+              title:
+                cleanText(body.title, 300) ??
+                (row.kind === "DOCUMENT" ? row.title : null),
+            }
+          : {}),
+        ...(body.description !== undefined
+          ? { description: cleanDescription(body.description) }
+          : {}),
+        ...(takenAt !== undefined
+          ? { takenAt, sortDate: takenAt ?? row.createdAt }
+          : {}),
+        ...(body.isVisible !== undefined ? { isVisible: body.isVisible } : {}),
+      },
+      include: assetInclude(viewer.treeId),
     });
+    // Ẩn ảnh hồ sơ thì xóa dữ liệu khuôn mặt của ảnh; hiện lại thì nhận diện lại.
+    if (body.isVisible !== undefined && body.isVisible !== row.isVisible) {
+      if (updated.isVisible) void this.faces.enqueueAsset(updated);
+      else
+        await this.faces.forgetAsset(updated.id).catch((error: unknown) =>
+          this.logger.warn(
+            `Không xóa được dữ liệu khuôn mặt của ${updated.id}: ${error instanceof Error ? error.message : error}`,
+          ),
+        );
+    }
     return (await assetViews(this.prisma, [updated], viewer))[0]!;
   }
 

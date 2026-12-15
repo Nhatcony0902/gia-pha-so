@@ -46,6 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { RequiredMark } from "../../components/ui/RequiredMark";
 import { Select } from "../../components/ui/Select";
 import { googleMapsSearchUrl } from "../location/geo";
 import { LocationMap } from "../location/LocationMap";
@@ -405,7 +406,7 @@ function PrivacyToggle({
           ? "Riêng tư: chỉ người sửa được hồ sơ thấy. Bấm để công khai."
           : "Công khai: mọi thành viên của gia phả đều thấy. Bấm để chuyển sang riêng tư."
       }
-      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${isPrivate ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-[#e6efe9] text-accent-deep"}`}
+      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-0 px-2 py-0.5 text-xs font-semibold disabled:cursor-default ${isPrivate ? "bg-[#fff1df] text-[#8a5a1c]" : "bg-neutral-200 text-accent-deep"}`}
     >
       {isPrivate ? <Lock size={13} /> : <Globe size={13} />}
       {isPrivate ? "Riêng tư" : "Công khai"}
@@ -528,7 +529,7 @@ function CalendarSwitch({
     <span
       role="radiogroup"
       aria-label="Lịch của ngày mất"
-      className={`relative grid h-11 grid-cols-2 rounded-control border border-border-control bg-[#f3f6f4] p-1 ${disabled ? "opacity-70" : ""}`}
+      className={`relative grid h-11 grid-cols-2 rounded-control border border-border-control bg-neutral-50 p-1 ${disabled ? "opacity-70" : ""}`}
     >
       <span
         aria-hidden="true"
@@ -685,7 +686,7 @@ function AddressInput({
           </span>
         ) : (
           <span className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
-            <MapPin size={24} className="text-[#a3b1aa]" />
+            <MapPin size={24} className="text-neutral-600" />
             {/* Hồ sơ cũ có thể còn địa chỉ dạng chữ chưa ghim: vẫn hiện để không mất thông tin. */}
             {address && <span className="text-sm text-ink">{address}</span>}
             <span className="text-sm text-ink-subtle">Chưa ghim vị trí trên bản đồ.</span>
@@ -932,7 +933,7 @@ export function ProfileSections({
                     <span className="order-first flex items-center justify-between gap-2">
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {field.label}
-                        {REQUIRED.has(field.key) && " *"}
+                        {REQUIRED.has(field.key) && <RequiredMark />}
                         {field.key === "biography" &&
                           (form.biographyAiGenerated ?? Boolean(biographyAi)) && (
                             <AiGeneratedBadge

@@ -36,6 +36,7 @@ import {
   compactSecondaryButtonClass,
 } from "../../lib/ui-classes";
 import { AskAiButton } from "../chatbot/AskAiButton";
+import { usePublicView } from "./usePublicView";
 import { DraftChangeNote } from "../drafts/DraftBadge";
 import { useTreeView, viewHref } from "../drafts/view";
 import { useKinshipTerms } from "../kinship/useKinship";
@@ -161,7 +162,7 @@ function PersonButton({
   return (
     <button
       type="button"
-      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-[#f0f5f2] p-2 text-left text-ink-strong transition-colors hover:bg-[#e3ece7] focus-visible:outline-2 focus-visible:outline-focus"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-neutral-100 p-2 text-left text-ink-strong transition-colors hover:bg-neutral-250 focus-visible:outline-2 focus-visible:outline-focus"
       onClick={() => onSelect(person.id)}
       aria-label={accessibleDetails}
     >
@@ -186,7 +187,7 @@ function PersonButton({
           {year}
         </small>
       )}
-      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-[#82938b]" />
+      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-neutral-700" />
     </button>
   );
 }
@@ -199,11 +200,12 @@ export function KinshipBadge({
   kinship: SidebarKinship;
   className?: string;
 }) {
+  const terms = useKinshipTerms();
   if (kinship.isMe)
     return (
       <div className={className}>
-        <span className="inline-flex rounded-full bg-[#e3eee8] px-2.5 py-1 text-xs font-semibold text-[#2f5a4c]">
-          Đây là bạn
+        <span className="inline-flex rounded-full bg-neutral-250 px-2.5 py-1 text-xs font-semibold text-brand-800">
+          Đây là {terms.term("SELF")}
         </span>
       </div>
     );
@@ -219,8 +221,9 @@ export function KinshipBadge({
 
 /** Xưng hô của người xem với người đang mở, dạng chữ (không dùng nhãn). */
 function KinshipText({ kinship }: { kinship: SidebarKinship }) {
+  const terms = useKinshipTerms();
   if (kinship.isMe)
-    return <p className="m-0 text-sm font-semibold text-accent-deep">Đây là bạn</p>;
+    return <p className="m-0 text-sm font-semibold text-accent-deep">Đây là {terms.term("SELF")}</p>;
   if (!kinship.linked || !kinship.call) return null;
   return (
     <p className="m-0 text-sm text-ink-soft">
@@ -315,6 +318,8 @@ function FamilyConnections({
   );
 }
 
+const footerCols: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" };
+
 export function PersonSidebar({
   treeId,
   person,
@@ -341,6 +346,8 @@ export function PersonSidebar({
   kinship?: SidebarKinship;
 }) {
   const treeView = useTreeView();
+  // Người ngoài xem gia phả công khai: không có nút Hỏi AI.
+  const publicView = usePublicView(treeId) !== false;
   const rows = person
     ? [
         ["Giới tính", genderLabel(person.gender)],
@@ -354,6 +361,8 @@ export function PersonSidebar({
         ["Quê quán", person.hometown],
         ["Chức danh", person.title],
         ["Nghề nghiệp", person.occupation],
+        // Hồ sơ đã liên kết tài khoản: email của hồ sơ luôn là email đăng ký tài khoản đó.
+        ["Email", person.isMapped ? person.email : null],
       ].filter(([, value]) => Boolean(value))
     : [];
 
@@ -399,7 +408,7 @@ export function PersonSidebar({
             <section>
               <SectionTitle Icon={IdCard}>Thông tin</SectionTitle>
               {rows.length ? (
-                <dl className="m-0 divide-y divide-[#e6ece8] rounded-xl border border-border-default px-3">
+                <dl className="m-0 divide-y divide-neutral-250 rounded-xl border border-border-default px-3">
                   {rows.map(([label, value]) => (
                     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 py-2" key={label}>
                       <dt className="text-[0.78rem] text-ink-subtle">{label}</dt>
@@ -436,7 +445,9 @@ export function PersonSidebar({
         )}
       </div>
       {!loading && person && (
-        <footer className={`${footerClass} ${onDelete ? "grid-cols-3" : "grid-cols-2"}`}>
+        <footer
+          className={`${footerClass} ${footerCols[1 + (publicView ? 0 : 1) + (onDelete ? 1 : 0)]}`}
+        >
           <Link
             className={`${compactPrimaryButtonClass} px-2 text-center no-underline`}
             to={viewHref(`/trees/${treeId}/persons/${person.id}`, treeView)}

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 /** Màu nền nhạt và màu biểu tượng của các ô số liệu nhỏ (thẻ Số liệu, Biểu đồ thống kê). */
 export const cardTone = {
-  green: "bg-[#e6f0eb] text-[#2f6f5c]",
+  green: "bg-neutral-200 text-brand-700",
   gold: "bg-[#f6ecda] text-[#9a6a27]",
   rose: "bg-[#f6e6e4] text-[#9b5a52]",
   blue: "bg-[#e5edf4] text-[#3f6487]",
@@ -50,7 +50,7 @@ export function CardHeader({
       {to && (
         <Link
           to={to}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-sm font-bold text-accent-deep no-underline transition-colors hover:bg-[#f6ecda] hover:text-[#70470d]"
+          className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-accent-deep no-underline underline-offset-4 transition-colors hover:text-[#70470d] hover:underline"
         >
           {linkLabel} <ArrowRight size={15} />
         </Link>

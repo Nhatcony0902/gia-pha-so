@@ -1,7 +1,7 @@
 /**
  * Hỏi thử chatbot từ terminal (prototype LMS-016).
- *   npm run ai:chat -w @family-tree/api -- "Ông nội tôi là ai?"
- *   npm run ai:chat -w @family-tree/api -- --as nam@example.com
+ *   npx tsx src/modules/ai/cli/chat.ts "Ông nội tôi là ai?"          (trong src/backend)
+ *   npx tsx src/modules/ai/cli/chat.ts --as nam@example.com
  * Không truyền câu hỏi thì vào chế độ hỏi liên tục. --tree <id> khi tài khoản thuộc nhiều gia phả,
  * --no-search để tắt search_content (phương án dự phòng của ADR-0004), --memory để giữ vector
  * trong bộ nhớ thay vì pgvector. --image <file> gửi kèm ảnh JPEG/PNG/WebP cho câu hỏi đầu tiên (LMS-019).

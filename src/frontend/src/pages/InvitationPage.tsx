@@ -169,7 +169,7 @@ export function InvitationPage() {
             </button>
           </div>
         ) : (
-          <p className="m-0 rounded-xl border border-border-default bg-[#f3f6f4] p-3 text-sm">
+          <p className="m-0 rounded-xl border border-border-default bg-neutral-50 p-3 text-sm">
             Trạng thái: {invitationStatusLabel[data.status]}.
             {data.alreadyMember && (
               <>

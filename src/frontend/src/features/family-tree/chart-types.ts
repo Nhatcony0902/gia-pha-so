@@ -1,4 +1,8 @@
-import type { DraftChanges, PersonListItem } from "@family-tree/shared-types";
+import type {
+  ChartDirection,
+  DraftChanges,
+  PersonListItem,
+} from "@family-tree/shared-types";
 import type { DiagramPreferences } from "@family-tree/shared-types/diagram";
 import type { MutableRefObject } from "react";
 import type { KinshipTerms } from "../kinship/useKinship";
@@ -39,10 +43,22 @@ export type DiagramHighlight = {
 export type BranchState = { collapsed: boolean; hiddenCount: number; ownerId: string };
 
 /**
- * Nút theo đời ở nhãn đời bên trái sơ đồ cây; bấm là chỉ hiện từ đời 1 tới đời đó.
+ * Nút theo đời ở thanh nhãn đời của sơ đồ cây (bên trái khi dọc, trên cùng khi ngang); bấm là chỉ
+ * hiện từ đời 1 tới đời đó.
  * `active`: đời đang hiện (tô màu của đời); không thì đang ẩn (tô xám).
  */
 export type GenerationBranchState = { active: boolean };
+
+/**
+ * Chế độ tập trung: chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn.
+ * `enabled`: đang có người được chọn; `active`: đang bật và dùng được.
+ */
+export type FocusControl = { active: boolean; enabled: boolean; onToggle: () => void };
+
+export const focusControlTitle = (enabled: boolean) =>
+  enabled
+    ? "Tập trung: chỉ làm nổi tổ tiên, con cháu và vợ/chồng của người đang chọn"
+    : "Tập trung: chọn một người trên sơ đồ để dùng";
 
 export type ChartProps = {
   treeId: string;
@@ -55,6 +71,8 @@ export type ChartProps = {
   /** Nút thu gọn/mở theo đời (tính từ 0); đời không có nhánh nào thì không có. */
   generationBranches: ReadonlyMap<number, GenerationBranchState>;
   preferences: DiagramPreferences;
+  /** Hướng của sơ đồ cây (chỉ sơ đồ cây dùng). Mặc định dọc. */
+  treeDirection?: ChartDirection;
   details: ReadonlyMap<string, PersonListItem>;
   showKinship: boolean;
   callOf: (personId: string) => string | null;
@@ -70,6 +88,10 @@ export type ChartProps = {
   onToggleGeneration: (generation: number) => void;
   /** Yêu cầu đưa một người vào giữa khung nhìn; nonce đổi là bay lại. */
   centerRequest: { personId: string; nonce: number } | null;
+  /** Đưa thẻ của người xem vào giữa. Chỉ có khi tài khoản đã gắn với một người trong cây. */
+  onLocateMe?: (() => void) | undefined;
+  /** Nút "Tập trung" trong cụm nút phóng to/định vị. Không có khi xuất ảnh. */
+  focusControl?: FocusControl | undefined;
   terms: KinshipTerms;
   /** Sơ đồ đang hiện ghi trạng thái xem vào đây (dùng khi xuất ảnh). */
   viewRef?: MutableRefObject<ChartViewSnapshot | null>;

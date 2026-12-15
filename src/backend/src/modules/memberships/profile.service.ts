@@ -9,6 +9,7 @@ import type {
   MyProfileResponse,
   ProfileLinkedPerson,
 } from "@family-tree/shared-types";
+import { toAuthUser, type AuthUserSource } from "../auth/auth-user.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { TreesService } from "../trees/trees.service.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
@@ -30,22 +31,8 @@ export class ProfileService {
     return this.profiles.save(userId, body);
   }
 
-  private authUser(user: {
-    id: string;
-    email: string;
-    name: string;
-    avatarUrl: string | null;
-    passwordHash: string | null;
-    systemRole: "USER" | "ADMIN";
-  }): AuthUser {
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      hasPassword: Boolean(user.passwordHash),
-      isAdmin: user.systemRole === "ADMIN",
-    };
+  private authUser(user: AuthUserSource): AuthUser {
+    return toAuthUser(user);
   }
 
   async profile(userId: string): Promise<MyProfileResponse> {

@@ -1,9 +1,10 @@
 import type { FamilyTreeSummary, GeoPoint } from "@family-tree/shared-types";
 import type { TreeRole, TreeStatus, TreeVisibility } from "@prisma/client";
 
-/** Kèm số người và Membership của chính user, dùng cho `treeSummary`. */
+/** Kèm số người, người tạo và Membership của chính user, dùng cho `treeSummary`. */
 export const summaryInclude = (userId: string) => ({
   _count: { select: { persons: true } },
+  createdBy: { select: { id: true, name: true } },
   memberships: {
     where: { userId },
     select: {
@@ -11,6 +12,7 @@ export const summaryInclude = (userId: string) => ({
       personId: true,
       canCreateEvent: true,
       canContributeArchive: true,
+      canExport: true,
       _count: { select: { grants: true } },
     },
   },
@@ -25,6 +27,7 @@ export const treeLocation = (tree: {
     ? null
     : { latitude: tree.latitude, longitude: tree.longitude };
 
+/** `publicView`: người xem là người ngoài đang xem gia phả công khai (tree.memberships rỗng). */
 export function treeSummary(tree: {
   id: string;
   name: string;
@@ -37,14 +40,16 @@ export function treeSummary(tree: {
   status: TreeStatus;
   updatedAt: Date;
   _count: { persons: number };
+  createdBy: { id: string; name: string };
   memberships: {
     role: TreeRole;
     personId: string | null;
     canCreateEvent: boolean;
     canContributeArchive: boolean;
+    canExport: boolean;
     _count: { grants: number };
   }[];
-}): FamilyTreeSummary {
+}, publicView = false): FamilyTreeSummary {
   const membership = tree.memberships[0];
   const isOwner = membership?.role === "OWNER";
   return {
@@ -56,12 +61,15 @@ export function treeSummary(tree: {
     location: treeLocation(tree),
     personCount: tree._count.persons,
     updatedAt: tree.updatedAt.toISOString(),
+    createdBy: { id: tree.createdBy.id, name: tree.createdBy.name },
     myRole: membership?.role ?? "GUEST",
     visibility: tree.visibility,
     myPersonId: membership?.personId ?? null,
     canCreateEvent: isOwner || Boolean(membership?.canCreateEvent),
     canContributeArchive: isOwner || Boolean(membership?.canContributeArchive),
+    canExport: isOwner || Boolean(membership?.canExport),
     canDelegate: isOwner || (membership?._count.grants ?? 0) > 0,
     isSuspended: tree.status === "SUSPENDED",
+    publicView,
   };
 }

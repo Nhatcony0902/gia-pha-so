@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type {
+  AiQuotaResponse,
   AiSettings,
   ChatAbout,
   ChatContextResponse,
@@ -37,6 +38,7 @@ import {
   type AgentEvent,
   type ChatModel,
   type ContentSearcher,
+  type FaceLookup,
 } from "./agent.js";
 import {
   QUESTION_MAX_LENGTH,
@@ -45,6 +47,7 @@ import {
 } from "./chat.dto.js";
 import {
   HISTORY_SCAN_MESSAGES,
+  asPhotoRefs,
   buildHistory,
   cleanTitle,
   titleFrom,
@@ -73,6 +76,7 @@ import {
   logError,
 } from "./retry.js";
 import { loadAskData } from "./tree-extras.js";
+import { FacesService } from "../faces/faces.service.js";
 import { viewerFromAccess, type AskContext } from "./tree-snapshot.js";
 import { loadUserGuide, type UserGuide } from "./user-guide.js";
 import {
@@ -100,13 +104,15 @@ export type ChatAi = {
 const DEFAULT_DAILY_LIMIT = 15;
 const DEFAULT_DAILY_IMAGE_LIMIT = 10;
 const DEFAULT_DAILY_FILE_LIMIT = 5;
-const DEFAULT_RETENTION_DAYS = 90;
 /** Số cuộc trò chuyện trả về trong danh sách (mới nhất trước). */
 export const CONVERSATION_LIST_LIMIT = 100;
-/** Dọn cuộc trò chuyện quá hạn tối đa một lần mỗi giờ. */
+/** Dọn số đếm lượt hỏi cũ tối đa một lần mỗi giờ. */
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+/** Số đếm theo ngày UTC (dayKey), nên hạn mức làm mới lúc 0 giờ UTC hôm sau. */
+const resetsAt = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00.000Z`) + DAY_MS).toISOString();
 
 export { trimHistory };
 
@@ -127,7 +133,10 @@ export function suggestionsFor(hasMe: boolean) {
       : ["Ai là cụ tổ đời đầu của dòng họ?"]),
     "Ai sống thọ nhất trong dòng họ?",
     "Dòng họ có bao nhiêu người, mấy đời?",
-    "Ai trong họ từng đi bộ đội?",
+    "Sắp tới có ngày giỗ, sinh nhật nào?",
+    "Mỗi đời có bao nhiêu người?",
+    "Ai có nhiều con nhất trong dòng họ?",
+    "Nguồn gốc của dòng họ thế nào?",
   ];
 }
 
@@ -191,6 +200,10 @@ export class ChatService {
     @Optional()
     @Inject(KinshipService)
     private readonly kinship?: KinshipService,
+    /** Nhận diện khuôn mặt cho ảnh gửi kèm. Không có (test) thì chatbot không nhận diện. */
+    @Optional()
+    @Inject(FacesService)
+    private readonly faces?: FacesService,
   ) {}
 
   protected isConfigured() {
@@ -284,31 +297,19 @@ export class ChatService {
       : MAX_TOOL_ROUNDS;
   }
 
-  /** Số ngày giữ cuộc trò chuyện kể từ lần dùng cuối (AI_CHAT_RETENTION_DAYS, mặc định 90). */
-  retentionDays() {
-    const value = Number(process.env.AI_CHAT_RETENTION_DAYS);
-    return Number.isFinite(value) && value >= 1
-      ? Math.floor(value)
-      : DEFAULT_RETENTION_DAYS;
-  }
-
-  /** Cuộc trò chuyện dùng lần cuối trước thời điểm này là quá hạn: không hiện, sẽ bị xóa. */
-  private retentionCutoff(now = new Date()) {
-    return new Date(now.getTime() - this.retentionDays() * DAY_MS);
-  }
-
-  /** Xóa cuộc trò chuyện quá hạn, tối đa mỗi giờ một lần, chạy nền và không làm hỏng yêu cầu. */
-  private cleanupExpired(now = new Date()) {
+  /**
+   * Cuộc trò chuyện được giữ đến khi chính người dùng xóa. Chỉ dọn số đếm lượt hỏi của những ngày
+   * đã qua (không còn dùng tới), tối đa mỗi giờ một lần, chạy nền và không làm hỏng yêu cầu.
+   */
+  private cleanupOldUsage(now = new Date()) {
     if (now.getTime() - this.lastCleanup < CLEANUP_INTERVAL_MS) return;
     this.lastCleanup = now.getTime();
-    void this.store.deleteExpired(this.retentionCutoff(now)).then(
-      (count) => {
-        if (count) this.logger.log(`Đã xóa ${count} cuộc trò chuyện quá hạn`);
-      },
-      (error: unknown) =>
-        this.logger.warn(
-          `Không xóa được cuộc trò chuyện quá hạn: ${error instanceof Error ? error.message : error}`,
-        ),
+    // Giữ hôm qua: người dùng ở múi giờ khác vẫn có thể đang ở "hôm qua" theo giờ UTC.
+    const yesterday = dayKey(new Date(now.getTime() - DAY_MS));
+    void this.store.deleteUsageBefore(yesterday).catch((error: unknown) =>
+      this.logger.warn(
+        `Không dọn được số đếm lượt hỏi cũ: ${error instanceof Error ? error.message : error}`,
+      ),
     );
   }
 
@@ -375,9 +376,24 @@ export class ChatService {
     const now = new Date();
     const used = await this.consumeQuota(userId, attachment, now);
     const day = dayKey(now);
+    const limit = this.dailyLimit();
     return {
-      remainingToday: Math.max(0, this.dailyLimit() - used.questions),
+      remainingToday: Math.max(0, limit - used.questions),
+      dailyQuestions: limit,
+      resetsAt: resetsAt(day),
       refund: () => this.store.decrementUsage(userId, day, attachment),
+    };
+  }
+
+  /** Hạn mức hỏi AI hôm nay của tài khoản, không trừ lượt (hiện trong khung AI viết giúp). */
+  async questionQuota(userId: string, now = new Date()): Promise<AiQuotaResponse> {
+    const day = dayKey(now);
+    const used = await this.store.usage(userId, day);
+    const limit = this.dailyLimit();
+    return {
+      remainingToday: Math.max(0, limit - used.questions),
+      dailyQuestions: limit,
+      resetsAt: resetsAt(day),
     };
   }
 
@@ -398,14 +414,9 @@ export class ChatService {
     };
   }
 
-  /** Cuộc trò chuyện của chính người này trong gia phả này (chưa quá hạn), không thì 404. */
+  /** Cuộc trò chuyện của chính người này trong gia phả này, không thì 404. */
   private async ownConversation(treeId: string, userId: string, id: string) {
-    const conversation = await this.store.findConversation(
-      treeId,
-      userId,
-      id,
-      this.retentionCutoff(),
-    );
+    const conversation = await this.store.findConversation(treeId, userId, id);
     if (!conversation) throw conversationNotFound();
     return conversation;
   }
@@ -507,6 +518,7 @@ export class ChatService {
     aboutRequest: ChatAbout | null = null,
   ): Promise<ChatContextResponse> {
     const context = await this.askContext(treeId, userId);
+    const day = dayKey(new Date());
     const [tree, me, used, about] = await Promise.all([
       this.prisma.familyTree.findUniqueOrThrow({
         where: { id: treeId },
@@ -518,7 +530,7 @@ export class ChatService {
             select: { id: true, fullName: true },
           })
         : null,
-      this.store.usage(userId, dayKey(new Date())),
+      this.store.usage(userId, day),
       aboutRequest
         ? resolveAbout(this.prisma, treeId, aboutRequest, context.mePersonId)
         : null,
@@ -539,6 +551,7 @@ export class ChatService {
         questionMaxLength: QUESTION_MAX_LENGTH,
         dailyQuestions: limit,
         remainingToday: Math.max(0, limit - used.questions),
+        resetsAt: resetsAt(day),
         imageMaxBytes: CHAT_IMAGE_MAX_BYTES,
         dailyImages: imageLimit,
         remainingImagesToday: Math.max(0, imageLimit - used.images),
@@ -557,17 +570,8 @@ export class ChatService {
     userId: string,
   ): Promise<ChatConversationListResponse> {
     await this.access.membership(treeId, userId);
-    this.cleanupExpired();
-    const rows = await this.store.listConversations(
-      treeId,
-      userId,
-      this.retentionCutoff(),
-      CONVERSATION_LIST_LIMIT,
-    );
-    return {
-      conversations: rows.map(toSummary),
-      retentionDays: this.retentionDays(),
-    };
+    const rows = await this.store.listConversations(treeId, userId, CONVERSATION_LIST_LIMIT);
+    return { conversations: rows.map(toSummary) };
   }
 
   async getConversation(
@@ -578,7 +582,19 @@ export class ChatService {
     await this.access.membership(treeId, userId);
     const conversation = await this.ownConversation(treeId, userId, id);
     const messages = await this.store.messages(conversation.id);
-    return { ...toSummary(conversation), messages: messages.map(toStoredMessage) };
+    const stored = messages.map(toStoredMessage);
+    const refs = messages.flatMap((row) => asPhotoRefs(row.photos));
+    if (refs.length && this.faces) {
+      // Ảnh có mặt người được nhận ra: chỉ ảnh còn xem được, tính lại quyền mỗi lần mở.
+      const photos = await this.faces.resolveChatPhotos(treeId, userId, refs);
+      const keyOf = (ref: { assetId: string; personId: string }) => `${ref.assetId}:${ref.personId}`;
+      const visible = new Map(photos.map((photo) => [keyOf(photo), photo]));
+      messages.forEach((row, index) => {
+        const list = asPhotoRefs(row.photos).flatMap((ref) => visible.get(keyOf(ref)) ?? []);
+        if (list.length) stored[index] = { ...stored[index]!, photos: list };
+      });
+    }
+    return { ...toSummary(conversation), messages: stored };
   }
 
   async renameConversation(
@@ -604,12 +620,6 @@ export class ChatService {
     await this.store.deleteConversation(conversation.id);
   }
 
-  /** Xóa mọi cuộc trò chuyện của người này trong gia phả này. */
-  async deleteConversations(treeId: string, userId: string) {
-    await this.access.membership(treeId, userId);
-    return { deleted: await this.store.deleteConversations(treeId, userId) };
-  }
-
   /** 👍 / 👎 cho một câu trả lời đã xong của chính mình. null là bỏ phản hồi. */
   async setFeedback(
     treeId: string,
@@ -618,12 +628,7 @@ export class ChatService {
     value: ChatFeedbackValue | null,
   ) {
     await this.access.membership(treeId, userId);
-    const answer = await this.store.findAnswer(
-      treeId,
-      userId,
-      messageId,
-      this.retentionCutoff(),
-    );
+    const answer = await this.store.findAnswer(treeId, userId, messageId);
     if (!answer)
       throw new NotFoundException({
         code: "CHAT_MESSAGE_NOT_FOUND",
@@ -673,7 +678,7 @@ export class ChatService {
       ? await this.ownConversation(treeId, userId, request.conversationId)
       : null;
     await this.consumeQuota(userId, image ? "image" : file ? "file" : null);
-    this.cleanupExpired();
+    this.cleanupOldUsage();
     // Hỏi lại câu bị lỗi / bị dừng: bỏ cặp cũ để lịch sử không có hai câu giống nhau.
     if (existing && request.retryOf)
       await this.store.deleteQuestion(existing.id, request.retryOf);
@@ -749,6 +754,15 @@ export class ChatService {
               `Không đồng bộ được embedding cho gia phả ${treeId}: ${error instanceof Error ? error.message : error}`,
             );
           }
+        let faces: FaceLookup | null = null;
+        if (image && this.faces)
+          try {
+            faces = this.faces.chatTool(treeId, userId, Buffer.from(image.data, "base64"));
+          } catch (error) {
+            this.logger.warn(
+              `Không dùng được nhận diện khuôn mặt cho gia phả ${treeId}: ${error instanceof Error ? error.message : error}`,
+            );
+          }
         let result: Awaited<ReturnType<typeof runFamilyAgent>>;
         try {
           result = await runFamilyAgent({
@@ -765,6 +779,7 @@ export class ChatService {
             history,
             image,
             file,
+            faces,
             onEvent,
             signal,
           });
@@ -791,6 +806,10 @@ export class ChatService {
           text: result.answer,
           persons: result.persons,
           ...(result.choices?.length ? { choices: result.choices } : {}),
+          // Chỉ lưu tham chiếu: đường dẫn và quyền xem tính lại khi mở lại cuộc trò chuyện.
+          ...(result.photos?.length
+            ? { photos: result.photos.map(({ assetId, personId }) => ({ assetId, personId })) }
+            : {}),
           model: result.model,
           inputTokens: result.tokens.input,
           outputTokens: result.tokens.output,

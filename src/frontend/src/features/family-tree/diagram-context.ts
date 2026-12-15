@@ -14,6 +14,8 @@ export type DiagramContextValue = {
   showKinship: boolean;
   /** Sơ đồ tương tác (bấm, rê chuột được); bản vẽ để xuất ảnh thì không. */
   interactive: boolean;
+  /** Sơ đồ cây ngang: điểm nối cha mẹ/con ở cạnh trái/phải thẻ, vợ chồng ở cạnh trên/dưới. */
+  horizontal: boolean;
   onToggleBranch: (familyKey: string) => void;
 };
 
@@ -22,6 +24,7 @@ export const DiagramContext = createContext<DiagramContextValue>({
   details: new Map(),
   showKinship: false,
   interactive: true,
+  horizontal: false,
   onToggleBranch: () => {},
 });
 

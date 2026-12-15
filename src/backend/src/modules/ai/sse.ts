@@ -57,6 +57,7 @@ export async function streamAgentAnswer(
       answer: result.answer,
       persons: result.persons,
       ...(result.choices?.length ? { choices: result.choices } : {}),
+      ...(result.photos?.length ? { photos: result.photos } : {}),
       usage: {
         rounds: result.rounds,
         inputTokens: result.tokens.input,

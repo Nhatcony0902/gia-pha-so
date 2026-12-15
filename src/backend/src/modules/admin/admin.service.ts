@@ -4,22 +4,33 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
 } from "@nestjs/common";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type {
   AdminAuditEntry,
   AdminPage,
   AdminStats,
   AdminTree,
+  AdminTrends,
   AdminUser,
 } from "@family-tree/shared-types";
 import { PrismaService } from "../database/prisma.service.js";
-import { MailService } from "../mail/mail.service.js";
+import { MailOutboxService } from "../mail/mail-outbox.service.js";
+import { adminNoticeMail, webUrl } from "../mail/mail-templates.js";
 import { AccountStatusService } from "../auth/account-status.js";
 import { audit } from "../access/audit.js";
-import { countByDay, firstDayStart, lastDays, utcDay } from "./admin-stats.js";
+import {
+  answersByBucket,
+  assetsByKind,
+  countByDay,
+  firstDayStart,
+  lastDays,
+  rate,
+  trendBuckets,
+  valuesByBucket,
+  type TrendRange,
+} from "./admin-stats.js";
 import type {
   AdminAuditQuery,
   AdminPageQuery,
@@ -29,7 +40,6 @@ import type {
 
 const DEFAULT_PAGE_SIZE = 20;
 const SOURCE_NAME = "Quản trị viên";
-const webOrigin = () => process.env.WEB_ORIGIN ?? "http://localhost:5173";
 
 /** Tiền tố của mọi hành động quản trị viên trong AuditLog. */
 export const ADMIN_ACTION_PREFIX = "ADMIN_";
@@ -38,8 +48,12 @@ export const ADMIN_ACTIONS = {
   userRestore: "ADMIN_USER_RESTORE",
   treeSuspend: "ADMIN_TREE_SUSPEND",
   treeRestore: "ADMIN_TREE_RESTORE",
-  treeUnpublish: "ADMIN_TREE_UNPUBLISH",
+  userGrantAdmin: "ADMIN_USER_GRANT_ADMIN",
+  userRevokeAdmin: "ADMIN_USER_REVOKE_ADMIN",
 } as const;
+
+/** Nhật ký cấp hệ thống không gắn với gia phả nào (ngoài thao tác của quản trị viên). */
+export const SYSTEM_ACTIONS = ["ACCOUNT_DELETED"] as const;
 
 const pageOf = (query: AdminPageQuery) => {
   const page = query.page ?? 1;
@@ -62,11 +76,9 @@ const conflict = (code: string, message: string) =>
  */
 @Injectable()
 export class AdminService {
-  private readonly logger = new Logger(AdminService.name);
-
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(MailService) private readonly mail: MailService,
+    @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
     @Inject(AccountStatusService)
     private readonly accounts: AccountStatusService,
   ) {}
@@ -95,40 +107,118 @@ export class AdminService {
       this.prisma.familyTree.count({ where: { status: "SUSPENDED" } }),
       this.prisma.person.count(),
       this.prisma.asset.aggregate({ _count: { _all: true }, _sum: { bytes: true } }),
-      this.prisma.user.findMany({
-        where: { createdAt: { gte: since } },
-        select: { createdAt: true },
-      }),
+      this.prisma.user.count({ where: { createdAt: { gte: since } } }),
     ]);
-    const usage = await this.prisma.chatUsage.groupBy({
-      by: ["day"],
-      where: { day: { gte: days[0]! } },
-      _sum: { questions: true },
+    // Chỉ đếm (trạng thái, đánh giá, loại tư liệu): không đọc nội dung câu hỏi, câu trả lời hay tư liệu.
+    const recentAnswers = { role: "ASSISTANT" as const, createdAt: { gte: since } };
+    const [usage, answersByStatus, answersByFeedback, jobsByStatus, assetKinds] = await Promise.all([
+      this.prisma.chatUsage.groupBy({
+        by: ["day"],
+        where: { day: { gte: days[0]! } },
+        _sum: { questions: true },
+      }),
+      this.prisma.chatMessage.groupBy({ by: ["status"], where: recentAnswers, _count: { _all: true } }),
+      this.prisma.chatMessage.groupBy({
+        by: ["feedback"],
+        where: { ...recentAnswers, feedback: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.faceJob.groupBy({
+        by: ["status"],
+        where: { status: { in: ["PENDING", "FAILED"] } },
+        _count: { _all: true },
+      }),
+      this.prisma.asset.groupBy({ by: ["kind"], _count: { _all: true }, _sum: { bytes: true } }),
+    ]);
+    const activeTrees = await this.prisma.familyTree.groupBy({
+      by: ["visibility"],
+      where: { status: "ACTIVE" },
+      _count: { _all: true },
     });
+    const activeTreesOf = (visibility: "PRIVATE" | "PUBLIC") =>
+      activeTrees.find((row) => row.visibility === visibility)?._count._all ?? 0;
+    const answers = (status: "ERROR" | "STOPPED") =>
+      answersByStatus.find((row) => row.status === status)?._count._all ?? 0;
+    const feedback = (value: "UP" | "DOWN") =>
+      answersByFeedback.find((row) => row.feedback === value)?._count._all ?? 0;
+    const jobs = (status: "PENDING" | "FAILED") =>
+      jobsByStatus.find((row) => row.status === status)?._count._all ?? 0;
+    const answersTotal = answersByStatus.reduce((sum, row) => sum + row._count._all, 0);
+    const answerErrors = answers("ERROR");
+    const feedbackUp = feedback("UP");
+    const feedbackDown = feedback("DOWN");
     const questionsByDay = countByDay(
       days,
       usage.map((row) => ({ day: row.day, count: row._sum.questions ?? 0 })),
-    );
-    const newUsersByDay = countByDay(
-      days,
-      newUsers.map((user) => ({ day: utcDay(user.createdAt), count: 1 })),
     );
     return {
       users: {
         total: usersTotal,
         suspended: usersSuspended,
         admins,
-        newLast30Days: newUsers.length,
+        newLast30Days: newUsers,
       },
-      trees: { total: treesTotal, public: treesPublic, suspended: treesSuspended },
+      trees: {
+        total: treesTotal,
+        public: treesPublic,
+        suspended: treesSuspended,
+        activePrivate: activeTreesOf("PRIVATE"),
+        activePublic: activeTreesOf("PUBLIC"),
+      },
       persons,
       assets: { count: assets._count._all, bytes: assets._sum.bytes ?? 0 },
       ai: {
         questionsToday: questionsByDay.at(-1)?.count ?? 0,
         questionsLast30Days: questionsByDay.reduce((sum, row) => sum + row.count, 0),
       },
-      newUsersByDay,
-      questionsByDay,
+      assetsByKind: assetsByKind(
+        assetKinds.map((row) => ({ kind: row.kind, count: row._count._all, bytes: row._sum.bytes ?? 0 })),
+      ),
+      aiAnswers: {
+        total: answersTotal,
+        errors: answerErrors,
+        stopped: answers("STOPPED"),
+        errorRate: rate(answerErrors, answersTotal),
+      },
+      aiFeedback: { up: feedbackUp, down: feedbackDown, upRate: rate(feedbackUp, feedbackUp + feedbackDown) },
+      faceJobs: { pending: jobs("PENDING"), failed: jobs("FAILED") },
+    };
+  }
+
+  /**
+   * Biểu đồ xu hướng của khoảng `range`, chia cột theo giờ Việt Nam. Gom ngay trong DB (date_trunc)
+   * thay vì tải từng dòng về; chỉ đếm và cộng byte, không đọc nội dung.
+   */
+  async trends(range: TrendRange, now = new Date()): Promise<AdminTrends> {
+    const first = range === "all" ? await this.prisma.user.aggregate({ _min: { createdAt: true } }) : null;
+    const { unit, since, buckets } = trendBuckets(range, now, first?._min.createdAt);
+    const keys = buckets.map((bucket) => bucket.key);
+    // Cột có cùng "đầu đơn vị" theo giờ VN; cột createdAt lưu giờ UTC không kèm múi giờ.
+    const bucketOf = (column: Prisma.Sql) =>
+      Prisma.sql`to_char(date_trunc(${unit}, (${column} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')`;
+    const createdAt = Prisma.sql`"createdAt"`;
+    const [users, trees, answers, uploads] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ key: string; value: number }>>`
+        SELECT ${bucketOf(createdAt)} AS "key", COUNT(*)::int AS "value"
+        FROM "User" WHERE "createdAt" >= ${since} GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ key: string; value: number }>>`
+        SELECT ${bucketOf(createdAt)} AS "key", COUNT(*)::int AS "value"
+        FROM "FamilyTree" WHERE "createdAt" >= ${since} GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ key: string; status: string; value: number }>>`
+        SELECT ${bucketOf(createdAt)} AS "key", "status"::text AS "status", COUNT(*)::int AS "value"
+        FROM "ChatMessage" WHERE "role" = 'ASSISTANT' AND "createdAt" >= ${since} GROUP BY 1, 2`,
+      this.prisma.$queryRaw<Array<{ key: string; value: number }>>`
+        SELECT ${bucketOf(createdAt)} AS "key", COALESCE(SUM("bytes"), 0)::float8 AS "value"
+        FROM "Asset" WHERE "createdAt" >= ${since} GROUP BY 1`,
+    ]);
+    return {
+      range,
+      unit,
+      buckets,
+      newUsers: valuesByBucket(keys, users),
+      newTrees: valuesByBucket(keys, trees),
+      answers: answersByBucket(keys, answers),
+      uploadBytes: valuesByBucket(keys, uploads.map((row) => ({ key: row.key, value: Number(row.value) }))),
     };
   }
 
@@ -200,7 +290,7 @@ export class AdminService {
     if (userId === adminId)
       throw new BadRequestException({
         code: "ADMIN_SELF_ACTION",
-        message: "Bạn không thể tự khóa hoặc mở khóa tài khoản của mình",
+        message: "Bạn không thể tự khóa, mở khóa hay đổi vai trò tài khoản của mình",
       });
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -255,16 +345,19 @@ export class AdminService {
         entityId: userId,
         details: { reason },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: user.email,
+          name: user.name,
+          title: "Tài khoản Gia Phả Số của bạn bị tạm khóa",
+          message:
+            "Quản trị viên đã tạm khóa tài khoản của bạn. Trong thời gian này bạn không đăng nhập được.",
+          reason,
+        }),
+        tx,
+      );
     });
     this.accounts.invalidate(userId);
-    await this.email({
-      email: user.email,
-      name: user.name,
-      title: "Tài khoản Gia Phả Số của bạn bị tạm khóa",
-      message:
-        "Quản trị viên đã tạm khóa tài khoản của bạn. Trong thời gian này bạn không đăng nhập được.",
-      reason,
-    });
     return { success: true as const };
   }
 
@@ -299,17 +392,110 @@ export class AdminService {
         entityId: userId,
         details: { reason },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: user.email,
+          name: user.name,
+          title: "Tài khoản Gia Phả Số của bạn đã được mở khóa",
+          message: "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể đăng nhập lại.",
+          reason,
+          url: webUrl("/auth?mode=login"),
+          buttonLabel: "Đăng nhập",
+        }),
+        tx,
+      );
     });
     this.accounts.invalidate(userId);
-    await this.email({
-      email: user.email,
-      name: user.name,
-      title: "Tài khoản Gia Phả Số của bạn đã được mở khóa",
-      message: "Quản trị viên đã mở khóa tài khoản của bạn. Bạn có thể đăng nhập lại.",
-      reason,
-      url: `${webOrigin()}/auth?mode=login`,
-      buttonLabel: "Đăng nhập",
+    return { success: true as const };
+  }
+
+  /**
+   * Cấp (`ADMIN`) hoặc thu hồi (`USER`) quyền quản trị viên. Không đổi vai trò của chính mình. Khóa
+   * các dòng quản trị viên trong giao dịch để hai quản trị viên không thể cùng lúc thu hồi quyền
+   * của nhau, khiến hệ thống không còn ai quản trị.
+   */
+  async setUserRole(adminId: string, userId: string, role: "ADMIN" | "USER", reason: string) {
+    const user = await this.targetUser(adminId, userId);
+    const granting = role === "ADMIN";
+    if (granting && user.systemRole === "ADMIN")
+      throw conflict("ALREADY_ADMIN", "Tài khoản này đã là quản trị viên");
+    if (!granting && user.systemRole !== "ADMIN")
+      throw conflict("NOT_ADMIN", "Tài khoản này không phải quản trị viên");
+    if (granting && user.status === "SUSPENDED")
+      throw conflict("TARGET_SUSPENDED", "Hãy mở khóa tài khoản trước khi cấp quyền quản trị viên");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "systemRole" = 'ADMIN' FOR UPDATE`;
+      // Người thao tác có thể vừa bị quản trị viên khác thu hồi quyền.
+      const actorStillAdmin = await tx.user.count({
+        where: { id: adminId, systemRole: "ADMIN", status: "ACTIVE" },
+      });
+      if (!actorStillAdmin)
+        throw new ForbiddenException({
+          code: "ADMIN_REQUIRED",
+          message: "Bạn không còn là quản trị viên",
+        });
+      if (!granting) {
+        const others = await tx.user.count({
+          where: { systemRole: "ADMIN", status: "ACTIVE", id: { not: userId } },
+        });
+        if (!others)
+          throw conflict("LAST_ADMIN", "Hệ thống phải còn ít nhất một quản trị viên");
+      }
+      const updated = await tx.user.updateMany({
+        where: { id: userId, systemRole: granting ? "USER" : "ADMIN" },
+        data: { systemRole: role },
+      });
+      if (!updated.count)
+        throw granting
+          ? conflict("ALREADY_ADMIN", "Tài khoản này đã là quản trị viên")
+          : conflict("NOT_ADMIN", "Tài khoản này không phải quản trị viên");
+      await tx.notification.create({
+        data: {
+          userId,
+          type: "ACCOUNT_ROLE_CHANGED",
+          sourceType: "SYSTEM",
+          sourceName: SOURCE_NAME,
+          title: granting ? "Bạn được cấp quyền quản trị viên" : "Bạn không còn là quản trị viên",
+          message: `Lý do: ${reason}`,
+          actionUrl: granting ? "/admin" : "/",
+        },
+      });
+      await audit(tx, {
+        treeId: null,
+        actorId: adminId,
+        targetUserId: userId,
+        action: granting ? ADMIN_ACTIONS.userGrantAdmin : ADMIN_ACTIONS.userRevokeAdmin,
+        entityType: "USER",
+        entityId: userId,
+        details: { reason },
+      });
+      await this.outbox.enqueue(
+        adminNoticeMail(
+          granting
+            ? {
+                email: user.email,
+                name: user.name,
+                title: "Bạn được cấp quyền quản trị viên Gia Phả Số",
+                message:
+                  "Quản trị viên đã cấp cho bạn quyền quản trị hệ thống: xem số liệu, khóa và mở khóa tài khoản, gia phả.",
+                reason,
+                url: webUrl("/admin"),
+                buttonLabel: "Mở trang quản trị",
+              }
+            : {
+                email: user.email,
+                name: user.name,
+                title: "Bạn không còn là quản trị viên Gia Phả Số",
+                message:
+                  "Quản trị viên đã thu hồi quyền quản trị hệ thống của bạn. Tài khoản và các gia phả của bạn vẫn dùng bình thường.",
+                reason,
+              },
+        ),
+        tx,
+      );
     });
+    // Vai trò nằm trong bộ nhớ đệm trạng thái tài khoản: xóa để có hiệu lực ngay.
+    this.accounts.invalidate(userId);
     return { success: true as const };
   }
 
@@ -347,7 +533,7 @@ export class AdminService {
           suspendedReason: true,
           createdAt: true,
           updatedAt: true,
-          createdBy: { select: { id: true, name: true, email: true } },
+          createdBy: { select: { id: true, name: true, email: true, avatarUrl: true } },
           _count: { select: { persons: true, memberships: true, assets: true } },
         },
       }),
@@ -402,7 +588,8 @@ export class AdminService {
   }
 
   /**
-   * Ghi thay đổi trạng thái gia phả cùng thông báo cho trưởng họ và nhật ký trong một giao dịch.
+   * Ghi thay đổi trạng thái gia phả cùng thông báo, email (xếp hàng) cho trưởng họ và nhật ký trong
+   * một giao dịch.
    * Nhật ký lưu treeId null (entityId là id gia phả) để còn lại khi trưởng họ xóa gia phả.
    */
   private async treeAction(input: {
@@ -414,6 +601,7 @@ export class AdminService {
     action: string;
     reason: string;
     notification: { type: string; title: string; actionUrl: string };
+    email: { message: string; buttonLabel?: string };
   }) {
     const { tree, reason } = input;
     await this.prisma.$transaction(async (tx) => {
@@ -442,6 +630,23 @@ export class AdminService {
         entityId: tree.id,
         details: { reason, treeName: tree.name },
       });
+      await this.outbox.enqueue(
+        adminNoticeMail({
+          email: tree.createdBy.email,
+          name: tree.createdBy.name,
+          title: input.notification.title,
+          message: input.email.message,
+          reason,
+          // Gia phả bị khóa thì không có trang nào để mở.
+          ...(input.email.buttonLabel
+            ? {
+                url: webUrl(input.notification.actionUrl),
+                buttonLabel: input.email.buttonLabel,
+              }
+            : {}),
+        }),
+        tx,
+      );
     });
   }
 
@@ -462,13 +667,9 @@ export class AdminService {
         title: `Gia phả "${tree.name}" bị tạm khóa`,
         actionUrl: "/",
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" bị tạm khóa`,
-      message: `Quản trị viên đã tạm khóa gia phả "${tree.name}". Trong thời gian này không ai mở được gia phả, kể cả trang công khai.`,
-      reason,
+      email: {
+        message: `Quản trị viên đã tạm khóa gia phả "${tree.name}". Trong thời gian này không ai mở được gia phả, kể cả trang công khai.`,
+      },
     });
     return { success: true as const };
   }
@@ -491,47 +692,10 @@ export class AdminService {
         title: `Gia phả "${tree.name}" đã được mở khóa`,
         actionUrl: url,
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" đã được mở khóa`,
-      message: `Quản trị viên đã mở khóa gia phả "${tree.name}". Mọi người dùng lại được như trước.`,
-      reason,
-      url: `${webOrigin()}${url}`,
-      buttonLabel: "Mở gia phả",
-    });
-    return { success: true as const };
-  }
-
-  /** Chuyển gia phả công khai về riêng tư. Trưởng họ công khai lại được nếu muốn. */
-  async unpublishTree(adminId: string, treeId: string, reason: string) {
-    const tree = await this.targetTree(treeId);
-    const stale = () => conflict("NOT_PUBLIC", "Gia phả này đang ở chế độ riêng tư");
-    if (tree.visibility !== "PUBLIC") throw stale();
-    const url = `/trees/${tree.id}/permissions`;
-    await this.treeAction({
-      adminId,
-      tree,
-      where: { visibility: "PUBLIC" },
-      data: { visibility: "PRIVATE" },
-      stale,
-      action: ADMIN_ACTIONS.treeUnpublish,
-      reason,
-      notification: {
-        type: "TREE_UNPUBLISHED",
-        title: `Gia phả "${tree.name}" đã bị gỡ công khai`,
-        actionUrl: url,
+      email: {
+        message: `Quản trị viên đã mở khóa gia phả "${tree.name}". Mọi người dùng lại được như trước.`,
+        buttonLabel: "Mở gia phả",
       },
-    });
-    await this.email({
-      email: tree.createdBy.email,
-      name: tree.createdBy.name,
-      title: `Gia phả "${tree.name}" đã bị gỡ công khai`,
-      message: `Quản trị viên đã chuyển gia phả "${tree.name}" về chế độ riêng tư. Người ngoài không còn xem được đường dẫn công khai.`,
-      reason,
-      url: `${webOrigin()}${url}`,
-      buttonLabel: "Xem cài đặt chia sẻ",
     });
     return { success: true as const };
   }
@@ -542,25 +706,30 @@ export class AdminService {
     const { page, pageSize, skip, take } = pageOf(query);
     const from = query.from ? new Date(query.from) : null;
     const to = query.to ? new Date(query.to) : null;
-    const where: Prisma.AuditLogWhereInput = {
-      ...(query.action === "ADMIN"
-        ? { action: { startsWith: ADMIN_ACTION_PREFIX } }
-        : query.action
-          ? { action: query.action }
-          : {}),
-      ...(query.actorId ? { actorId: query.actorId } : {}),
-      ...(query.treeId
-        ? {
-            OR: [
-              { treeId: query.treeId },
-              { treeId: null, entityType: "TREE", entityId: query.treeId },
-            ],
-          }
-        : {}),
-      ...(from || to
-        ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }
-        : {}),
+    // Chỉ nhật ký cấp hệ thống (treeId null): thao tác của quản trị viên và tài khoản tự xóa. Nhật ký
+    // nội bộ của gia phả (mời, phân quyền, xóa người…) cho biết ai ở gia phả nào, nên quản trị viên
+    // không xem; trưởng họ xem ở trang Phân quyền.
+    const scope: Prisma.AuditLogWhereInput = {
+      treeId: null,
+      OR: [
+        { action: { startsWith: ADMIN_ACTION_PREFIX } },
+        { action: { in: [...SYSTEM_ACTIONS] } },
+      ],
     };
+    const filters: Prisma.AuditLogWhereInput[] = [
+      ...(query.action === "ADMIN"
+        ? [{ action: { startsWith: ADMIN_ACTION_PREFIX } }]
+        : query.action
+          ? [{ action: query.action }]
+          : []),
+      ...(query.actorId ? [{ actorId: query.actorId }] : []),
+      // Thao tác của quản trị viên trên một gia phả.
+      ...(query.treeId ? [{ entityType: "TREE", entityId: query.treeId }] : []),
+      ...(from || to
+        ? [{ createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }]
+        : []),
+    ];
+    const where: Prisma.AuditLogWhereInput = { AND: [scope, ...filters] };
     const [total, rows] = await Promise.all([
       this.prisma.auditLog.count({ where }),
       this.prisma.auditLog.findMany({
@@ -569,8 +738,7 @@ export class AdminService {
         skip,
         take,
         include: {
-          actor: { select: { id: true, name: true, email: true } },
-          tree: { select: { id: true, name: true } },
+          actor: { select: { id: true, name: true, email: true, avatarUrl: true } },
         },
       }),
     ]);
@@ -580,7 +748,7 @@ export class AdminService {
     const adminTreeIds = [
       ...new Set(
         rows
-          .filter((row) => !row.treeId && row.entityType === "TREE" && row.entityId)
+          .filter((row) => row.entityType === "TREE" && row.entityId)
           .map((row) => row.entityId!),
       ),
     ];
@@ -588,7 +756,7 @@ export class AdminService {
       targetIds.length
         ? this.prisma.user.findMany({
             where: { id: { in: targetIds } },
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, email: true, avatarUrl: true },
           })
         : [],
       adminTreeIds.length
@@ -607,17 +775,14 @@ export class AdminService {
       items: rows.map((row) => {
         const isAdminAction = row.action.startsWith(ADMIN_ACTION_PREFIX);
         const details = (row.details as Record<string, unknown> | null) ?? null;
-        const adminTreeId =
-          !row.treeId && row.entityType === "TREE" ? row.entityId : null;
-        const tree =
-          row.tree ??
-          (adminTreeId
-            ? (treeById.get(adminTreeId) ?? {
-                id: adminTreeId,
-                // Gia phả đã bị xóa: dùng tên lưu lúc thao tác.
-                name: typeof details?.treeName === "string" ? details.treeName : "(đã xóa)",
-              })
-            : null);
+        const adminTreeId = row.entityType === "TREE" ? row.entityId : null;
+        const tree = adminTreeId
+          ? (treeById.get(adminTreeId) ?? {
+              id: adminTreeId,
+              // Gia phả đã bị xóa: dùng tên lưu lúc thao tác.
+              name: typeof details?.treeName === "string" ? details.treeName : "(đã xóa)",
+            })
+          : null;
         return {
           id: row.id,
           action: row.action,
@@ -628,22 +793,11 @@ export class AdminService {
           targetUser: row.targetUserId
             ? (targetById.get(row.targetUserId) ?? null)
             : null,
-          // Chi tiết nhật ký của gia phả có thể nhắc tới người trong cây: quản trị viên không xem.
+          // Chỉ thao tác của quản trị viên có chi tiết (lý do, tên gia phả).
           details: isAdminAction ? details : null,
           createdAt: row.createdAt.toISOString(),
         };
       }),
     };
-  }
-
-  /** Lỗi gửi email không làm hỏng thao tác đã lưu, người dùng vẫn có thông báo trong ứng dụng. */
-  private async email(input: Parameters<MailService["sendAdminNotice"]>[0]) {
-    try {
-      await this.mail.sendAdminNotice(input);
-    } catch (error) {
-      this.logger.warn(
-        `Could not send admin notice to ${input.email}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
   }
 }

@@ -40,7 +40,8 @@ import {
   type ExportFormat,
   type ExportOptions,
 } from "./diagram-export";
-import { chartOptions } from "./DiagramToolbar";
+import { chartOptions, treeDirectionOptions } from "./DiagramToolbar";
+import type { TreeDirection } from "./layout";
 import { DialogShell } from "./ManagementDialogs";
 
 /** Ảnh xem trước tối đa (px CSS), chụp gấp đôi cho nét trên màn hình mật độ cao. */
@@ -121,7 +122,7 @@ function BackgroundPicker({
   const custom = shown !== "transparent" && !isDefault;
   const itemClass = (selected: boolean) =>
     `inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors ${selected ? "border-accent-deep bg-[#fff8ec]" : "border-border-control bg-white hover:bg-surface-hover"}`;
-  const dot = "relative grid size-5 shrink-0 place-items-center rounded-full border border-[#c8d5ce]";
+  const dot = "relative grid size-5 shrink-0 place-items-center rounded-full border border-border-control";
   return (
     <fieldset className="m-0 grid gap-1.5 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">Nền</legend>
@@ -134,7 +135,7 @@ function BackgroundPicker({
           className={itemClass(isDefault)}
           onClick={() => onChange(DEFAULT_BACKGROUND)}
         >
-          <span className={dot} style={{ background: DEFAULT_BACKGROUND }}>
+          <span className={dot} style={{ background: "var(--color-surface-page)" }}>
             {isDefault && <Check size={12} strokeWidth={3} className="text-ink" />}
           </span>
           Mặc định
@@ -177,6 +178,7 @@ function BackgroundPicker({
 export function ExportDialog({
   treeName,
   chart,
+  treeDirection: initialDirection,
   sunburst,
   preparing,
   renderChart,
@@ -184,14 +186,17 @@ export function ExportDialog({
 }: {
   treeName: string;
   chart: DiagramChart;
+  /** Hướng sơ đồ cây đang xem, chọn sẵn trong hộp thoại. */
+  treeDirection: TreeDirection;
   sunburst?: SunburstView;
   /** Còn đang tải thông tin hồ sơ để hiện trên thẻ. */
   preparing: boolean;
-  /** Vẽ sơ đồ ở chế độ xuất ảnh (đặt ngoài màn hình để chụp). */
-  renderChart: (mode: ChartExportMode) => ReactNode;
+  /** Vẽ sơ đồ ở chế độ xuất ảnh (đặt ngoài màn hình để chụp), theo hướng đã chọn (sơ đồ cây). */
+  renderChart: (mode: ChartExportMode, direction: TreeDirection) => ReactNode;
   onClose: () => void;
 }) {
   const notice = useNotifications();
+  const [direction, setDirection] = useState<TreeDirection>(initialDirection);
   const [options, setOptions] = useState<ExportOptions>(loadExportOptions);
   useEffect(() => saveExportOptions(options), [options]);
   const update = (change: Partial<ExportOptions>) =>
@@ -320,6 +325,13 @@ export function ExportDialog({
     }
   };
 
+  // Đổi hướng là vẽ lại sơ đồ ngoài màn hình: bỏ kích thước cũ để chờ bản vẽ mới báo sẵn sàng.
+  const changeDirection = (next: TreeDirection) => {
+    if (next === direction || busy) return;
+    setChartArea(null);
+    setDirection(next);
+  };
+
   const formatOptions: Option<ExportFormat>[] = [
     { value: "png", label: "PNG", icon: <ImageDown size={15} /> },
     { value: "jpg", label: "JPG", icon: <FileImage size={15} /> },
@@ -330,6 +342,14 @@ export function ExportDialog({
     <DialogShell title="Xuất ảnh sơ đồ" onClose={close} wide>
       <div className="grid gap-5 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="grid content-start gap-4">
+          {chart === "tree" && (
+            <OptionCards<TreeDirection>
+              label="Hướng sơ đồ"
+              value={direction}
+              options={treeDirectionOptions.map((option) => ({ ...option, disabled: busy }))}
+              onChange={changeDirection}
+            />
+          )}
           <OptionCards
             label="Kiểu file"
             value={options.format}
@@ -441,7 +461,7 @@ export function ExportDialog({
                 Ngày xuất: {date}
               </span>
             </header>
-            {renderChart(mode)}
+            {renderChart(mode, direction)}
           </div>
         </div>,
         document.body,

@@ -32,7 +32,7 @@ export function Switch({
         )}
       </span>
       <span
-        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-focus" : "bg-[#cbd6d0]"}`}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-focus" : "bg-neutral-450"}`}
         aria-hidden="true"
       >
         <span

@@ -5,6 +5,8 @@ import { UserProfileService } from "../modules/profile/user-profile.service.js";
 import { TreesService } from "../modules/trees/trees.service.js";
 import { HistoryService } from "../modules/history/history.service.js";
 import { ChangeSetsService } from "../modules/change-sets/change-sets.service.js";
+import type { MailOutboxService } from "../modules/mail/mail-outbox.service.js";
+import type { MailMessage } from "../modules/mail/mail-templates.js";
 
 /**
  * Dữ liệu thử trên DB thật (chỉ chạy khi DB_TESTS=1): một gia phả riêng với id ngẫu nhiên, dọn
@@ -18,7 +20,14 @@ export type DbFixture = Awaited<ReturnType<typeof createDbFixture>>;
 export async function createDbFixture() {
   const prisma = new PrismaService();
   const access = new TreeAccessService(prisma);
-  const trees = new TreesService(prisma, access, new UserProfileService(prisma));
+  /** Email đã xếp hàng (không ghi vào DB để worker của máy dev không gửi email thử). */
+  const queued: MailMessage[] = [];
+  const outbox = {
+    enqueue: async (messages: MailMessage | MailMessage[]) => {
+      queued.push(...(Array.isArray(messages) ? messages : [messages]));
+    },
+  } as unknown as MailOutboxService;
+  const trees = new TreesService(prisma, access, new UserProfileService(prisma), outbox);
   const history = new HistoryService(prisma, access);
   const drafts = new ChangeSetsService(prisma, access, trees);
   const tag = `t${randomUUID().slice(0, 8)}`;
@@ -86,5 +95,19 @@ export async function createDbFixture() {
     await prisma.$disconnect();
   };
 
-  return { prisma, access, trees, history, drafts, tree, treeId: tree.id, ownerId, member, cleanup };
+  return {
+    prisma,
+    access,
+    trees,
+    history,
+    drafts,
+    outbox,
+    queued,
+    tree,
+    treeId: tree.id,
+    ownerId,
+    user,
+    member,
+    cleanup,
+  };
 }

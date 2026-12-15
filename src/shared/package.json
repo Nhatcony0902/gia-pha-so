@@ -23,6 +23,14 @@
     "./rules": {
       "types": "./src/rules/index.ts",
       "default": "./src/rules/index.ts"
+    },
+    "./notifications": {
+      "types": "./src/notifications/index.ts",
+      "default": "./src/notifications/index.ts"
+    },
+    "./settings": {
+      "types": "./src/settings/index.ts",
+      "default": "./src/settings/index.ts"
     }
   },
   "scripts": {
