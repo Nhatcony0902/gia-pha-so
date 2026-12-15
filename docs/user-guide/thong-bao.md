@@ -20,7 +20,7 @@ Bấm biểu tượng chuông **Thông báo** ở thanh trên cùng. Số trên 
   - Có người mời bạn vào gia phả; người được mời chấp nhận hay từ chối lời mời bạn gửi.
   - Quyền của bạn thay đổi, bạn bị gỡ khỏi gia phả, hồ sơ liên kết với bạn có thay đổi.
   - Bản nháp hoặc yêu cầu phân quyền của bạn được duyệt hay bị từ chối. Trưởng họ nhận thông báo khi có yêu cầu mới, khi người quản lý nhánh mời thêm người, khi thành viên tự rời gia phả.
-  - Gia phả chuyển sang công khai hoặc riêng tư, bị xóa, hoặc bị quản trị viên khóa, mở khóa, gỡ công khai.
+  - Gia phả chuyển sang công khai hoặc riêng tư, bị xóa, hoặc bị quản trị viên khóa, mở khóa.
   - Nhắc sinh nhật và ngày giỗ (xem dưới).
 - **Sự kiện**: được mời, mời lại, bị thu hồi lời mời; khách chấp nhận hay từ chối (người tạo nhận); sự kiện đổi giờ, địa điểm hoặc tên; sự kiện bị hủy, bắt đầu, kết thúc.
 

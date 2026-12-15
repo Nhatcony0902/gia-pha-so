@@ -584,12 +584,21 @@ const evalAccountEmails: Record<string, string> = {
  * Người đã mất không có tài khoản, nên trưởng họ và người quản lý nhánh vẫn sửa được hồ sơ họ.
  * Email: `<key>.ledinh@example.com` (trừ minh, nam). Mật khẩu chung với seed.
  */
+export const leDinhAccountEmail = (key: string) =>
+  evalAccountEmails[key] ?? `${key}.ledinh@example.com`;
+
 export const leDinhAccounts = leDinhPeople
   .filter((person) => !person.death)
   .map((person) => ({
-    email: evalAccountEmails[person.key] ?? `${person.key}.ledinh@example.com`,
+    email: leDinhAccountEmail(person.key),
     person: person.key,
   }));
+
+/**
+ * Trưởng họ Lê Đình: ông Lê Đình Hùng (đời 3, làm trưởng họ từ năm 2010 theo tiểu sử), tài khoản
+ * hung.ledinh@example.com. Quản trị viên hệ thống không tham gia gia phả này.
+ */
+export const LE_DINH_OWNER_KEY = "hung";
 
 export const leDinhPersonId = (key: string) => `seed-le-${key}`;
 
@@ -655,23 +664,34 @@ export async function seedLeDinhFamily(
     })),
   );
   const treeId = LE_DINH_TREE_ID;
+  // Trưởng họ là ông Lê Đình Hùng (thành viên có hồ sơ trong cây), không phải quản trị viên hệ thống.
+  // Tạo tài khoản trước vì gia phả cần người tạo; liên kết hồ sơ ở vòng tài khoản bên dưới.
+  const ownerPerson = leDinhPeople.find((person) => person.key === LE_DINH_OWNER_KEY)!;
+  const owner = await prisma.user.upsert({
+    where: { email: leDinhAccountEmail(LE_DINH_OWNER_KEY) },
+    update: {},
+    create: {
+      id: `seed-user-le-${LE_DINH_OWNER_KEY}`,
+      email: leDinhAccountEmail(LE_DINH_OWNER_KEY),
+      name: ownerPerson.name,
+      passwordHash,
+      emailVerifiedAt: new Date(),
+    },
+  });
   await prisma.familyTree.upsert({
     where: { id: treeId },
-    update: { createdById: adminId },
+    update: { createdById: owner.id },
     create: {
       id: treeId,
       name: "Họ Lê Đình – làng An Phú",
       description:
         "Gia phả mẫu (hư cấu) năm đời, từ cụ đồ Lê Đình Khang. Dùng để demo và đánh giá chatbot.",
       originPlace: HOMETOWN,
-      createdById: adminId,
+      createdById: owner.id,
     },
   });
-  await prisma.membership.upsert({
-    where: { treeId_userId: { treeId, userId: adminId } },
-    update: { role: "OWNER" },
-    create: { treeId, userId: adminId, role: "OWNER" },
-  });
+  // Bản seed cũ để quản trị viên làm trưởng họ: bỏ hẳn khỏi gia phả (quản trị viên chỉ còn Hoàng gia Anh).
+  await prisma.membership.deleteMany({ where: { treeId, userId: adminId } });
   for (const person of leDinhPeople) {
     const id = leDinhPersonId(person.key);
     const data = leDinhPersonData(person);
@@ -727,7 +747,8 @@ export async function seedLeDinhFamily(
       email: account.email,
       name: person.name,
       passwordHash,
-      ownerId: adminId,
+      ownerId: owner.id,
+      role: person.key === LE_DINH_OWNER_KEY ? "OWNER" : "MEMBER",
     });
   }
 }

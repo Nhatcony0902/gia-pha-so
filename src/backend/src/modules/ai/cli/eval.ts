@@ -37,7 +37,7 @@ async function loadFixture(name: string) {
 }
 
 const DEFAULT_ASKER = "minh@example.com";
-/** Bộ câu hỏi viết cho dòng họ Lê Đình; tài khoản thuộc nhiều gia phả (admin) vẫn hỏi trong cây này. */
+/** Bộ câu hỏi viết cho dòng họ Lê Đình (trưởng họ: hung.ledinh@example.com); mọi câu hỏi trong cây này. */
 const DEFAULT_TREE = "seed-tree-le-dinh-an-phu";
 const { flags } = parseArgs(process.argv.slice(2));
 const only =

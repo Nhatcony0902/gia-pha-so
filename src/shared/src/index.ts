@@ -2006,14 +2006,46 @@ export interface AdminDayCount {
 /** `GET /admin/stats` */
 export interface AdminStats {
   users: { total: number; suspended: number; admins: number; newLast30Days: number };
-  trees: { total: number; public: number; suspended: number };
+  /**
+   * `public`: mọi gia phả công khai (kể cả đang bị khóa). `activePrivate`, `activePublic`: gia phả
+   * không bị khóa theo chế độ xem; cộng với `suspended` bằng `total` (biểu đồ tròn theo trạng thái).
+   */
+  trees: { total: number; public: number; suspended: number; activePrivate: number; activePublic: number };
   persons: number;
   /** Tư liệu của kho lưu trữ, sự kiện và hồ sơ. `bytes` không tính liên kết. */
   assets: { count: number; bytes: number };
   ai: { questionsToday: number; questionsLast30Days: number };
-  /** 30 ngày gần nhất, cũ đến mới, ngày không có thì count = 0. */
-  newUsersByDay: AdminDayCount[];
-  questionsByDay: AdminDayCount[];
+  /** Dung lượng theo loại tư liệu, đủ 4 loại theo thứ tự IMAGE, VIDEO, DOCUMENT, LINK (LINK luôn 0 byte). */
+  assetsByKind: Array<{ kind: "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK"; count: number; bytes: number }>;
+  /**
+   * Câu trả lời của chatbot trong 30 ngày qua. `errorRate`: ERROR / tổng (null khi chưa có câu trả
+   * lời). Bị dừng (người dùng bấm dừng) không tính là lỗi.
+   */
+  aiAnswers: { total: number; errors: number; stopped: number; errorRate: number | null };
+  /** Đánh giá câu trả lời trong 30 ngày qua. `upRate`: UP / (UP + DOWN), null khi chưa có đánh giá. */
+  aiFeedback: { up: number; down: number; upRate: number | null };
+  /** Hàng đợi nhận diện khuôn mặt lúc này (không theo 30 ngày). */
+  faceJobs: { pending: number; failed: number };
+}
+
+/** Khoảng thời gian của biểu đồ xu hướng: 7 / 30 ngày (theo ngày), 3 tháng (theo tuần), 12 tháng (theo tháng), tất cả (theo năm). */
+export type AdminTrendRange = "7d" | "30d" | "3m" | "12m" | "all";
+
+/**
+ * `GET /admin/stats/trends?range=` — các biểu đồ theo thời gian, chia cột theo giờ Việt Nam.
+ * Mọi mảng cùng độ dài và thứ tự với `buckets` (cũ đến mới).
+ */
+export interface AdminTrends {
+  range: AdminTrendRange;
+  unit: "day" | "week" | "month" | "year";
+  /** `key`: "YYYY-MM-DD" của đầu cột; `label`: "15/12", "12/2026" hoặc "2026". */
+  buckets: Array<{ key: string; label: string }>;
+  newUsers: number[];
+  newTrees: number[];
+  /** Câu trả lời của chatbot theo trạng thái. */
+  answers: Array<{ done: number; error: number; stopped: number }>;
+  /** Dung lượng tư liệu tải lên (byte). */
+  uploadBytes: number[];
 }
 
 export interface AdminPage<T> {
@@ -2053,7 +2085,7 @@ export interface AdminTree {
   suspendedReason: string | null;
   createdAt: string;
   updatedAt: string;
-  owner: { id: string; name: string; email: string };
+  owner: { id: string; name: string; email: string; avatarUrl: string | null };
   personCount: number;
   memberCount: number;
   assetCount: number;
@@ -2071,10 +2103,10 @@ export interface AdminAuditEntry {
   action: string;
   entityType: string;
   entityId: string | null;
-  /** Gia phả liên quan: nhật ký của gia phả, hoặc gia phả quản trị viên đã xử lý. */
+  /** Gia phả quản trị viên đã xử lý (khóa, mở khóa). Nhật ký hệ thống không gồm nhật ký nội bộ của gia phả. */
   tree: { id: string; name: string } | null;
-  actor: { id: string; name: string; email: string } | null;
-  targetUser: { id: string; name: string; email: string } | null;
+  actor: { id: string; name: string; email: string; avatarUrl: string | null } | null;
+  targetUser: { id: string; name: string; email: string; avatarUrl: string | null } | null;
   /** Chỉ có với hành động của quản trị viên (lý do, tên gia phả). Nhật ký của gia phả không trả. */
   details: Record<string, unknown> | null;
   createdAt: string;

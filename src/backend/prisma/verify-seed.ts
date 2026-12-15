@@ -272,6 +272,17 @@ async function coverage() {
   const due = await prisma.mailOutbox.count({ where: { status: "PENDING", nextAttemptAt: { lte: now } } });
   check("Không có email chờ gửi ngay", due === 0, `${due}`);
   await atLeast("Nhật ký quản trị viên (hơn 20)", prisma.auditLog.count({ where: { action: { startsWith: "ADMIN_" } } }), 21);
+  // Nhật ký hệ thống có đủ mọi loại hành động (bộ lọc của trang Nhật ký không có mục rỗng).
+  for (const action of [
+    "ADMIN_USER_SUSPEND",
+    "ADMIN_USER_RESTORE",
+    "ADMIN_USER_GRANT_ADMIN",
+    "ADMIN_USER_REVOKE_ADMIN",
+    "ADMIN_TREE_SUSPEND",
+    "ADMIN_TREE_RESTORE",
+    "ACCOUNT_DELETED",
+  ])
+    await atLeast(`Nhật ký hệ thống ${action} (2)`, prisma.auditLog.count({ where: { action, treeId: null } }), 2);
   await atLeast("Nhật ký của gia phả", prisma.auditLog.count({ where: { treeId: { not: null } } }), 20);
   for (const status of ["DONE", "ERROR", "STOPPED"] as const)
     await atLeast(`Tin nhắn chatbot ${status}`, prisma.chatMessage.count({ where: { status } }));
@@ -404,9 +415,21 @@ async function chatbotEval() {
   check("Kho có ảnh chân dung cụ Khang (Q48)", khang === 1, `${khang}`);
   const adminTrees = await prisma.membership.findMany({ where: { user: { email: "admin@example.com" } }, select: { treeId: true, role: true } });
   check(
-    "admin@example.com là trưởng họ đúng hai gia phả cũ (Q50)",
-    adminTrees.length === 2 && adminTrees.every((m) => m.role === "OWNER" && [LE_DINH_TREE_ID, ROYAL_TREE_ID].includes(m.treeId)),
+    "admin@example.com chỉ là trưởng họ Hoàng gia Anh",
+    adminTrees.length === 1 && adminTrees[0]!.role === "OWNER" && adminTrees[0]!.treeId === ROYAL_TREE_ID,
     `${adminTrees.length} gia phả`,
+  );
+  const leOwners = await prisma.membership.findMany({
+    where: { treeId: LE_DINH_TREE_ID, role: "OWNER" },
+    select: { userId: true, personId: true, user: { select: { email: true } }, tree: { select: { createdById: true } } },
+  });
+  check(
+    "Trưởng họ Lê Đình là Lê Đình Hùng, có hồ sơ trong cây (Q46, Q50)",
+    leOwners.length === 1 &&
+      leOwners[0]!.user.email === "hung.ledinh@example.com" &&
+      leOwners[0]!.personId === "seed-le-hung" &&
+      leOwners[0]!.tree.createdById === leOwners[0]!.userId,
+    leOwners.map((owner) => owner.user.email).join(", "),
   );
   for (const email of ["minh@example.com", "nam@example.com"]) {
     const memberships = await prisma.membership.count({ where: { user: { email } } });

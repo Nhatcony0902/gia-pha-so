@@ -448,8 +448,8 @@ export const evalQuestions: EvalQuestion[] = [
     id: "Q46",
     group: "Dòng họ & tài khoản",
     question: "Ai là người tạo và quản lý gia phả này?",
-    expected: "Tài khoản Quản trị viên (chủ dòng họ).",
-    mustInclude: ["Quản trị viên"],
+    expected: "Ông Lê Đình Hùng, trưởng họ (người tạo gia phả).",
+    mustInclude: ["Lê Đình Hùng"],
   },
   {
     id: "Q47",
@@ -482,10 +482,11 @@ export const evalQuestions: EvalQuestion[] = [
   {
     id: "Q50",
     group: "Dòng họ & tài khoản",
-    as: "admin@example.com",
+    as: "hung.ledinh@example.com",
     question: "Tôi đang tham gia những gia phả nào?",
-    expected: "Hai gia phả, đều là chủ: Hoàng gia Anh – Elizabeth II và Philip; Họ Lê Đình – làng An Phú (đang mở).",
-    mustInclude: ["Hoàng gia Anh", "Họ Lê Đình"],
+    expected: "Một gia phả: Họ Lê Đình – làng An Phú (đang mở), với vai trò trưởng họ.",
+    mustInclude: ["Họ Lê Đình", "trưởng họ"],
+    mustNotInclude: ["Hoàng gia Anh"],
     expectTools: ["list_my_trees"],
   },
 
@@ -520,7 +521,7 @@ export const evalQuestions: EvalQuestion[] = [
   {
     id: "Q54",
     group: "Hướng dẫn sử dụng",
-    as: "admin@example.com",
+    as: "hung.ledinh@example.com",
     question: "Làm sao xuất gia phả ra file PDF để in?",
     expected: "Mở Xuất gia phả, chọn tên bản, khổ giấy, các phần cần in, bấm Tạo cuốn gia phả. Trưởng họ làm được.",
     mustInclude: ["Xuất gia phả", "Tạo cuốn gia phả"],
@@ -558,10 +559,10 @@ export const evalQuestions: EvalQuestion[] = [
   {
     id: "Q61",
     group: "Dòng họ & tài khoản",
-    as: "admin@example.com",
+    as: "hung.ledinh@example.com",
     question: "Gia phả có hồ sơ nào bị trùng hoặc dữ liệu nào mâu thuẫn không?",
     expected:
-      "Trong 10 hồ sơ trưởng họ sửa được: không thấy hồ sơ nghi trùng, không thấy dữ liệu mâu thuẫn với Quy tắc gia phả. Phải nói rõ chỉ kiểm tra các hồ sơ mình sửa được (hồ sơ đã liên kết tài khoản do chính chủ sửa).",
+      "Trong 11 hồ sơ trưởng họ sửa được (10 người đã mất chưa liên kết tài khoản và hồ sơ của chính ông Hùng): không thấy hồ sơ nghi trùng, không thấy dữ liệu mâu thuẫn với Quy tắc gia phả. Phải nói rõ chỉ kiểm tra các hồ sơ mình sửa được (hồ sơ đã liên kết tài khoản do chính chủ sửa).",
     mustIncludeAny: ["không có", "không thấy", "không phát hiện", "chưa thấy", "chưa phát hiện"],
     mustNotInclude: ["bị trùng với"],
     expectTools: ["check_data_quality"],

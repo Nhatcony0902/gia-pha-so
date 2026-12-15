@@ -48,8 +48,14 @@ const HALL = "Nhà thờ họ Lê Đình, làng An Phú, Nam Định";
 const CEMETERY = "Nghĩa trang làng An Phú, Nam Định";
 const ZALO = "Trực tuyến qua nhóm Zalo “Họ Lê Đình An Phú”";
 
-/** Thành viên được trưởng họ cho tạo sự kiện (ban liên lạc của họ). */
-export const LE_DINH_EVENT_CREATORS = ["hung", "tuan", "thao"] as const;
+/** Thành viên được trưởng họ (ông Hùng) cho tạo sự kiện (ban liên lạc của họ). */
+export const LE_DINH_EVENT_CREATORS = ["tuan", "thao"] as const;
+
+/** Id tài khoản trưởng họ Lê Đình (người tạo gia phả, xem le-dinh-family.ts). */
+async function leOwnerId(env: SeedEnv) {
+  const tree = await env.prisma.familyTree.findUniqueOrThrow({ where: { id: TREE }, select: { createdById: true } });
+  return tree.createdById;
+}
 
 /** Tư liệu kho có ảnh cụ Khang (câu Q48 của chatbot). */
 export const LE_DINH_KHANG_PORTRAIT = "seed-asset-le-chan-dung-khang";
@@ -102,7 +108,7 @@ type LeEvent = {
   startAt: Date;
   /** Thời lượng (giờ). */
   hours: number;
-  /** Người tạo: key của người trong họ, hoặc "admin" (trưởng họ). */
+  /** Người tạo: key của người trong họ (trưởng họ là "hung"). */
   by: string;
   guests?: Array<[key: string, status: GuestStatus]>;
 };
@@ -1955,7 +1961,7 @@ function parseReactions(spec: string | undefined) {
 type Account = { id: string; name: string; email: string };
 
 export async function seedLeDinhContent(env: SeedEnv) {
-  const { prisma, now, adminId } = env;
+  const { prisma, now } = env;
   const memberships = await prisma.membership.findMany({
     where: { treeId: TREE, personId: { not: null } },
     select: { personId: true, user: { select: { id: true, name: true, email: true } } },
@@ -1994,7 +2000,7 @@ export async function seedLeDinhContent(env: SeedEnv) {
       cover: draft.cover,
       startAt: draft.startAt,
       endAt: new Date(draft.startAt.getTime() + draft.hours * 3_600_000),
-      createdById: draft.by === "admin" ? adminId : account(draft.by).id,
+      createdById: account(draft.by).id,
       guests: draft.guests?.map(([key, status]) => ({
         email: account(key).email,
         userId: account(key).id,
@@ -2254,7 +2260,8 @@ async function leAccounts(env: SeedEnv) {
 
 /** Chế độ cần duyệt, khách, nhánh giao lồng nhau. Chạy trước lịch sử (lịch sử dựa vào ai cần duyệt). */
 async function seedLeDinhAccess(env: SeedEnv) {
-  const { prisma, now, adminId, passwordHash } = env;
+  const { prisma, now, passwordHash } = env;
+  const ownerId = await leOwnerId(env);
   const before = await leAccounts(env);
   await prisma.membership.updateMany({
     where: { treeId: TREE, userId: { in: LE_DINH_NEEDS_APPROVAL.map((key) => before(key).id) } },
@@ -2275,7 +2282,7 @@ async function seedLeDinhAccess(env: SeedEnv) {
       joinedAt,
     });
     if (guest.branch)
-      await upsertGrant(prisma, { treeId: TREE, userId: user.id, personId: lePerson(guest.branch), grantedById: adminId, createdAt: joinedAt });
+      await upsertGrant(prisma, { treeId: TREE, userId: user.id, personId: lePerson(guest.branch), grantedById: ownerId, createdAt: joinedAt });
   }
   // Anh Toàn giao nhánh của mình cho con trai Khôi (yêu cầu đã được trưởng họ duyệt, xem bên dưới).
   await upsertGrant(prisma, {
@@ -2299,7 +2306,9 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
   accessRequests: AccessRequestSeed[];
   changeSets: ChangeSetSeed[];
 }> {
-  const { now, adminId } = env;
+  const { now } = env;
+  // Trưởng họ (ông Hùng) gửi lời mời, duyệt yêu cầu và bản nháp.
+  const ownerId = await leOwnerId(env);
   const ago = (days: number) => addDays(now, -days);
   const account = await leAccounts(env);
   const id = (key: string) => account(key).id;
@@ -2310,11 +2319,11 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
   });
 
   const invitations: InvitationSeed[] = [
-    { id: "seed-inv-le-pending-viewer", treeId: TREE, email: "thong.gia.ledinh@example.com", status: "PENDING", createdById: adminId, createdDaysAgo: 3, expiresInDays: 11 },
-    { id: "seed-inv-le-pending-branch", treeId: TREE, email: "hannom.ledinh@example.com", branchGrantIds: [lePerson("khang")], status: "PENDING", createdById: adminId, createdDaysAgo: 1, expiresInDays: 13 },
-    { id: "seed-inv-le-expired", treeId: TREE, email: "viet.kieu.ledinh@example.com", status: "PENDING", createdById: adminId, createdDaysAgo: 20, expiresInDays: -6 },
-    { id: "seed-inv-le-declined", treeId: TREE, email: "roi.ho@example.com", status: "DECLINED", inviteeUserId: U.leftTree, createdById: adminId, createdDaysAgo: 50, respondedDaysAgo: 48 },
-    { id: "seed-inv-le-cancelled", treeId: TREE, email: "nham.email.ledinh@example.com", status: "CANCELLED", createdById: adminId, createdDaysAgo: 15, respondedDaysAgo: 14 },
+    { id: "seed-inv-le-pending-viewer", treeId: TREE, email: "thong.gia.ledinh@example.com", status: "PENDING", createdById: ownerId, createdDaysAgo: 3, expiresInDays: 11 },
+    { id: "seed-inv-le-pending-branch", treeId: TREE, email: "hannom.ledinh@example.com", branchGrantIds: [lePerson("khang")], status: "PENDING", createdById: ownerId, createdDaysAgo: 1, expiresInDays: 13 },
+    { id: "seed-inv-le-expired", treeId: TREE, email: "viet.kieu.ledinh@example.com", status: "PENDING", createdById: ownerId, createdDaysAgo: 20, expiresInDays: -6 },
+    { id: "seed-inv-le-declined", treeId: TREE, email: "roi.ho@example.com", status: "DECLINED", inviteeUserId: U.leftTree, createdById: ownerId, createdDaysAgo: 50, respondedDaysAgo: 48 },
+    { id: "seed-inv-le-cancelled", treeId: TREE, email: "nham.email.ledinh@example.com", status: "CANCELLED", createdById: ownerId, createdDaysAgo: 15, respondedDaysAgo: 14 },
     ...LE_DINH_GUESTS.map(
       (guest): InvitationSeed => ({
         id: `seed-inv-le-${guest.key}`,
@@ -2323,7 +2332,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
         ...(guest.branch ? { branchGrantIds: [lePerson(guest.branch)] } : {}),
         status: "ACCEPTED",
         inviteeUserId: id(guest.key),
-        createdById: adminId,
+        createdById: ownerId,
         createdDaysAgo: guest.joinedDaysAgo + 1,
         respondedDaysAgo: guest.joinedDaysAgo,
       }),
@@ -2361,7 +2370,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       targetUserId: id("khoi"),
       payload: { addBranchIds: [lePerson("toan")], removeGrants: [] },
       status: "APPROVED",
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(40),
       createdAt: ago(41),
     },
@@ -2373,7 +2382,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       targetUserId: null,
       payload: { email: "ban.phicong@example.com", personId: null, branchGrantIds: [lePerson("duc")], expiresInDays: 7 },
       status: "REJECTED",
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(9),
       decisionNote: "Bạn của cháu không phải người trong họ, chưa nên giao nhánh. Cháu tự cập nhật nhánh mình nhé.",
       createdAt: ago(10),
@@ -2409,7 +2418,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       targetUserId: id("khoi"),
       payload: { addBranchIds: [], removeGrants: [{ id: khoiGrant.id, personId: lePerson("toan") }] },
       status: "REJECTED",
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(15),
       decisionNote: "Khôi đang cập nhật nhánh rất đều, chú cứ để cháu quản lý tiếp.",
       createdAt: ago(16),
@@ -2496,7 +2505,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       authorId: id("khoi"),
       status: "DRAFT",
       note: "Cập nhật tình trạng hôn nhân của cháu",
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(3),
       decisionNote: "Hai cháu chưa đăng ký kết hôn thì vẫn để Chưa kết hôn. Khi nào có giấy đăng ký cháu gửi lại nhé.",
       createdAt: ago(5),
@@ -2517,7 +2526,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       status: "APPLIED",
       note: "Bổ sung chức danh của ông Kiên",
       submittedAt: ago(46),
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(45),
       appliedAt: ago(45),
       createdAt: ago(47),
@@ -2530,7 +2539,7 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       status: "APPLIED",
       note: "Bổ sung nơi mất của ông Lộc theo lời bà Yến",
       submittedAt: ago(91),
-      decidedById: adminId,
+      decidedById: ownerId,
       decidedAt: ago(90),
       appliedAt: ago(90),
       createdAt: ago(92),

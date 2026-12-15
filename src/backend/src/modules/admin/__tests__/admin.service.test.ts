@@ -68,9 +68,19 @@ function fakeDb() {
     suspendedReason: null,
     createdBy: { id: "u-minh", name: "u-minh", email: "u-minh@example.com" },
   });
+  const lockQueries: string[] = [];
   const db = {
     user: {
       findUnique: async ({ where }: { where: { id: string } }) => users.get(where.id) ?? null,
+      count: async ({ where }: { where: Record<string, unknown> }) => {
+        const { id, ...rest } = where;
+        return [...users.values()].filter(
+          (row) =>
+            matches(row, rest) &&
+            (id === undefined ||
+              (typeof id === "string" ? row.id === id : row.id !== (id as { not: string }).not)),
+        ).length;
+      },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Partial<UserRow> }) => {
         const row = users.get(where.id as string);
         if (!row || !matches(row, where)) return { count: 0 };
@@ -110,9 +120,13 @@ function fakeDb() {
         return data;
       },
     },
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      lockQueries.push(strings.join("?"));
+      return [];
+    },
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
   };
-  return { db, users, trees, sessions, notifications, audits };
+  return { db, users, trees, sessions, notifications, audits, lockQueries };
 }
 
 let state: ReturnType<typeof fakeDb>;
@@ -200,6 +214,45 @@ describe("AdminService: khóa và mở khóa tài khoản", () => {
   });
 });
 
+describe("AdminService: cấp và thu hồi quyền quản trị viên", () => {
+  it("cấp quyền: đổi vai trò, khóa các dòng quản trị viên, ghi nhật ký, thông báo, email, xóa bộ nhớ đệm", async () => {
+    await admin.setUserRole("u-admin", "u-minh", "ADMIN", REASON);
+    assert.equal(state.users.get("u-minh")!.systemRole, "ADMIN");
+    assert.ok(state.lockQueries[0]!.includes("FOR UPDATE"));
+    assert.deepEqual(state.audits.map((a) => [a.action, a.targetUserId, a.treeId]), [
+      ["ADMIN_USER_GRANT_ADMIN", "u-minh", null],
+    ]);
+    assert.equal(state.notifications[0]!.type, "ACCOUNT_ROLE_CHANGED");
+    assert.equal(state.notifications[0]!.actionUrl, "/admin");
+    assert.ok(mails[0]!.html.includes("/admin"));
+    assert.deepEqual(invalidated, ["u-minh"]);
+    await assert.rejects(admin.setUserRole("u-admin", "u-minh", "ADMIN", REASON), (e) => codeOf(e) === "ALREADY_ADMIN");
+  });
+
+  it("thu hồi quyền quản trị viên khác; tài khoản thường thì báo không phải quản trị viên", async () => {
+    await admin.setUserRole("u-admin", "u-admin2", "USER", REASON);
+    assert.equal(state.users.get("u-admin2")!.systemRole, "USER");
+    assert.equal(state.audits[0]!.action, "ADMIN_USER_REVOKE_ADMIN");
+    assert.equal(state.notifications[0]!.title, "Bạn không còn là quản trị viên");
+    await assert.rejects(admin.setUserRole("u-admin", "u-hung", "USER", REASON), (e) => codeOf(e) === "NOT_ADMIN");
+  });
+
+  it("không đổi vai trò của chính mình, không cấp quyền cho tài khoản đang bị khóa", async () => {
+    await assert.rejects(admin.setUserRole("u-admin", "u-admin", "USER", REASON), (e) => codeOf(e) === "ADMIN_SELF_ACTION");
+    await admin.suspendUser("u-admin", "u-minh", REASON);
+    await assert.rejects(admin.setUserRole("u-admin", "u-minh", "ADMIN", REASON), (e) => codeOf(e) === "TARGET_SUSPENDED");
+    assert.equal(state.users.get("u-minh")!.systemRole, "USER");
+  });
+
+  it("hai quản trị viên thu hồi quyền của nhau: người sau bị từ chối, hệ thống vẫn còn quản trị viên", async () => {
+    // u-admin2 thu hồi quyền của u-admin trước; yêu cầu của u-admin (đã qua AdminGuard) bị từ chối.
+    await admin.setUserRole("u-admin2", "u-admin", "USER", REASON);
+    await assert.rejects(admin.setUserRole("u-admin", "u-admin2", "USER", REASON), (e) => codeOf(e) === "ADMIN_REQUIRED");
+    assert.equal(state.users.get("u-admin2")!.systemRole, "ADMIN");
+    assert.equal(state.audits.length, 1);
+  });
+});
+
 describe("AdminService: gia phả", () => {
   it("khóa gia phả: báo trưởng họ, nhật ký cấp hệ thống giữ id và tên gia phả", async () => {
     await admin.suspendTree("u-admin", "t-le", REASON);
@@ -221,20 +274,14 @@ describe("AdminService: gia phả", () => {
     await assert.rejects(admin.suspendTree("u-admin", "t-le", REASON), (e) => codeOf(e) === "ALREADY_SUSPENDED");
   });
 
-  it("mở khóa hoàn tác; gỡ công khai chỉ khi đang công khai", async () => {
+  it("mở khóa hoàn tác, không đổi chế độ công khai của gia phả", async () => {
     await admin.suspendTree("u-admin", "t-le", REASON);
     await admin.restoreTree("u-admin", "t-le", "Trưởng họ đã sửa nội dung");
     const tree = state.trees.get("t-le")!;
     assert.equal(tree.status, "ACTIVE");
     assert.equal(tree.suspendedReason, null);
-    await admin.unpublishTree("u-admin", "t-le", REASON);
-    assert.equal(tree.visibility, "PRIVATE");
-    await assert.rejects(admin.unpublishTree("u-admin", "t-le", REASON), (e) => codeOf(e) === "NOT_PUBLIC");
-    assert.deepEqual(state.audits.map((a) => a.action), [
-      "ADMIN_TREE_SUSPEND",
-      "ADMIN_TREE_RESTORE",
-      "ADMIN_TREE_UNPUBLISH",
-    ]);
+    assert.equal(tree.visibility, "PUBLIC");
+    assert.deepEqual(state.audits.map((a) => a.action), ["ADMIN_TREE_SUSPEND", "ADMIN_TREE_RESTORE"]);
     await assert.rejects(admin.restoreTree("u-admin", "t-le", REASON), (e) => codeOf(e) === "NOT_SUSPENDED");
   });
 
@@ -244,7 +291,29 @@ describe("AdminService: gia phả", () => {
 });
 
 describe("AdminService.auditLogs", () => {
-  it("chỉ trả chi tiết với hành động của quản trị viên; gia phả đã xóa dùng tên đã lưu", async () => {
+  /** Nhật ký hệ thống: chỉ thao tác của quản trị viên và tài khoản tự xóa, không gắn gia phả. */
+  const SCOPE = {
+    treeId: null,
+    OR: [{ action: { startsWith: "ADMIN_" } }, { action: { in: ["ACCOUNT_DELETED"] } }],
+  };
+  const serviceWith = (rows: unknown[], onWhere: (where: unknown) => void) =>
+    new AdminService(
+      {
+        auditLog: {
+          count: async (args: { where: unknown }) => {
+            onWhere(args.where);
+            return rows.length;
+          },
+          findMany: async () => rows,
+        },
+        user: { findMany: async () => [{ id: "u-minh", name: "Minh", email: "u-minh@example.com", avatarUrl: null }] },
+        familyTree: { findMany: async () => [] },
+      } as unknown as PrismaService,
+      {} as MailOutboxService,
+      {} as AccountStatusService,
+    );
+
+  it("không bao giờ trả nhật ký nội bộ của gia phả; gia phả đã xóa dùng tên đã lưu", async () => {
     const rows = [
       {
         id: "a1",
@@ -256,68 +325,42 @@ describe("AdminService.auditLogs", () => {
         action: "ADMIN_TREE_SUSPEND",
         details: { reason: REASON, treeName: "Họ Trần" },
         createdAt: new Date("2026-12-01T10:00:00Z"),
-        actor: { id: "u-admin", name: "Admin", email: "admin@example.com" },
-        tree: null,
+        actor: { id: "u-admin", name: "Admin", email: "admin@example.com", avatarUrl: null },
       },
       {
         id: "a2",
-        treeId: "t-le",
-        actorId: "u-minh",
+        treeId: null,
+        actorId: null,
         targetUserId: null,
-        entityType: "PERSON",
-        entityId: "p1",
-        action: "PERSON_UNLINKED",
-        details: { personName: "Lê Văn A" },
+        entityType: "USER",
+        entityId: "u-gone",
+        action: "ACCOUNT_DELETED",
+        details: { note: "không trả ra" },
         createdAt: new Date("2026-12-01T09:00:00Z"),
-        actor: { id: "u-minh", name: "Minh", email: "u-minh@example.com" },
-        tree: { id: "t-le", name: "Họ Lê" },
+        actor: null,
       },
     ];
     let where: unknown;
-    const service = new AdminService(
-      {
-        auditLog: {
-          count: async (args: { where: unknown }) => {
-            where = args.where;
-            return rows.length;
-          },
-          findMany: async () => rows,
-        },
-        user: { findMany: async () => [{ id: "u-minh", name: "Minh", email: "u-minh@example.com" }] },
-        familyTree: { findMany: async () => [] },
-      } as unknown as PrismaService,
-      {} as MailOutboxService,
-      {} as AccountStatusService,
-    );
-    const page = await service.auditLogs({ action: "ADMIN", page: 1, pageSize: 20 });
-    assert.deepEqual(where, { action: { startsWith: "ADMIN_" } });
+    const page = await serviceWith(rows, (value) => (where = value)).auditLogs({ page: 1, pageSize: 20 });
+    assert.deepEqual(where, { AND: [SCOPE] });
     assert.equal(page.total, 2);
     assert.deepEqual(page.items[0]!.details, { reason: REASON, treeName: "Họ Trần" });
     assert.deepEqual(page.items[0]!.tree, { id: "t-deleted", name: "Họ Trần" });
     assert.equal(page.items[0]!.targetUser?.email, "u-minh@example.com");
     assert.equal(page.items[1]!.details, null);
-    assert.deepEqual(page.items[1]!.tree, { id: "t-le", name: "Họ Lê" });
+    assert.equal(page.items[1]!.tree, null);
   });
 
-  it("lọc theo gia phả gồm cả nhật ký của gia phả và thao tác quản trị trên gia phả đó", async () => {
+  it("lọc theo hành động vẫn giữ phạm vi hệ thống (lọc mã của gia phả không ra gì)", async () => {
     let where: unknown;
-    const service = new AdminService(
-      {
-        auditLog: {
-          count: async (args: { where: unknown }) => {
-            where = args.where;
-            return 0;
-          },
-          findMany: async () => [],
-        },
-      } as unknown as PrismaService,
-      {} as MailOutboxService,
-      {} as AccountStatusService,
-    );
-    await service.auditLogs({ treeId: "t-le" });
-    assert.deepEqual(where, {
-      OR: [{ treeId: "t-le" }, { treeId: null, entityType: "TREE", entityId: "t-le" }],
-    });
+    await serviceWith([], (value) => (where = value)).auditLogs({ action: "INVITATION_SENT" });
+    assert.deepEqual(where, { AND: [SCOPE, { action: "INVITATION_SENT" }] });
+  });
+
+  it("lọc theo gia phả: chỉ thao tác của quản trị viên trên gia phả đó", async () => {
+    let where: unknown;
+    await serviceWith([], (value) => (where = value)).auditLogs({ treeId: "t-le" });
+    assert.deepEqual(where, { AND: [SCOPE, { entityType: "TREE", entityId: "t-le" }] });
   });
 });
 

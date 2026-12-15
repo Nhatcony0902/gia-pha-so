@@ -20,7 +20,7 @@ import { seedWorkflows } from "./seed-data/workflows.js";
 /**
  * Dữ liệu mẫu để demo và test. Mô tả cho tester: docs/test-data/seed-data.md.
  * - Danh mục loại quan hệ, tài khoản `admin@example.com` (quản trị viên hệ thống, trưởng họ của
- *   hai gia phả cũ: Hoàng gia Anh và họ Lê Đình, dùng cho bộ câu hỏi đánh giá chatbot).
+ *   Hoàng gia Anh). Họ Lê Đình (bộ câu hỏi đánh giá chatbot) do thành viên Lê Đình Hùng làm trưởng họ.
  * - Tài khoản đủ trạng thái, Cây mẫu A/B/C của bộ test case, các gia phả theo kịch bản, cây lớn,
  *   lời mời, yêu cầu duyệt, bản nháp, lịch sử, sự kiện, tư liệu, thông báo, nhật ký, chatbot.
  * Mật khẩu: abcd1234 (các tài khoản `@test.vn` của bộ test case: GiaPha2026).

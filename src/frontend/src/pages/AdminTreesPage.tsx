@@ -1,45 +1,52 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdminTree, TreeStatus, TreeVisibility } from "@family-tree/shared-types";
-import { Ban, CheckCircle2, Globe, Lock, Search } from "lucide-react";
-import { useState } from "react";
+import { Ban, CheckCircle2, Globe, Lock, LockOpen, Network } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../app/providers/NotificationProvider";
+import { Avatar } from "../components/ui/Avatar";
 import { Badge } from "../components/ui/Badge";
-import { Select } from "../components/ui/Select";
+import { Select, type SelectOption } from "../components/ui/Select";
 import {
   AdminPage,
+  AdminTableCard,
   Pagination,
+  ResizableTh,
   TableState,
-  tableClass,
+  ToolbarSearch,
+  fillerTdClass,
+  fillerThClass,
+  rowDangerButtonClass,
+  rowNumber,
+  rowSecondaryButtonClass,
+  sttTdClass,
+  sttThClass,
   tdClass,
-  thClass,
+  theadClass,
+  trClass,
+  useColumnWidths,
+  useDebouncedValue,
+  type ResizableColumn,
 } from "../features/admin/AdminUi";
 import {
-  ADMIN_PAGE_SIZE,
+  LIST_PAGE_SIZE,
   adminKeys,
   getAdminTrees,
   runTreeAction,
   type AdminTreeAction,
 } from "../features/admin/api";
-import { formatBytes, formatDate, formatDateTime, formatNumber } from "../features/admin/format";
+import { formatBytes, formatDateTime, formatNumber } from "../features/admin/format";
 import { ReasonDialog } from "../features/admin/ReasonDialog";
-import {
-  compactDangerButtonClass,
-  compactSecondaryButtonClass,
-  formInputClass,
-  secondaryButtonClass,
-  surfaceCardClass,
-} from "../lib/ui-classes";
 
-const statusOptions: Array<{ value: "" | TreeStatus; label: string }> = [
-  { value: "", label: "Mọi trạng thái" },
-  { value: "ACTIVE", label: "Đang hoạt động" },
-  { value: "SUSPENDED", label: "Đang bị khóa" },
+const statusOptions: SelectOption<"" | TreeStatus>[] = [
+  { value: "", label: "Mọi trạng thái", icon: Network },
+  { value: "ACTIVE", label: "Đang hoạt động", icon: CheckCircle2 },
+  { value: "SUSPENDED", label: "Đang bị khóa", icon: Ban },
 ];
-const visibilityOptions: Array<{ value: "" | TreeVisibility; label: string }> = [
-  { value: "", label: "Công khai và riêng tư" },
-  { value: "PUBLIC", label: "Công khai" },
-  { value: "PRIVATE", label: "Riêng tư" },
+const visibilityOptions: SelectOption<"" | TreeVisibility>[] = [
+  { value: "", label: "Công khai và riêng tư", icon: Network },
+  { value: "PUBLIC", label: "Công khai", icon: Globe },
+  { value: "PRIVATE", label: "Riêng tư", icon: Lock },
 ];
 
 const dialogText: Record<
@@ -61,15 +68,25 @@ const dialogText: Record<
     describe: (tree) => `Mọi thành viên của "${tree.name}" dùng lại được như trước.`,
     done: "Đã mở khóa gia phả",
   },
-  unpublish: {
-    title: "Gỡ công khai",
-    confirm: "Chuyển về riêng tư",
-    danger: true,
-    describe: (tree) =>
-      `"${tree.name}" chuyển về riêng tư: người ngoài không còn xem được đường dẫn công khai. Thành viên vẫn dùng bình thường, trưởng họ có thể công khai lại.`,
-    done: "Đã gỡ công khai",
-  },
 };
+
+type ColumnKey = "tree" | "owner" | "status" | "data" | "createdAt" | "actions";
+/**
+ * Gia phả và trưởng họ (ai chịu trách nhiệm) ở bên trái, rồi trạng thái, dữ liệu, ngày tạo.
+ * Cột Thao tác luôn ở cuối. Độ rộng vừa đủ cho nội dung thường gặp trên một dòng.
+ */
+const columns: ResizableColumn<ColumnKey>[] = [
+  { key: "tree", label: "Gia phả", width: 260, min: 180 },
+  { key: "owner", label: "Trưởng họ", width: 240, min: 180 },
+  { key: "status", label: "Trạng thái", width: 140, min: 110 },
+  { key: "data", label: "Dữ liệu", width: 200, min: 150 },
+  { key: "createdAt", label: "Ngày tạo", width: 150, min: 130 },
+  { key: "actions", label: "Thao tác", width: 120, min: 110 },
+];
+/** Độ rộng cột STT. */
+const STT_WIDTH = 64;
+
+const cellClass = `${tdClass} overflow-hidden`;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "Vui lòng thử lại");
 
@@ -77,10 +94,17 @@ export function AdminTreesPage() {
   const client = useQueryClient();
   const notice = useNotifications();
   const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
+  // Tự áp dụng khi ngừng gõ; đổi từ khóa thì về trang 1.
+  const q = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<"" | TreeStatus>("");
   const [visibility, setVisibility] = useState<"" | TreeVisibility>("");
   const [page, setPage] = useState(1);
+  const [pageQuery, setPageQuery] = useState(q);
+  if (pageQuery !== q) {
+    setPageQuery(q);
+    setPage(1);
+  }
+  const { widths, setWidth, total: columnsWidth } = useColumnWidths(columns);
   const [pending, setPending] = useState<{ tree: AdminTree; action: AdminTreeAction } | null>(null);
   const filter = { q, status: status || undefined, visibility: visibility || undefined, page };
   const trees = useQuery({
@@ -102,152 +126,180 @@ export function AdminTreesPage() {
     setPending({ tree, action: kind });
   };
   const items = trees.data?.items ?? [];
+  const total = trees.data?.total ?? 0;
   const text = pending ? dialogText[pending.action] : null;
+
+  const cell = (key: ColumnKey, tree: AdminTree): ReactNode => {
+    const isPublic = tree.visibility === "PUBLIC";
+    switch (key) {
+      case "tree": {
+        const VisibilityIcon = isPublic ? Globe : Lock;
+        const visibilityLabel = isPublic ? "Công khai" : "Riêng tư";
+        return (
+          <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+            <span
+              role="img"
+              aria-label={visibilityLabel}
+              title={visibilityLabel}
+              className={`inline-flex shrink-0 ${isPublic ? "text-accent-deep" : "text-ink-subtle"}`}
+            >
+              <VisibilityIcon size={15} aria-hidden />
+            </span>
+            {/* Gia phả công khai, không bị khóa: tên mở trang công khai ở tab mới (cùng kiểu link tên ở các trang khác). */}
+            {isPublic && tree.status === "ACTIVE" ? (
+              <Link
+                to={`/public/trees/${tree.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="min-w-0 truncate text-ink no-underline hover:text-accent-deep hover:underline"
+                title={`Mở trang công khai của ${tree.name}`}
+              >
+                {tree.name}
+              </Link>
+            ) : (
+              <span className="min-w-0 truncate" title={tree.name}>
+                {tree.name}
+              </span>
+            )}
+          </span>
+        );
+      }
+      case "status":
+        return tree.status === "SUSPENDED" ? (
+          <span className="grid justify-items-start gap-1">
+            <Badge tone="danger" icon={Ban}>
+              Bị khóa
+            </Badge>
+            <span className="text-xs break-words text-ink-muted" title={tree.suspendedReason ?? undefined}>
+              {formatDateTime(tree.suspendedAt)}: {tree.suspendedReason}
+            </span>
+          </span>
+        ) : (
+          <Badge tone="success" icon={CheckCircle2}>
+            Hoạt động
+          </Badge>
+        );
+      case "owner":
+        return (
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar name={tree.owner.name} src={tree.owner.avatarUrl} size="sm" />
+            <span className="grid min-w-0">
+              <span className="truncate" title={tree.owner.name}>
+                {tree.owner.name}
+              </span>
+              <span className="truncate text-xs text-ink-subtle" title={tree.owner.email}>
+                {tree.owner.email}
+              </span>
+            </span>
+          </div>
+        );
+      case "data":
+        return (
+          <span className="grid">
+            <span className="truncate">
+              {formatNumber(tree.personCount)} người · {formatNumber(tree.memberCount)} tài khoản
+            </span>
+            <span className="truncate">
+              {formatNumber(tree.assetCount)} tư liệu · {formatBytes(tree.assetBytes)}
+            </span>
+          </span>
+        );
+      case "createdAt":
+        return <span className="whitespace-nowrap tabular-nums">{formatDateTime(tree.createdAt)}</span>;
+      case "actions":
+        return (
+          tree.status === "ACTIVE" ? (
+            <button type="button" className={rowDangerButtonClass} onClick={() => open(tree, "suspend")}>
+              <Lock size={13} aria-hidden /> Khóa
+            </button>
+          ) : (
+            <button type="button" className={rowSecondaryButtonClass} onClick={() => open(tree, "restore")}>
+              <LockOpen size={13} aria-hidden /> Mở khóa
+            </button>
+          )
+        );
+    }
+  };
 
   return (
     <AdminPage
       title="Gia phả"
-      description="Danh sách gia phả kèm chủ sở hữu, số lượng và dung lượng. Quản trị viên không mở được nội dung gia phả; khi có vi phạm thì khóa gia phả hoặc gỡ công khai."
-    >
-      <form
-        className="mb-4 flex flex-wrap items-center gap-2"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setQ(search.trim());
-          setPage(1);
-        }}
-      >
-        <label className="relative min-w-[16rem] flex-1">
-          <span className="sr-only">Tìm theo tên gia phả hoặc trưởng họ</span>
-          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-subtle" aria-hidden />
-          <input
-            className={`${formInputClass} pl-9`}
-            type="search"
-            placeholder="Tìm theo tên gia phả, tên hoặc email trưởng họ"
+      fill
+      actions={
+        <div className="flex flex-wrap items-center gap-2" role="search">
+          <ToolbarSearch
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
+            placeholder="Tìm theo tên gia phả, tên hoặc email trưởng họ"
+            className="w-80"
           />
-        </label>
-        <Select
-          label="Lọc theo trạng thái"
-          value={status}
-          options={statusOptions}
-          onChange={(value) => {
-            setStatus(value);
-            setPage(1);
-          }}
-          className="w-48"
-        />
-        <Select
-          label="Lọc theo chế độ xem"
-          value={visibility}
-          options={visibilityOptions}
-          onChange={(value) => {
-            setVisibility(value);
-            setPage(1);
-          }}
-          className="w-52"
-        />
-        <button type="submit" className={secondaryButtonClass}>
-          Tìm
-        </button>
-      </form>
-
-      <section className={`${surfaceCardClass} overflow-hidden`}>
-        <div className="overflow-x-auto">
-          <table className={tableClass}>
-            <thead>
-              <tr>
-                <th className={thClass}>Gia phả</th>
-                <th className={thClass}>Trưởng họ</th>
-                <th className={thClass}>Trạng thái</th>
-                <th className={thClass}>Quy mô</th>
-                <th className={thClass}>Ngày tạo</th>
-                <th className={thClass}>
-                  <span className="sr-only">Thao tác</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((tree) => (
-                <tr key={tree.id}>
-                  <td className={tdClass}>
-                    <span className="grid gap-1">
-                      <span className="font-semibold">{tree.name}</span>
-                      {tree.visibility === "PUBLIC" ? (
-                        <span className="flex items-center gap-2">
-                          <Badge tone="accent" icon={Globe}>
-                            Công khai
-                          </Badge>
-                          {tree.status === "ACTIVE" && (
-                            <Link className="text-xs" to={`/public/trees/${tree.id}`} target="_blank" rel="noreferrer">
-                              Trang công khai
-                            </Link>
-                          )}
-                        </span>
-                      ) : (
-                        <Badge tone="neutral" icon={Lock}>
-                          Riêng tư
-                        </Badge>
-                      )}
-                    </span>
-                  </td>
-                  <td className={tdClass}>
-                    <span className="grid">
-                      <span>{tree.owner.name}</span>
-                      <span className="text-xs text-ink-subtle">{tree.owner.email}</span>
-                    </span>
-                  </td>
-                  <td className={tdClass}>
-                    {tree.status === "SUSPENDED" ? (
-                      <span className="grid gap-1">
-                        <Badge tone="danger" icon={Ban}>
-                          Bị khóa
-                        </Badge>
-                        <span className="max-w-64 text-xs text-ink-muted">
-                          {formatDateTime(tree.suspendedAt)}: {tree.suspendedReason}
-                        </span>
-                      </span>
-                    ) : (
-                      <Badge tone="success" icon={CheckCircle2}>
-                        Hoạt động
-                      </Badge>
-                    )}
-                  </td>
-                  <td className={`${tdClass} whitespace-nowrap`}>
-                    <span className="grid text-xs text-ink-muted">
-                      <span>{formatNumber(tree.personCount)} người</span>
-                      <span>{formatNumber(tree.memberCount)} tài khoản</span>
-                      <span>
-                        {formatNumber(tree.assetCount)} tư liệu · {formatBytes(tree.assetBytes)}
-                      </span>
-                    </span>
-                  </td>
-                  <td className={`${tdClass} whitespace-nowrap`}>{formatDate(tree.createdAt)}</td>
-                  <td className={`${tdClass} text-right`}>
-                    <span className="inline-flex flex-wrap justify-end gap-2">
-                      {tree.visibility === "PUBLIC" && (
-                        <button type="button" className={compactSecondaryButtonClass} onClick={() => open(tree, "unpublish")}>
-                          Gỡ công khai
-                        </button>
-                      )}
-                      {tree.status === "ACTIVE" ? (
-                        <button type="button" className={compactDangerButtonClass} onClick={() => open(tree, "suspend")}>
-                          Khóa
-                        </button>
-                      ) : (
-                        <button type="button" className={compactSecondaryButtonClass} onClick={() => open(tree, "restore")}>
-                          Mở khóa
-                        </button>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Select
+            label="Lọc theo trạng thái"
+            value={status}
+            options={statusOptions}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+            size="sm"
+            className="w-52"
+          />
+          <Select
+            label="Lọc theo chế độ xem"
+            value={visibility}
+            options={visibilityOptions}
+            onChange={(value) => {
+              setVisibility(value);
+              setPage(1);
+            }}
+            size="sm"
+            className="w-56"
+          />
         </div>
+      }
+    >
+      <AdminTableCard
+        scrollKey={`${page}|${q}|${status}|${visibility}`}
+        footer={
+          total > 0 ? (
+            <Pagination page={page} pageSize={LIST_PAGE_SIZE} total={total} onChange={setPage} />
+          ) : undefined
+        }
+      >
+        <table
+          className="table-fixed border-collapse text-left text-sm"
+          style={{ width: "100%", minWidth: STT_WIDTH + columnsWidth }}
+        >
+          <colgroup>
+            <col style={{ width: STT_WIDTH }} />
+            {columns.map((column) => (
+              <col key={column.key} style={{ width: widths[column.key] }} />
+            ))}
+            <col />
+          </colgroup>
+          <thead className={theadClass}>
+            <tr>
+              <th className={sttThClass}>STT</th>
+              {columns.map((column) => (
+                <ResizableTh key={column.key} column={column} width={widths[column.key]} onResize={setWidth} />
+              ))}
+              <th className={fillerThClass} aria-hidden />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((tree, index) => (
+              <tr key={tree.id} className={trClass}>
+                <td className={sttTdClass}>{rowNumber(page, LIST_PAGE_SIZE, index)}</td>
+                {columns.map((column) => (
+                  <td key={column.key} className={cellClass}>
+                    {cell(column.key, tree)}
+                  </td>
+                ))}
+                <td className={fillerTdClass} aria-hidden />
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <TableState
           isLoading={trees.isLoading}
           error={trees.error}
@@ -255,10 +307,7 @@ export function AdminTreesPage() {
           emptyText="Không có gia phả nào khớp bộ lọc."
           onRetry={() => trees.refetch()}
         />
-        {trees.data && trees.data.total > 0 && (
-          <Pagination page={page} pageSize={ADMIN_PAGE_SIZE} total={trees.data.total} onChange={setPage} />
-        )}
-      </section>
+      </AdminTableCard>
 
       {pending && text && (
         <ReasonDialog

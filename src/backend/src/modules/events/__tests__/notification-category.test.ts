@@ -10,11 +10,10 @@ describe("notificationCategory", () => {
     assert.equal(notificationCategory("SYSTEM"), "SYSTEM");
   });
 
-  it("thông báo khóa, mở khóa, gỡ công khai gia phả và nhắc sinh nhật, ngày giỗ thuộc nhóm Gia phả", () => {
+  it("thông báo khóa, mở khóa gia phả và nhắc sinh nhật, ngày giỗ thuộc nhóm Gia phả", () => {
     for (const type of [
       "TREE_SUSPENDED",
       "TREE_RESTORED",
-      "TREE_UNPUBLISHED",
       "PERSON_BIRTHDAY",
       "PERSON_BIRTHDAY_SELF",
       "PERSON_DEATH_ANNIVERSARY",

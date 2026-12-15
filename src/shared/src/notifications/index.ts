@@ -14,7 +14,7 @@ export const notificationCategoryLabel: Record<NotificationCategory, string> = {
 export function notificationCategory(type: string): NotificationCategory {
   if (type.startsWith("ACCOUNT_")) return "ACCOUNT";
   if (type.startsWith("EVENT_")) return "EVENT";
-  // TREE_*: quản trị viên khóa, mở khóa, gỡ công khai gia phả. PERSON_*: nhắc sinh nhật, ngày giỗ.
+  // TREE_*: quản trị viên khóa, mở khóa gia phả. PERSON_*: nhắc sinh nhật, ngày giỗ.
   if (
     type.startsWith("FAMILY_TREE_") ||
     type.startsWith("TREE_") ||

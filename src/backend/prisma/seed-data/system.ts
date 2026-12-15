@@ -366,17 +366,6 @@ async function seedNotifications(env: SeedEnv) {
       hoursAgo: 24 * 5,
     },
     {
-      id: "seed-ntf-dang-unpublished",
-      userId: U.dangOwner,
-      type: "TREE_UNPUBLISHED",
-      ...ADMIN_SOURCE,
-      title: 'Gia phả "Họ Đặng – Thanh Liêm" đã bị gỡ công khai',
-      message: "Lý do: Trang công khai hiện thông tin của người chưa thành niên",
-      actionUrl: `/trees/${DANG.id}/permissions`,
-      hoursAgo: 24 * 25,
-      read: true,
-    },
-    {
       id: "seed-ntf-suspended-user",
       userId: U.suspended,
       type: "ACCOUNT_SUSPENDED",
@@ -404,6 +393,105 @@ async function seedNotifications(env: SeedEnv) {
       message: "Lý do: Đã xác minh chủ tài khoản qua điện thoại",
       actionUrl: "/",
       hoursAgo: 24 * 18,
+    },
+    // Khớp với nhật ký hệ thống: khóa rồi mở khóa google.only, khóa nhầm rồi mở khóa họ Trần, cấp / thu hồi quyền.
+    {
+      id: "seed-ntf-google-suspended",
+      userId: U.googleOnly,
+      type: "ACCOUNT_SUSPENDED",
+      ...ADMIN_SOURCE,
+      title: "Tài khoản bị tạm khóa",
+      message: "Lý do: Có báo cáo tài khoản gửi lời mời hàng loạt tới email lạ",
+      hoursAgo: 24 * 10,
+      read: true,
+    },
+    {
+      id: "seed-ntf-google-restored",
+      userId: U.googleOnly,
+      type: "ACCOUNT_RESTORED",
+      ...ADMIN_SOURCE,
+      title: "Tài khoản đã được mở khóa",
+      message: "Lý do: Chủ tài khoản giải trình: gửi lời mời cho họ hàng ở nước ngoài",
+      actionUrl: "/",
+      hoursAgo: 24 * 9,
+      read: true,
+    },
+    {
+      id: "seed-ntf-tran-suspended",
+      userId: U.tranOwner,
+      type: "TREE_SUSPENDED",
+      ...ADMIN_SOURCE,
+      title: 'Gia phả "Họ Trần – Kim Sơn" bị tạm khóa',
+      message: "Lý do: Báo cáo trang gia phả có nội dung xúc phạm người khác",
+      actionUrl: "/",
+      hoursAgo: 24 * 45 - 2,
+      read: true,
+    },
+    {
+      id: "seed-ntf-tran-restored",
+      userId: U.tranOwner,
+      type: "TREE_RESTORED",
+      ...ADMIN_SOURCE,
+      title: 'Gia phả "Họ Trần – Kim Sơn" đã được mở khóa',
+      message: "Lý do: Khóa nhầm: báo cáo dành cho một gia phả khác cùng tên",
+      actionUrl: tranUrl("/overview"),
+      hoursAgo: 24 * 45,
+      read: true,
+    },
+    {
+      id: "seed-ntf-admin2-granted",
+      userId: U.admin2,
+      type: "ACCOUNT_ROLE_CHANGED",
+      ...ADMIN_SOURCE,
+      title: "Bạn được cấp quyền quản trị viên",
+      message: "Lý do: Cần thêm người xử lý báo cáo vi phạm ngoài giờ hành chính",
+      actionUrl: "/admin",
+      hoursAgo: 24 * 199,
+      read: true,
+    },
+    {
+      id: "seed-ntf-khanh-granted",
+      userId: U.phamKhanh,
+      type: "ACCOUNT_ROLE_CHANGED",
+      ...ADMIN_SOURCE,
+      title: "Bạn được cấp quyền quản trị viên",
+      message: "Lý do: Hỗ trợ kiểm duyệt ảnh trong đợt có nhiều báo cáo bản quyền",
+      actionUrl: "/admin",
+      hoursAgo: 24 * 60,
+      read: true,
+    },
+    {
+      id: "seed-ntf-hoang-granted",
+      userId: U.hoangOwner,
+      type: "ACCOUNT_ROLE_CHANGED",
+      ...ADMIN_SOURCE,
+      title: "Bạn được cấp quyền quản trị viên",
+      message: "Lý do: Thử nghiệm quy trình kiểm duyệt với một trưởng họ có gia phả lớn",
+      actionUrl: "/admin",
+      hoursAgo: 24 * 150,
+      read: true,
+    },
+    {
+      id: "seed-ntf-hoang-revoked",
+      userId: U.hoangOwner,
+      type: "ACCOUNT_ROLE_CHANGED",
+      ...ADMIN_SOURCE,
+      title: "Bạn không còn là quản trị viên",
+      message: "Lý do: Trưởng họ không nên tự xử lý báo cáo liên quan tới gia phả của mình",
+      actionUrl: "/",
+      hoursAgo: 24 * 120,
+      read: true,
+    },
+    {
+      id: "seed-ntf-khanh-revoked",
+      userId: U.phamKhanh,
+      type: "ACCOUNT_ROLE_CHANGED",
+      ...ADMIN_SOURCE,
+      title: "Bạn không còn là quản trị viên",
+      message: "Lý do: Đợt kiểm duyệt đã xong, thu hồi quyền theo thỏa thuận ban đầu",
+      actionUrl: "/",
+      hoursAgo: 24 * 40,
+      read: true,
     },
     {
       id: "seed-ntf-password-changed",
@@ -466,6 +554,8 @@ async function seedNotifications(env: SeedEnv) {
     };
     await prisma.notification.upsert({ where: { id: row.id }, update: data, create: { id: row.id, ...data } });
   }
+  // Bản seed cũ có thông báo "gỡ công khai" của họ Đặng; tính năng đã bỏ nên xóa khỏi máy đã seed trước đó.
+  await prisma.notification.deleteMany({ where: { id: "seed-ntf-dang-unpublished" } });
 }
 
 // ── Hàng đợi email ──────────────────────────────────────────────────────────
@@ -590,9 +680,22 @@ async function seedAuditLogs(env: SeedEnv) {
     { id: "seed-audit-admin-tree-vu", treeId: null, actorId: ADMIN, targetUserId: U.vuOwner, entityType: "TREE", entityId: VU.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Có báo cáo gia phả đăng số điện thoại của người khác ở trang công khai khi chưa được đồng ý", treeName: "Họ Vũ – Thái Bình" }, at: ago(5) },
     { id: "seed-audit-admin-tree-pham-suspend", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamOwner, entityType: "TREE", entityId: PHAM.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Kiểm tra báo cáo về ảnh có bản quyền", treeName: "Họ Phạm – Đông Ngạc" }, at: ago(100) },
     { id: "seed-audit-admin-tree-pham-restore", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamOwner, entityType: "TREE", entityId: PHAM.id, action: "ADMIN_TREE_RESTORE", details: { reason: "Đã xác minh, ảnh do gia đình tự chụp", treeName: "Họ Phạm – Đông Ngạc" }, at: ago(98) },
-    { id: "seed-audit-admin-tree-dang", treeId: null, actorId: ADMIN, targetUserId: U.dangOwner, entityType: "TREE", entityId: DANG.id, action: "ADMIN_TREE_UNPUBLISH", details: { reason: "Trang công khai hiện thông tin của người chưa thành niên", treeName: "Họ Đặng – Thanh Liêm" }, at: ago(25) },
+    // Phân quyền hệ thống: quản trị viên phụ được cấp quyền ngay sau khi tạo tài khoản; khanh.pham được
+    // cấp quyền hỗ trợ một đợt kiểm duyệt rồi bị thu hồi (hiện là tài khoản thường).
+    { id: "seed-audit-admin-grant-admin2", treeId: null, actorId: ADMIN, targetUserId: U.admin2, entityType: "USER", entityId: U.admin2, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Cần thêm người xử lý báo cáo vi phạm ngoài giờ hành chính" }, at: ago(199) },
+    { id: "seed-audit-admin-grant-khanh", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamKhanh, entityType: "USER", entityId: U.phamKhanh, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Hỗ trợ kiểm duyệt ảnh trong đợt có nhiều báo cáo bản quyền" }, at: ago(60) },
+    { id: "seed-audit-admin-grant-hoang", treeId: null, actorId: ADMIN, targetUserId: U.hoangOwner, entityType: "USER", entityId: U.hoangOwner, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Thử nghiệm quy trình kiểm duyệt với một trưởng họ có gia phả lớn" }, at: ago(150) },
+    { id: "seed-audit-admin-revoke-hoang", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.hoangOwner, entityType: "USER", entityId: U.hoangOwner, action: "ADMIN_USER_REVOKE_ADMIN", details: { reason: "Trưởng họ không nên tự xử lý báo cáo liên quan tới gia phả của mình" }, at: ago(120) },
+    { id: "seed-audit-admin-revoke-khanh", treeId: null, actorId: ADMIN, targetUserId: U.phamKhanh, entityType: "USER", entityId: U.phamKhanh, action: "ADMIN_USER_REVOKE_ADMIN", details: { reason: "Đợt kiểm duyệt đã xong, thu hồi quyền theo thỏa thuận ban đầu" }, at: ago(40) },
+    // Khóa rồi mở khóa thêm một tài khoản (đã hoạt động lại) để bộ lọc Mở khóa có nhiều dòng.
+    { id: "seed-audit-admin-suspend-google", treeId: null, actorId: ADMIN, targetUserId: U.googleOnly, entityType: "USER", entityId: U.googleOnly, action: "ADMIN_USER_SUSPEND", details: { reason: "Có báo cáo tài khoản gửi lời mời hàng loạt tới email lạ" }, at: ago(10) },
+    { id: "seed-audit-admin-restore-google", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.googleOnly, entityType: "USER", entityId: U.googleOnly, action: "ADMIN_USER_RESTORE", details: { reason: "Chủ tài khoản giải trình: gửi lời mời cho họ hàng ở nước ngoài" }, at: ago(9) },
+    // Khóa nhầm rồi mở khóa ngay họ Trần.
+    { id: "seed-audit-admin-tree-tran-suspend", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.tranOwner, entityType: "TREE", entityId: TRAN.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Báo cáo trang gia phả có nội dung xúc phạm người khác", treeName: "Họ Trần – Kim Sơn" }, at: ago(45, 2) },
+    { id: "seed-audit-admin-tree-tran-restore", treeId: null, actorId: ADMIN, targetUserId: U.tranOwner, entityType: "TREE", entityId: TRAN.id, action: "ADMIN_TREE_RESTORE", details: { reason: "Khóa nhầm: báo cáo dành cho một gia phả khác cùng tên", treeName: "Họ Trần – Kim Sơn" }, at: ago(45) },
     // Tài khoản tự xóa: nhật ký hệ thống chỉ lưu id.
     { id: "seed-audit-account-deleted", treeId: null, actorId: null, entityType: "USER", entityId: "seed-user-da-xoa", action: "ACCOUNT_DELETED", at: ago(15) },
+    { id: "seed-audit-account-deleted-2", treeId: null, actorId: null, entityType: "USER", entityId: "seed-user-da-xoa-2", action: "ACCOUNT_DELETED", at: ago(52) },
     ...Array.from({ length: SPAM_USER_COUNT }, (_, index): AuditSeed => ({
       id: `seed-audit-admin-spam-${index + 1}`,
       treeId: null,
@@ -741,6 +844,8 @@ async function seedAuditLogs(env: SeedEnv) {
     };
     await prisma.auditLog.upsert({ where: { id: row.id }, update: data, create: { id: row.id, ...data } });
   }
+  // Bản seed cũ có nhật ký "gỡ công khai" của họ Đặng; tính năng đã bỏ nên xóa khỏi máy đã seed trước đó.
+  await prisma.auditLog.deleteMany({ where: { id: "seed-audit-admin-tree-dang" } });
 }
 
 // ── Bộ xưng hô tự tạo ───────────────────────────────────────────────────────

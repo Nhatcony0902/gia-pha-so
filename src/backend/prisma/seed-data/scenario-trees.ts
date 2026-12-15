@@ -1,6 +1,6 @@
 /**
  * Các gia phả theo kịch bản test. Không cây nào do admin@example.com làm chủ (admin chỉ là trưởng
- * họ của hai cây cũ, câu hỏi Q50 của chatbot dựa vào đó).
+ * họ Hoàng gia Anh).
  * - Họ Trần – Kim Sơn: đủ vai trò và quyền, lời mời, yêu cầu duyệt, bản nháp, lịch sử (workflows.ts).
  * - Họ Phạm – Đông Ngạc: gia phả công khai, hồ sơ đầy đủ, sự kiện, tư liệu, album, sách (content.ts).
  * - Họ Vũ: gia phả bị quản trị viên khóa (đang ở chế độ công khai).

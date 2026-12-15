@@ -212,7 +212,7 @@ export function accountDeletedMail(input: {
   };
 }
 
-/** Thông báo của quản trị viên: khóa, mở khóa tài khoản hoặc gia phả. Lý do luôn hiện rõ. */
+/** Thông báo của quản trị viên: khóa, mở khóa tài khoản hoặc gia phả, đổi vai trò. Lý do luôn hiện rõ. */
 export function adminNoticeMail(input: {
   email: string;
   name: string;

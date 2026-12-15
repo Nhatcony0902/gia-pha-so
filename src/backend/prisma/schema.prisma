@@ -15,7 +15,8 @@ model User {
   googleSubject       String?                @unique
   emailVerifiedAt     DateTime?
   avatarUrl           String?
-  /// Vai trò toàn hệ thống, tách khỏi vai trò trong gia phả (TreeRole). ADMIN chỉ tạo qua seed.
+  /// Vai trò toàn hệ thống, tách khỏi vai trò trong gia phả (TreeRole). ADMIN đầu tiên tạo qua seed,
+  /// sau đó quản trị viên cấp / thu hồi ở trang quản trị (luôn còn ít nhất một quản trị viên).
   systemRole          SystemRole             @default(USER)
   /// SUSPENDED: quản trị viên tạm khóa, không đăng nhập và không gọi API được. Mở khóa được.
   status              AccountStatus          @default(ACTIVE)
