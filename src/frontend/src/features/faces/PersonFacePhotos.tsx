@@ -7,7 +7,6 @@ import { AssetViewer } from "../archive/AssetViewer";
 import { facesKey, getPersonFaces, unassignFace } from "./api";
 import { confirmUnassign } from "./FacesPanel";
 
-/** "Ảnh có người này" trên trang hồ sơ: ảnh có mặt người đó. Không có ảnh thì không hiện gì. */
 export function PersonFacePhotos({ treeId, personId, name }: { treeId: string; personId: string; name: string }) {
   const client = useQueryClient();
   const notice = useNotifications();

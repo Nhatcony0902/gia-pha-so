@@ -23,10 +23,10 @@ describe("FamilyGraph.person", () => {
   });
 
   it('"me" khi tài khoản chưa gắn hồ sơ thì báo lỗi rõ', () => {
-    assert.throws(() => sampleGraph({ me: null }).person("me"), {
-      name: "Error",
-      message: /chưa được gắn với hồ sơ/,
-    });
+    assert.throws(
+      () => sampleGraph({ me: null }).person("me"),
+      (error) => error instanceof ToolError && /chưa được gắn với hồ sơ/.test(error.message),
+    );
   });
 });
 

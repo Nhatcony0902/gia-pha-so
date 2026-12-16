@@ -1,8 +1,3 @@
-/**
- * Tài khoản mới của seed (ngoài admin, Hoàng gia Anh, họ Lê Đình): đủ trạng thái để test trang
- * quản trị, đăng nhập và phân quyền. Liên kết hồ sơ và quyền trong gia phả nằm ở file của từng cây.
- * Mật khẩu: abcd1234, riêng các tài khoản `@test.vn` của bộ test case dùng GiaPha2026.
- */
 import { DEFAULT_DIAGRAM_PREFERENCES, presetColors } from "@family-tree/shared-types/diagram";
 import {
   addDays,
@@ -14,17 +9,13 @@ import {
   type UserSpec,
 } from "./helpers.js";
 
-/** Id của các tài khoản, dùng ở các file seed khác. */
 export const U = {
-  // Bộ test case (docs/test-cases, sheet 00_Overview)
   owner: "seed-user-tk-owner",
   member: "seed-user-tk-member",
   delegate: "seed-user-tk-delegate",
   guest: "seed-user-tk-guest",
   outsider: "seed-user-tk-outsider",
-  // Quản trị viên thứ hai
   admin2: "seed-user-admin-2",
-  // Họ Trần – Kim Sơn (phân quyền, quy trình duyệt)
   tranOwner: "seed-user-tran-hieu",
   tranHung: "seed-user-tran-hung",
   tranDuc: "seed-user-tran-duc",
@@ -33,20 +24,15 @@ export const U = {
   tranMy: "seed-user-tran-my",
   tranCollaborator: "seed-user-tran-congtac",
   tranViewer: "seed-user-tran-xem",
-  // Họ Phạm – Đông Ngạc (công khai, sự kiện, tư liệu)
   phamOwner: "seed-user-pham-huy",
   phamKhanh: "seed-user-pham-khanh",
   phamDiep: "seed-user-pham-diep",
-  // Họ Vũ (bị khóa)
   vuOwner: "seed-user-vu-thang",
   vuMember: "seed-user-vu-hai",
-  // Họ Đặng (quy tắc tùy chỉnh, dữ liệu đặc biệt)
   dangOwner: "seed-user-dang-phuong",
-  // Họ Hoàng (cây lớn)
   hoangOwner: "seed-user-hoang-long",
   hoangMember1: "seed-user-hoang-m1",
   hoangMember2: "seed-user-hoang-m2",
-  // Trạng thái tài khoản
   suspended: "seed-user-khoa-vipham",
   restored: "seed-user-mo-khoa",
   unverified: "seed-user-chua-xac-thuc",
@@ -59,7 +45,6 @@ export const U = {
   leftTree: "seed-user-roi-ho",
 } as const;
 
-/** Tài khoản bị khóa hàng loạt (để danh sách "Đang bị khóa" có hơn 20 dòng, cần phân trang). */
 export const SPAM_USER_COUNT = 20;
 export const spamUserId = (index: number) => `seed-user-spam-${String(index).padStart(2, "0")}`;
 
@@ -93,7 +78,6 @@ const SPAM_REASONS = [
   "Báo cáo lừa đảo từ nhiều người dùng",
 ];
 
-/** Diagram preferences hợp lệ khác mặc định. */
 const radialPastel = {
   ...DEFAULT_DIAGRAM_PREFERENCES,
   chart: "radial",
@@ -132,15 +116,12 @@ export async function seedUsers(env: SeedEnv) {
   const { prisma, now, passwordHash, samplePasswordHash } = env;
   const ago = (days: number) => addDays(now, -days);
   const users: UserSpec[] = [
-    // ── Bộ test case: đúng email, mật khẩu GiaPha2026 ──
     { id: U.owner, email: "owner@test.vn", name: "Nguyễn Hữu Thành", passwordHash: samplePasswordHash, avatarUrl: portraitUrl("men", 41), createdAt: ago(60) },
     { id: U.member, email: "member@test.vn", name: "Nguyễn Văn Cường", passwordHash: samplePasswordHash, createdAt: ago(58) },
     { id: U.delegate, email: "delegate@test.vn", name: "Trần Thị Thu Hà", passwordHash: samplePasswordHash, createdAt: ago(57) },
     { id: U.guest, email: "guest@test.vn", name: "Phạm Minh Tuấn", passwordHash: samplePasswordHash, createdAt: ago(57) },
     { id: U.outsider, email: "outsider@test.vn", name: "Đỗ Thị Hạnh", passwordHash: samplePasswordHash, createdAt: ago(56) },
-    // ── Quản trị viên thứ hai (không khóa được quản trị viên) ──
     { id: U.admin2, email: "quantri2@example.com", name: "Quản trị viên phụ", passwordHash, systemRole: "ADMIN", createdAt: ago(200) },
-    // ── Họ Trần – Kim Sơn ──
     { id: U.tranOwner, email: "truongho.tran@example.com", name: "Trần Văn Hiếu", passwordHash, avatarUrl: portraitUrl("men", 60), kinshipPreset: "BO_ME", settings: FOREST, diagramPreferences: contrastTree, createdAt: ago(150) },
     { id: U.tranHung, email: "hung.tran@example.com", name: "Trần Văn Hưng", passwordHash, avatarUrl: portraitUrl("men", 45), createdAt: ago(140) },
     { id: U.tranDuc, email: "duc.tran@example.com", name: "Trần Minh Đức", passwordHash, createdAt: ago(25) },
@@ -149,20 +130,15 @@ export async function seedUsers(env: SeedEnv) {
     { id: U.tranMy, email: "my.tran@example.com", name: "Trần Thị Mỹ", passwordHash, kinshipPreset: "BA_MA", diagramPreferences: radialPastel, createdAt: ago(9) },
     { id: U.tranCollaborator, email: "congtac.tran@example.com", name: "Lương Văn Cộng", passwordHash, createdAt: ago(100) },
     { id: U.tranViewer, email: "xem.tran@example.com", name: "Mai Thị Xuân", passwordHash, createdAt: ago(21) },
-    // ── Họ Phạm – Đông Ngạc ──
     { id: U.phamOwner, email: "truongho.pham@example.com", name: "Phạm Quang Huy", passwordHash, avatarUrl: portraitUrl("men", 52), settings: OCEAN, createdAt: ago(300) },
     { id: U.phamKhanh, email: "khanh.pham@example.com", name: "Phạm Quang Khánh", passwordHash, avatarUrl: portraitUrl("men", 22), kinshipPreset: "BA_MA", diagramPreferences: sunburstCustom, createdAt: ago(280) },
     { id: U.phamDiep, email: "diep.pham@example.com", name: "Phạm Ngọc Diệp", passwordHash, avatarUrl: portraitUrl("women", 25), createdAt: ago(5) },
-    // ── Họ Vũ (bị khóa) ──
     { id: U.vuOwner, email: "truongho.vu@example.com", name: "Vũ Đức Thắng", passwordHash, createdAt: ago(90) },
     { id: U.vuMember, email: "hai.vu@example.com", name: "Vũ Thị Hải", passwordHash, createdAt: ago(80) },
-    // ── Họ Đặng ──
     { id: U.dangOwner, email: "truongho.dang@example.com", name: "Đặng Thị Phương", passwordHash, avatarUrl: portraitUrl("women", 63), kinshipPreset: "BA_MA", createdAt: ago(110) },
-    // ── Họ Hoàng (cây lớn) ──
     { id: U.hoangOwner, email: "truongho.hoang@example.com", name: "Hoàng Văn Long", passwordHash, diagramPreferences: radialPastel, createdAt: ago(400) },
     { id: U.hoangMember1, email: "hoang.m1@example.com", name: "Hoàng Văn Minh", passwordHash, createdAt: ago(30) },
     { id: U.hoangMember2, email: "hoang.m2@example.com", name: "Hoàng Thị Thu", passwordHash, createdAt: ago(2) },
-    // ── Trạng thái tài khoản ──
     {
       id: U.suspended,
       email: "khoa.vipham@example.com",
@@ -196,7 +172,6 @@ export async function seedUsers(env: SeedEnv) {
     {
       id: U.longName,
       email: "ten.dai@example.com",
-      // 100 ký tự (giới hạn tối đa khi đăng ký).
       name: "Công Tôn Nữ Hoàng Thị Ngọc Phương Thảo Nguyên Lan Hương Mai Trúc Cúc Đào Liên Huệ Ly Quỳnh Như Ý Vân",
       passwordHash,
       createdAt: ago(6),
@@ -218,7 +193,6 @@ export async function seedUsers(env: SeedEnv) {
     await upsertUser(prisma, user);
   }
 
-  // Trang cá nhân của tài khoản chưa liên kết hồ sơ nào, ở ba mức đầy đủ.
   const profiles = [
     {
       userId: U.noTree,

@@ -95,7 +95,6 @@ describe("JwtStrategy.validate", () => {
       strategy(active).validate({ ...payload, iat: changedSecond - 1 }),
       (error) => codeOf(error) === "SESSION_REVOKED",
     );
-    // Token cấp lại ngay sau khi đổi (cùng giây hoặc muộn hơn) vẫn dùng được.
     for (const iat of [changedSecond, changedSecond + 60])
       assert.equal((await strategy(active).validate({ ...payload, iat })).userId, "u1");
   });

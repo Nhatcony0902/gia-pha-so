@@ -41,7 +41,6 @@ import {
 } from "../features/admin/format";
 import { compactSecondaryButtonClass } from "../lib/ui-classes";
 
-/** Icon của từng hành động (cùng icon với nút tương ứng ở trang Người dùng, Gia phả). */
 const ACTION_ICONS: Record<string, LucideIcon> = {
   ADMIN_USER_SUSPEND: Lock,
   ADMIN_USER_RESTORE: LockOpen,
@@ -62,7 +61,6 @@ const actionOptions: SelectOption<string>[] = [
   })),
 ];
 
-/** "2026-12-01" (ô ngày, giờ Việt Nam) -> ISO đầu ngày. `endOfDay`: đầu ngày hôm sau. */
 function dayToIso(day: string, endOfDay = false) {
   if (!day) return undefined;
   const start = new Date(`${day}T00:00:00+07:00`);
@@ -72,7 +70,6 @@ function dayToIso(day: string, endOfDay = false) {
 }
 
 type ColumnKey = "createdAt" | "action" | "actor" | "target" | "reason";
-/** Khi nào, làm gì, ai làm, làm với ai/gia phả nào, vì sao. Nhật ký không có cột Thao tác. */
 const columns: ResizableColumn<ColumnKey>[] = [
   { key: "createdAt", label: "Thời gian", width: 150, min: 130 },
   { key: "action", label: "Hành động", width: 230, min: 150 },
@@ -80,12 +77,10 @@ const columns: ResizableColumn<ColumnKey>[] = [
   { key: "target", label: "Đối tượng", width: 260, min: 180 },
   { key: "reason", label: "Lý do", width: 300, min: 160 },
 ];
-/** Độ rộng cột STT. */
 const STT_WIDTH = 64;
 
 const cellClass = `${tdClass} overflow-hidden`;
 
-/** Một người: ảnh đại diện, tên và email, cùng kiểu cột Tài khoản / Trưởng họ ở các trang khác. */
 function PersonCell({ person }: { person: { name: string; email: string; avatarUrl: string | null } }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -127,7 +122,6 @@ export function AdminAuditLogsPage() {
       case "createdAt":
         return <span className="whitespace-nowrap tabular-nums">{formatDateTime(entry.createdAt)}</span>;
       case "action": {
-        // Mọi hành động cùng một kiểu: icon + nhãn; icon thao tác của quản trị viên mang màu nhấn.
         const Icon = actionIcon(entry.action);
         const label = actionLabel(entry.action);
         return (
@@ -146,7 +140,6 @@ export function AdminAuditLogsPage() {
       }
       case "actor":
         if (entry.actor) return <PersonCell person={entry.actor} />;
-        // Tài khoản tự xóa: người làm chính là tài khoản đã bị xóa, nhật ký chỉ còn id.
         return (
           <span className="text-ink-subtle">
             {entry.action === "ACCOUNT_DELETED" ? "Chủ tài khoản" : "Hệ thống"}
@@ -166,7 +159,6 @@ export function AdminAuditLogsPage() {
                 </span>
               </span>
             )}
-            {/* Khóa / mở khóa gia phả: targetUser là trưởng họ (người nhận thông báo), không phải đối tượng. */}
             {entry.targetUser && entry.entityType !== "TREE" && <PersonCell person={entry.targetUser} />}
           </span>
         );

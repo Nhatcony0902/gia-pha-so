@@ -9,7 +9,6 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import { ApiError, apiPost } from "../../lib/api/client";
 import { compactPrimaryButtonClass, formInputClass, formLabelClass } from "../../lib/ui-classes";
 
-/** Cùng quy tắc với máy chủ (ChangePasswordDto): 8-72 ký tự, có chữ và số. */
 const newPasswordSchema = z
   .string()
   .min(8, "Mật khẩu cần ít nhất 8 ký tự")
@@ -34,7 +33,6 @@ const schema = z
 
 type Input = z.infer<typeof schema>;
 
-/** Lỗi máy chủ gắn vào ô tương ứng; lỗi khác hiện ở cuối form. */
 const FIELD_OF_ERROR: Partial<Record<string, keyof Input>> = {
   CURRENT_PASSWORD_INVALID: "currentPassword",
   PASSWORD_UNCHANGED: "newPassword",
@@ -77,10 +75,6 @@ export function Field({ label, error, children }: { label: string; error?: strin
   );
 }
 
-/**
- * Đổi mật khẩu khi đang đăng nhập. Thành công thì máy chủ cấp phiên mới cho thiết bị này và đăng
- * xuất các thiết bị khác.
- */
 export function ChangePasswordForm() {
   const { acceptSession } = useAuth();
   const notice = useNotifications();

@@ -28,10 +28,8 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { CommentAttachmentDto } from "./events.dto.js";
 import { milestoneOf } from "./milestones.js";
 
-/** Số bình luận tối đa trả về cho một sự kiện (mới nhất), đủ cho quy mô dòng họ. */
 const COMMENT_LIMIT = 500;
 export const COMMENT_MAX_LENGTH = 2000;
-/** Thư mục Cloudinary của tệp đính kèm bình luận trên một sự kiện. */
 export const commentFolder = (treeId: string, eventId: string) =>
   `family-tree/${treeId}/events/${eventId}/comments`;
 const commentInclude = {
@@ -63,10 +61,8 @@ const attachmentView = (row: AttachmentRow): EventCommentAttachment => ({
   width: row.width,
   height: row.height,
 });
-/** `@[Tên](userId)`: người được gắn tên trong bình luận. */
 const MENTION = /@\[([^\]\n]{1,120})\]\(([A-Za-z0-9_-]{1,64})\)/g;
 
-/** Gộp cảm xúc thành số lượt theo loại và cảm xúc của người đang xem. */
 export function reactionSummary(
   rows: Array<{ userId: string; type: ReactionType }>,
   viewerId: string,
@@ -80,10 +76,6 @@ export function reactionSummary(
   };
 }
 
-/**
- * Chuẩn hóa nội dung bình luận: chỉ giữ thẻ gắn tên của thành viên trong gia phả (tên lấy lại
- * từ tài khoản), thẻ không hợp lệ thành chữ thường "@Tên". Trả về cả danh sách người được gắn.
- */
 export function normalizeMentions(content: string, members: Map<string, string>) {
   const mentioned = new Set<string>();
   const text = content.replace(MENTION, (_, name: string, id: string) => {
@@ -95,7 +87,6 @@ export function normalizeMentions(content: string, members: Map<string, string>)
   return { text, mentioned: [...mentioned] };
 }
 
-/** Nội dung bình luận thành chữ thường (bỏ thẻ gắn tên), để làm thông báo. */
 const plainText = (content: string) => content.replace(MENTION, (_, name: string) => `@${name}`);
 
 @Injectable()
@@ -107,12 +98,7 @@ export class EventDiscussionService {
     @Inject(TreeAccessService) private readonly treeAccess: TreeAccessService,
   ) {}
 
-  /**
-   * Mọi thành viên của gia phả xem, bày tỏ cảm xúc và bình luận được trên sự kiện. Ngày sinh,
-   * ngày mất Riêng tư thì chỉ người được thấy ngày đó (không thì 404).
-   */
   private async access(treeId: string, eventId: string, userId: string | null, readOnly = false) {
-    // Ghi (cảm xúc, bình luận) cần thành viên; `readOnly`: người ngoài xem được gia phả công khai.
     const [viewer, event] = await Promise.all([
       (readOnly
         ? this.treeAccess.viewer(treeId, userId)
@@ -174,7 +160,6 @@ export class EventDiscussionService {
     return reactionSummary(rows, userId);
   }
 
-  /** Ai đã bày tỏ cảm xúc với sự kiện, hoặc với một bình luận (`commentId`). */
   async reactionList(
     treeId: string,
     eventId: string,
@@ -222,7 +207,6 @@ export class EventDiscussionService {
         take: COMMENT_LIMIT,
         include: commentInclude,
       }),
-      // Người ngoài không bình luận nên không cần danh sách người nhắc tên được.
       publicView ? Promise.resolve([]) : this.members(treeId),
     ]);
     const canModerate = !publicView && (isOwner || event.createdById === viewerId);
@@ -267,7 +251,6 @@ export class EventDiscussionService {
     attachments: CommentAttachmentDto[] = [],
   ): Promise<EventComment> {
     const { event, isOwner } = await this.access(treeId, eventId, userId);
-    // Chỉ nhận tệp đã tải vào đúng thư mục bình luận của sự kiện bằng chữ ký ở `uploadSignature`.
     if (attachments.length) {
       const { cloudName } = requireCloudinary();
       const folder = `${commentFolder(treeId, eventId)}/`;
@@ -283,7 +266,6 @@ export class EventDiscussionService {
           message: "Tệp đính kèm không hợp lệ. Hãy thử tải lại",
         });
     }
-    /** Bình luận gốc để gắn vào, và người được trả lời (tác giả của bình luận đã bấm Trả lời). */
     let reply: { rootId: string; authorId: string | null } | null = null;
     if (parentId) {
       const target = await this.prisma.eventComment.findFirst({
@@ -345,7 +327,6 @@ export class EventDiscussionService {
         },
         include: commentInclude,
       });
-      // Mỗi người một thông báo, ưu tiên: được gắn tên, được trả lời, rồi người tạo sự kiện.
       const recipients = new Map<string, { type: string; title: string }>();
       const notify = (id: string | null, type: string, title: string) => {
         if (id && id !== userId && !recipients.has(id)) recipients.set(id, { type, title });
@@ -397,7 +378,6 @@ export class EventDiscussionService {
         code: "COMMENT_DELETE_FORBIDDEN",
         message: "Chỉ người viết, người tạo sự kiện hoặc trưởng họ mới xóa được bình luận này",
       });
-    // Tệp của bình luận này và các trả lời (bị xóa theo): dọn trên Cloudinary sau khi xóa trong DB.
     const files = await this.prisma.eventCommentAttachment.findMany({
       where: { comment: { OR: [{ id: commentId }, { parentId: commentId }] } },
       select: { publicId: true, resourceType: true, url: true },
@@ -410,7 +390,6 @@ export class EventDiscussionService {
     return { success: true as const };
   }
 
-  /** Chữ ký tải tệp đính kèm: ai bình luận được trên sự kiện thì tải được. */
   async uploadSignature(
     treeId: string,
     eventId: string,

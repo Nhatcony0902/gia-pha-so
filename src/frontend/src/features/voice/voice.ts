@@ -1,12 +1,5 @@
-/**
- * Nói thay vì gõ (Task 19), bằng nhận dạng giọng nói có sẵn của trình duyệt (Web Speech API,
- * tiếng Việt). Âm thanh do trình duyệt gửi tới dịch vụ nhận dạng của nó (Chrome: Google, Edge:
- * Microsoft), không qua máy chủ của ứng dụng, không tốn lượt Gemini. Phần thuần ở đây để test được.
- */
-
 export const VOICE_LANG = "vi-VN";
 
-/** Phần của SpeechRecognition mà ứng dụng dùng (kiểu DOM chưa có trong lib.dom của TypeScript). */
 export type RecognitionLike = {
   lang: string;
   continuous: boolean;
@@ -26,13 +19,11 @@ export type RecognitionResultEvent = {
 
 type RecognitionCtor = new () => RecognitionLike;
 
-/** Trình duyệt có nhận dạng giọng nói không (Chrome, Edge, Safari: có; Firefox: không). */
 export function recognitionCtor(scope: unknown = typeof window === "undefined" ? undefined : window) {
   const w = scope as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor } | undefined;
   return w?.SpeechRecognition ?? w?.webkitSpeechRecognition ?? null;
 }
 
-/** Chữ đã nhận dạng tới giờ: phần chắc chắn và phần đang nghe (còn đổi). */
 export function transcriptOf(event: RecognitionResultEvent) {
   let final = "";
   let interim = "";
@@ -44,10 +35,6 @@ export function transcriptOf(event: RecognitionResultEvent) {
   return { final: final.trim(), interim: interim.trim() };
 }
 
-/**
- * Ghép chữ nói vào chữ đã có trong ô (nói tiếp sau chữ đang gõ), cách nhau một khoảng trắng,
- * không quá `maxLength` ký tự.
- */
 export function appendSpoken(base: string, spoken: string, maxLength: number) {
   const text = spoken.replace(/\s+/g, " ").trim();
   if (!text) return base.slice(0, maxLength);
@@ -55,7 +42,6 @@ export function appendSpoken(base: string, spoken: string, maxLength: number) {
   return (head ? `${head} ${text}` : text).slice(0, maxLength);
 }
 
-/** Câu báo lỗi cho người dùng theo mã lỗi của Web Speech API. null: không cần báo (người dùng tự dừng). */
 export function voiceErrorMessage(code: string): string | null {
   switch (code) {
     case "aborted":

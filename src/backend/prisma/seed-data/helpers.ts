@@ -1,8 +1,3 @@
-/**
- * Công cụ dùng chung cho các file seed: thời gian tương đối, bộ sinh số ngẫu nhiên cố định,
- * dựng dữ liệu hồ sơ có kiểm tra ràng buộc, upsert tài khoản / gia phả / quan hệ theo id cố định.
- * Mọi bản ghi seed có id bắt đầu bằng `seed-` để chạy lại seed không tạo trùng.
- */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import {
   deathDateError,
@@ -20,23 +15,16 @@ import { validateUserSettings } from "@family-tree/shared-types/settings";
 import { ensureTreePerson } from "../../src/modules/access/person-code.js";
 import { canonicalSpousePair } from "../../src/modules/trees/relationship-validation.js";
 
-/** Mật khẩu của mọi tài khoản seed, trừ các tài khoản `@test.vn` của bộ test case. */
 export const SEED_PASSWORD = "abcd1234";
-/** Mật khẩu các tài khoản TK-* trong bộ test case (docs/test-cases, sheet 00_Overview). */
 export const SAMPLE_PASSWORD = "GiaPha2026";
 
 export type SeedEnv = {
   prisma: PrismaClient;
-  /** Thời điểm chạy seed: mọi mốc "sắp tới", "đã qua", "hôm nay" tính từ đây. */
   now: Date;
-  /** argon2 của SEED_PASSWORD. */
   passwordHash: string;
-  /** argon2 của SAMPLE_PASSWORD. */
   samplePasswordHash: string;
   adminId: string;
 };
-
-// ── Thời gian ───────────────────────────────────────────────────────────────
 
 export const DAY_MS = 86_400_000;
 
@@ -45,19 +33,14 @@ export const addDays = (base: Date, days: number) => new Date(base.getTime() + d
 export const addHours = (base: Date, hours: number) =>
   new Date(base.getTime() + hours * 3_600_000);
 
-/** Ngày cách `base` một số ngày, đặt giờ và phút theo giờ máy chạy seed. */
 export function atDay(base: Date, days: number, hour = 9, minute = 0) {
   const value = addDays(base, days);
   value.setHours(hour, minute, 0, 0);
   return value;
 }
 
-/** "YYYY-MM-DD" theo UTC (khóa ngày của ChatUsage). */
 export const utcDayKey = (date: Date) => date.toISOString().slice(0, 10);
 
-// ── Số ngẫu nhiên cố định (mulberry32) ──────────────────────────────────────
-
-/** Cùng `seed` thì luôn ra cùng một dãy số, để dữ liệu sinh tự động giống nhau mỗi lần chạy. */
 export function createRng(seed: number) {
   let state = seed >>> 0;
   const next = () => {
@@ -69,7 +52,6 @@ export function createRng(seed: number) {
   };
   return {
     next,
-    /** Số nguyên trong [min, max]. */
     int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)),
     pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!,
     chance: (probability: number) => next() < probability,
@@ -77,9 +59,6 @@ export function createRng(seed: number) {
 }
 export type Rng = ReturnType<typeof createRng>;
 
-// ── Hồ sơ người ─────────────────────────────────────────────────────────────
-
-/** "1920" (chỉ năm), "1920-05" (năm và tháng) hoặc "1920-05-12" (đủ ngày). */
 export type SeedDate = string;
 
 export function seedDateParts(value: SeedDate | undefined) {
@@ -95,7 +74,6 @@ export function seedDateParts(value: SeedDate | undefined) {
 
 export type SeedGender = "MALE" | "FEMALE" | "OTHER";
 
-/** Hồ sơ một người trong seed. Chỉ `id`, `name`, `gender` là bắt buộc. */
 export type PersonSpec = {
   id: string;
   name: string;
@@ -103,10 +81,6 @@ export type PersonSpec = {
   preferredName?: string;
   birth?: SeedDate;
   birthPlace?: string;
-  /**
-   * Có `death` là đã mất. `date` viết theo `calendar` (mặc định âm lịch, như giao diện), không có
-   * `date` là đã mất nhưng chưa rõ ngày. `leap`: tháng nhuận (chỉ âm lịch).
-   */
   death?: {
     date?: SeedDate;
     calendar?: DeathCalendar;
@@ -125,7 +99,6 @@ export type PersonSpec = {
   notes?: string;
   avatarUrl?: string;
   avatarPublicId?: string;
-  /** Trường Riêng tư. Mặc định rỗng (mọi trường Công khai). */
   privateFields?: PersonPrivacyField[];
 };
 
@@ -133,7 +106,6 @@ const fail = (spec: PersonSpec, message: string): never => {
   throw new Error(`Seed: hồ sơ ${spec.id} (${spec.name}): ${message}`);
 };
 
-/** Dữ liệu Person dạng Prisma (không có id), kiểm tra đúng ràng buộc như khi nhập trên giao diện. */
 export function personData(spec: PersonSpec) {
   if (spec.name.trim().length < 1) fail(spec, "thiếu họ tên");
   const birth = seedDateParts(spec.birth);
@@ -189,7 +161,6 @@ export function personData(spec: PersonSpec) {
   };
 }
 
-/** Ghi hồ sơ (tạo hoặc ghi đè) và thêm vào gia phả nếu chưa có (cấp mã #n theo thứ tự). */
 export async function upsertPerson(prisma: PrismaClient, treeId: string, spec: PersonSpec) {
   const data = personData(spec);
   await prisma.person.upsert({
@@ -200,12 +171,9 @@ export async function upsertPerson(prisma: PrismaClient, treeId: string, spec: P
   await ensureTreePerson(prisma, treeId, spec.id);
 }
 
-// ── Quan hệ ─────────────────────────────────────────────────────────────────
-
 export type ParentLink = {
   parent: string;
   child: string;
-  /** Con thứ mấy của cặp cha mẹ (con chung có cùng số ở cả hai cạnh). */
   order: number;
   kind?: "BIOLOGICAL" | "ADOPTIVE";
 };
@@ -214,11 +182,9 @@ export type SpouseLink = {
   a: string;
   b: string;
   status?: "UNMARRIED" | "MARRIED" | "SEPARATED" | "DIVORCED";
-  /** Cặp thứ mấy của người trong dòng (vợ/chồng thứ mấy). Mặc định 1. */
   order?: number;
 };
 
-/** `children(["bo", "me"], [["con1", 1], ["con2", 2]])` thành các cạnh cha mẹ - con. */
 export function childrenOf(
   parents: string[],
   entries: Array<[child: string, order: number]>,
@@ -229,7 +195,6 @@ export function childrenOf(
   );
 }
 
-/** Id cố định của quan hệ: theo gia phả và hai người (chạy lại seed thì ghi đè đúng bản ghi). */
 export const parentRelId = (treeKey: string, parent: string, child: string) =>
   `seed-rel-${treeKey}-pc-${parent}-${child}`;
 export const spouseRelId = (treeKey: string, a: string, b: string) =>
@@ -264,7 +229,6 @@ export async function upsertSpouseLinks(
   links: SpouseLink[],
 ) {
   for (const link of links) {
-    // Ràng buộc DB: cặp vợ chồng lưu theo thứ tự id tăng dần.
     const [from, to] = canonicalSpousePair(link.a, link.b);
     const id = spouseRelId(tree.key, link.a, link.b);
     const data = { marriageStatus: link.status ?? "MARRIED", marriageOrder: link.order ?? 1 } as const;
@@ -276,15 +240,11 @@ export async function upsertSpouseLinks(
   }
 }
 
-// ── Tài khoản ───────────────────────────────────────────────────────────────
-
 export type UserSpec = {
   id: string;
   email: string;
   name: string;
-  /** Hash mật khẩu. `null`: tài khoản chỉ đăng nhập Google. */
   passwordHash: string | null;
-  /** false: chưa xác thực email. Mặc định đã xác thực. */
   verified?: boolean;
   googleSubject?: string;
   avatarUrl?: string;
@@ -294,11 +254,9 @@ export type UserSpec = {
   settings?: unknown;
   diagramPreferences?: unknown;
   passwordChangedAt?: Date;
-  /** Ngày tạo tài khoản (biểu đồ tài khoản mới của trang quản trị). */
   createdAt?: Date;
 };
 
-/** Upsert theo email (tài khoản trùng email đã có thì ghi đè, giữ nguyên id cũ). */
 export async function upsertUser(prisma: PrismaClient, spec: UserSpec) {
   if (spec.settings !== undefined) {
     const result = validateUserSettings(spec.settings);
@@ -368,7 +326,6 @@ export async function upsertMembership(prisma: PrismaClient, spec: MembershipSpe
     update: data,
     create: { treeId: spec.treeId, userId: spec.userId, ...data },
   });
-  // Hồ sơ đã liên kết dùng email đăng ký của tài khoản (như khi chấp nhận lời mời).
   if (spec.personId) {
     const user = await prisma.user.findUniqueOrThrow({
       where: { id: spec.userId },
@@ -378,7 +335,6 @@ export async function upsertMembership(prisma: PrismaClient, spec: MembershipSpe
   }
 }
 
-/** Giao quản lý nhánh của `personId` cho tài khoản (người cấp: `grantedById`). */
 export async function upsertGrant(
   prisma: PrismaClient,
   input: { treeId: string; userId: string; personId: string; grantedById: string; createdAt?: Date },
@@ -401,7 +357,6 @@ export async function upsertGrant(
   });
 }
 
-/** Các cột hồ sơ dùng chung giữa Person và UserProfile. */
 const PROFILE_COLUMNS = [
   "fullName",
   "preferredName",
@@ -435,7 +390,6 @@ const PROFILE_COLUMNS = [
 
 type ProfileData = ReturnType<typeof personData>;
 
-/** Trang cá nhân của tài khoản (UserProfile), dựng từ cùng dạng dữ liệu với hồ sơ người. */
 export async function upsertUserProfile(prisma: PrismaClient, userId: string, data: ProfileData) {
   const values = Object.fromEntries(
     PROFILE_COLUMNS.map((column) => [column, data[column as keyof ProfileData]]),
@@ -447,10 +401,6 @@ export async function upsertUserProfile(prisma: PrismaClient, userId: string, da
   });
 }
 
-/**
- * Tài khoản đã liên kết hồ sơ: trang cá nhân giống hồ sơ trong gia phả (như sau khi chấp nhận
- * lời mời liên kết).
- */
 export async function mirrorProfileOf(prisma: PrismaClient, userId: string, personId: string) {
   const person = await prisma.person.findUniqueOrThrow({ where: { id: personId } });
   const data = Object.fromEntries(
@@ -458,8 +408,6 @@ export async function mirrorProfileOf(prisma: PrismaClient, userId: string, pers
   ) as ProfileData;
   await upsertUserProfile(prisma, userId, data);
 }
-
-// ── Gia phả ─────────────────────────────────────────────────────────────────
 
 export type TreeSpec = {
   id: string;
@@ -479,7 +427,6 @@ export type TreeSpec = {
   createdAt?: Date;
 };
 
-/** Tạo hoặc ghi đè thông tin gia phả và tư cách trưởng họ. Không đụng tới bộ đếm mã người. */
 export async function upsertTree(prisma: PrismaClient, spec: TreeSpec) {
   const data = {
     name: spec.name,
@@ -507,7 +454,6 @@ export async function upsertTree(prisma: PrismaClient, spec: TreeSpec) {
   });
 }
 
-/** Mã #n của từng người trong gia phả. */
 export async function personCodes(prisma: PrismaClient, treeId: string) {
   const rows = await prisma.familyTreePerson.findMany({
     where: { treeId },
@@ -516,13 +462,6 @@ export async function personCodes(prisma: PrismaClient, treeId: string) {
   return new Map(rows.map((row) => [row.personId, row.code]));
 }
 
-// ── Ảnh mẫu công khai ───────────────────────────────────────────────────────
-
-/**
- * Ảnh, video, PDF mẫu công khai của tài khoản `demo` trên Cloudinary: trình duyệt tải thẳng, ảnh
- * thu nhỏ tạo được như ảnh thật. Seed không gọi dịch vụ nào, chỉ lưu đường dẫn.
- * Kích thước và dung lượng đo từ file thật (fl_getinfo, Content-Length) tháng 12/2026.
- */
 const CLOUDINARY_DEMO = "https://res.cloudinary.com/demo";
 
 type DemoImageFile = { file: string; width: number; height: number; bytes: number };
@@ -568,14 +507,12 @@ export const demoImageUrl = (name: DemoImage) => `${CLOUDINARY_DEMO}/image/uploa
 const IMAGE_MIME: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
 const extensionOf = (file: string) => file.slice(file.lastIndexOf(".") + 1).toLowerCase();
 
-/** Dữ liệu file của ảnh mẫu (đường dẫn, định dạng, kích thước). */
 export function demoImageInfo(name: DemoImage) {
   const { file, width, height, bytes } = DEMO_IMAGE_FILES[name];
   const format = extensionOf(file);
   return { url: demoImageUrl(name), format, mimeType: IMAGE_MIME[format]!, width, height, bytes };
 }
 
-/** Video mẫu. Hai video dài được Cloudinary cắt còn 8 giây để dưới giới hạn 20 MB của ứng dụng. */
 export const DEMO_VIDEO_FILES = {
   dog: { file: "dog.mp4", bytes: 9_094_354 },
   "dog-webm": { file: "dog.webm", bytes: 1_877_784 },
@@ -606,12 +543,6 @@ const DOCUMENT_MIME: Record<string, string> = {
   zip: "application/zip",
 };
 
-/**
- * Tài liệu mẫu.
- * - Công khai: file thật, mở được trong tab mới (PDF mở xem được ngay, DOCX/CSV tải về).
- * - `private`: như tài liệu tải lên qua ứng dụng (Cloudinary raw, riêng tư) nhưng file không có
- *   thật, nên hiện trong danh sách mà mở / tải sẽ báo lỗi. Dùng để có đủ biểu tượng, định dạng.
- */
 export const DEMO_DOCUMENTS = {
   pdf: { url: DEMO_PDF_URL, format: "pdf", bytes: 433_994 },
   "pdf-multi": { url: `${CLOUDINARY_DEMO}/image/upload/multi_page_pdf.pdf`, format: "pdf", bytes: 92_707 },
@@ -629,7 +560,6 @@ export const DEMO_DOCUMENTS = {
 } satisfies Record<string, { url?: string; private?: boolean; format: string; bytes: number }>;
 export type DemoDocument = keyof typeof DEMO_DOCUMENTS;
 
-/** Dữ liệu file của tài liệu mẫu. `publicId`: dùng làm đường dẫn giả của file riêng tư. */
 export function demoDocumentInfo(name: DemoDocument, publicId: string) {
   const doc: { url?: string; private?: boolean; format: string; bytes: number } = DEMO_DOCUMENTS[name];
   const isPrivate = doc.private === true;
@@ -637,7 +567,6 @@ export function demoDocumentInfo(name: DemoDocument, publicId: string) {
   return {
     url,
     isPrivate,
-    // PDF trên Cloudinary thuộc loại image; file riêng tư và file ở nơi khác thuộc loại raw.
     resourceType: url.startsWith(`${CLOUDINARY_DEMO}/image/`) ? "image" : "raw",
     format: doc.format,
     mimeType: DOCUMENT_MIME[doc.format]!,
@@ -645,6 +574,5 @@ export function demoDocumentInfo(name: DemoDocument, publicId: string) {
   };
 }
 
-/** Ảnh chân dung mẫu (randomuser.me), `n` từ 0 đến 99. */
 export const portraitUrl = (gender: "men" | "women", n: number) =>
   `https://randomuser.me/api/portraits/${gender}/${n % 100}.jpg`;

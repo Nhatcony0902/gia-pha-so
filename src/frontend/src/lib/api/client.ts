@@ -7,7 +7,6 @@ import type {
 const apiUrl = import.meta.env.VITE_API_URL ?? "/api";
 let accessToken: string | null = null;
 let refreshPromise: Promise<AuthResponse> | null = null;
-/** Nhận mã lỗi của lần làm mới phiên thất bại, ví dụ ACCOUNT_SUSPENDED khi tài khoản bị khóa. */
 let sessionExpiredHandler: ((code?: string) => void) | null = null;
 
 export class ApiError extends Error {
@@ -15,7 +14,6 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
-    /** Vi phạm quy tắc gia phả (mã RULE_VIOLATION hoặc RULE_WARNINGS). */
     public readonly violations: RuleViolationView[] = [],
   ) {
     super(message);
@@ -75,17 +73,12 @@ export async function refreshAccessToken(): Promise<AuthResponse> {
   return refreshPromise;
 }
 
-/**
- * fetch kèm access token, tự làm mới token một lần khi gặp 401. Trả nguyên Response để
- * đọc được cả luồng (SSE của chatbot). Dùng `apiRequest` cho API JSON thông thường.
- */
 export async function authorizedFetch(
   path: string,
   init: RequestInit = {},
   canRetry = true,
 ): Promise<Response> {
   const headers = new Headers(init.headers);
-  // FormData tự đặt multipart kèm boundary, không được ghi đè.
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
   const hadSession = Boolean(accessToken);
@@ -101,7 +94,6 @@ export async function authorizedFetch(
       return authorizedFetch(path, init, false);
     } catch (error) {
       setAccessToken(null);
-      // Khách chưa đăng nhập (xem gia phả công khai) không có phiên nào để báo hết hạn.
       if (hadSession)
         sessionExpiredHandler?.(error instanceof ApiError ? error.code : undefined);
     }
@@ -109,11 +101,9 @@ export async function authorizedFetch(
   return response;
 }
 
-/** Quản trị viên đang tạm khóa gia phả (403 TREE_SUSPENDED). */
 export const isTreeSuspended = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === "TREE_SUSPENDED";
 
-/** Đọc lỗi API (JSON `{ error }`) thành ApiError. */
 export async function errorFromResponse(response: Response) {
   const body = (await response
     .json()
@@ -148,7 +138,6 @@ export function apiPatch<T>(path: string, body: unknown): Promise<T> {
 export function apiDelete<T>(path: string): Promise<T> {
   return apiRequest<T>(path, { method: "DELETE" });
 }
-/** Gửi multipart (tải tệp lên máy chủ). */
 export function apiUpload<T>(path: string, body: FormData): Promise<T> {
   return apiRequest<T>(path, { method: "POST", body });
 }

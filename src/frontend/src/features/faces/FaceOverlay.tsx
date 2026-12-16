@@ -4,7 +4,6 @@ import { Link } from "react-router-dom";
 import { facesKey, getAssetFaces } from "./api";
 import { faceOverlayStyle, faceSquareStyle } from "./face-crop";
 
-/** Mặt đã gắn người trong một ảnh (rỗng nếu không có hoặc gia phả chưa bật nhận diện). */
 export function useAssetFaces(treeId: string | undefined, assetId: string, enabled: boolean) {
   const query = useQuery({
     queryKey: [...facesKey(treeId ?? ""), "asset", assetId],
@@ -15,7 +14,6 @@ export function useAssetFaces(treeId: string | undefined, assetId: string, enabl
   return query.data?.faces ?? [];
 }
 
-/** Ô vuông chỉ ra một khuôn mặt (khuôn mặt vừa bấm để mở ảnh). Phần tử cha như `FaceOverlay`. */
 export function FaceFocus({ box, width, height }: { box: FaceBox; width: number | null; height: number | null }) {
   return (
     <span
@@ -26,7 +24,6 @@ export function FaceFocus({ box, width, height }: { box: FaceBox; width: number 
   );
 }
 
-/** Khung quanh từng mặt kèm tên, đặt chồng lên ảnh (phần tử cha phải `relative`, cùng cỡ với ảnh). */
 export function FaceOverlay({ treeId, faces }: { treeId: string; faces: AssetFace[] }) {
   return (
     <>

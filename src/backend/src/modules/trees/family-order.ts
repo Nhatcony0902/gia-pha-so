@@ -3,29 +3,24 @@ import type { Prisma } from "@prisma/client";
 import {
   birthOrderConflict,
   birthOrderOf,
+  marriageAnchor,
   marriageOrderConflict,
   maxBirthOrder,
   maxMarriageOrder,
   nextBirthOrder,
+  normalizeFamilyOrders,
+  partialDateFromParts,
   placeInBirthSequence,
   placeInMarriageSequence,
+  type IdentifiedOrderEdge,
   type OrderEdge,
+  type OrderPerson,
+  type OrderUpdate,
 } from "@family-tree/shared-types/person";
 
-/**
- * Giữ thứ tự con và lần kết hôn nhất quán khi quan hệ thay đổi:
- * - Con chung có cùng số ở cả hai cạnh cha và mẹ.
- * - Thứ tự con trong một dãy (cùng tập cha mẹ) bắt đầu từ 1, liền nhau; chọn số đã có người thì
- *   người đó và các em lùi một số. Không trùng lần kết hôn của một người.
- * Gọi trong giao dịch, sau khi đã ghi cạnh quan hệ.
- */
-
 export type ChildOrderMode =
-  /** Người dùng chọn số (hoặc xóa số): chèn vào vị trí đó, ngoài 1..số con + 1 thì báo lỗi. */
   | { kind: "explicit"; order: number | null }
-  /** Giữ số đang có; tập cha mẹ đổi làm số bị trùng thì lấy số tiếp theo của dãy mới. */
   | { kind: "keep" }
-  /** Con vừa chuyển sang dãy mới (thêm cha/mẹ): đánh số tiếp theo trong dãy mới. */
   | { kind: "renumber" };
 
 async function parentEdges(tx: Prisma.TransactionClient, treeId: string) {
@@ -40,7 +35,6 @@ const personName = async (tx: Prisma.TransactionClient, personId: string) =>
   (await tx.person.findUnique({ where: { id: personId }, select: { fullName: true } }))
     ?.fullName ?? "một người khác";
 
-/** Đặt thứ tự của một người con theo `mode` và ghi cùng số vào mọi cạnh cha/mẹ của người đó. */
 export async function reconcileChildOrder(
   tx: Prisma.TransactionClient,
   treeId: string,
@@ -55,7 +49,6 @@ export async function reconcileChildOrder(
   if (mode.kind === "explicit") {
     order = mode.order;
     if (order !== null) {
-      // Chèn vào vị trí đã chọn: các con từ vị trí đó lùi một số, cả dãy liền nhau từ 1.
       const placed = placeInBirthSequence(edges, parents, childId, order);
       if (!placed)
         throw new BadRequestException({
@@ -81,7 +74,6 @@ export async function reconcileChildOrder(
     await tx.relationship.updateMany({ where: { id: { in: stale } }, data: { birthOrder: order } });
 }
 
-/** Người con có cha/mẹ nào khác ngoài cạnh `exceptRelationshipId` không. */
 export async function hasOtherParents(
   tx: Prisma.TransactionClient,
   treeId: string,
@@ -100,7 +92,6 @@ export async function hasOtherParents(
   );
 }
 
-/** Báo lỗi nếu lần kết hôn `order` đã dùng cho một cặp khác của một trong hai người. */
 export async function assertMarriageOrderFree(
   tx: Prisma.TransactionClient,
   treeId: string,
@@ -108,37 +99,86 @@ export async function assertMarriageOrderFree(
   exceptRelationshipId?: string,
 ) {
   if (pair.order === null) return;
-  const rows = await tx.relationship.findMany({
-    where: {
-      treeId,
-      typeCode: "SPOUSE",
-      ...(exceptRelationshipId ? { id: { not: exceptRelationshipId } } : {}),
-      OR: [pair.firstPersonId, pair.secondPersonId].flatMap((id) => [
-        { fromPersonId: id },
-        { toPersonId: id },
-      ]),
-    },
-    select: { fromPersonId: true, toPersonId: true, marriageOrder: true },
-  });
+  const ids = [pair.firstPersonId, pair.secondPersonId];
+  const [rows, parents] = await Promise.all([
+    tx.relationship.findMany({
+      where: {
+        treeId,
+        typeCode: "SPOUSE",
+        ...(exceptRelationshipId ? { id: { not: exceptRelationshipId } } : {}),
+        OR: ids.flatMap((id) => [{ fromPersonId: id }, { toPersonId: id }]),
+      },
+      select: { fromPersonId: true, toPersonId: true, marriageOrder: true },
+    }),
+    tx.relationship.findMany({
+      where: { treeId, typeCode: "PARENT_CHILD", toPersonId: { in: ids } },
+      select: { fromPersonId: true, toPersonId: true },
+    }),
+  ]);
   const edges: OrderEdge[] = rows.map((row) => ({ ...row, type: "SPOUSE" }));
-  for (const [personId, partnerId] of [
-    [pair.firstPersonId, pair.secondPersonId],
-    [pair.secondPersonId, pair.firstPersonId],
-  ] as const) {
-    const other = marriageOrderConflict(edges, personId, pair.order, partnerId);
-    if (other)
-      throw new BadRequestException({
-        code: "MARRIAGE_ORDER_TAKEN",
-        message: `${await personName(tx, personId)} đã có cặp thứ ${pair.order} với ${await personName(tx, other)}. Hãy chọn số khác`,
-      });
-  }
+  const personId = marriageAnchor(
+    [...edges, ...parents.map((row) => ({ ...row, type: "PARENT_CHILD" as const }))],
+    pair.firstPersonId,
+    pair.secondPersonId,
+  );
+  const partnerId = personId === pair.firstPersonId ? pair.secondPersonId : pair.firstPersonId;
+  const other = marriageOrderConflict(edges, personId, pair.order, partnerId);
+  if (other)
+    throw new BadRequestException({
+      code: "MARRIAGE_ORDER_TAKEN",
+      message: `${await personName(tx, personId)} đã có cặp thứ ${pair.order} với ${await personName(tx, other)}. Hãy chọn số khác`,
+    });
 }
 
-/**
- * Chừa chỗ cho cặp mới `personId` – `newPartnerId` ở lần kết hôn thứ `order` của `personId`: các
- * cặp từ vị trí đó trở đi lùi một số, cả dãy liền nhau từ 1. Gọi trước khi ghi cạnh vợ chồng mới.
- * Ngoài 1..số cặp + 1 thì báo lỗi; đổi số làm trùng với cặp khác của người kia thì cũng báo lỗi.
- */
+type OrderDb = Pick<Prisma.TransactionClient, "relationship" | "familyTreePerson">;
+
+export async function planTreeOrders(db: OrderDb, treeId: string) {
+  const [rows, members] = await Promise.all([
+    db.relationship.findMany({
+      where: { treeId, typeCode: { in: ["PARENT_CHILD", "SPOUSE"] } },
+      select: { id: true, typeCode: true, fromPersonId: true, toPersonId: true, birthOrder: true, marriageOrder: true },
+    }),
+    db.familyTreePerson.findMany({
+      where: { treeId },
+      select: {
+        person: { select: { id: true, fullName: true, birthYear: true, birthMonth: true, birthDay: true } },
+      },
+    }),
+  ]);
+  const edges: IdentifiedOrderEdge[] = rows.map(({ typeCode, ...row }) => ({
+    ...row,
+    type: typeCode as IdentifiedOrderEdge["type"],
+  }));
+  const persons = new Map<string, OrderPerson>(
+    members.map(({ person }) => [
+      person.id,
+      {
+        fullName: person.fullName,
+        birthDate: partialDateFromParts(person.birthYear, person.birthMonth, person.birthDay),
+      },
+    ]),
+  );
+  return { edges, updates: normalizeFamilyOrders(edges, persons) };
+}
+
+export async function writeOrderUpdates(tx: Pick<Prisma.TransactionClient, "relationship">, updates: OrderUpdate[]) {
+  const batches = new Map<string, { field: OrderUpdate["field"]; value: number; ids: string[] }>();
+  for (const update of updates) {
+    const key = `${update.field}:${update.value}`;
+    const batch = batches.get(key) ?? { field: update.field, value: update.value, ids: [] };
+    batch.ids.push(update.id);
+    batches.set(key, batch);
+  }
+  for (const { field, value, ids } of batches.values())
+    await tx.relationship.updateMany({ where: { id: { in: ids } }, data: { [field]: value } });
+}
+
+export async function normalizeTreeOrders(tx: Prisma.TransactionClient, treeId: string) {
+  const { updates } = await planTreeOrders(tx, treeId);
+  await writeOrderUpdates(tx, updates);
+  return updates;
+}
+
 export async function makeRoomForMarriage(
   tx: Prisma.TransactionClient,
   treeId: string,
@@ -171,21 +211,6 @@ export async function makeRoomForMarriage(
       ? [{ edge, partnerId, next }]
       : [];
   });
-  if (!moves.length) return;
-  const all = await spouseEdges([personId, ...moves.map((move) => move.partnerId)]);
-  for (const { edge, partnerId, next } of moves) {
-    const other = marriageOrderConflict(
-      all.filter((item) => item.id !== edge.id),
-      partnerId,
-      next,
-      personId,
-    );
-    if (other)
-      throw new BadRequestException({
-        code: "MARRIAGE_ORDER_TAKEN",
-        message: `Không dời được lần kết hôn: ${await personName(tx, partnerId)} đã có cặp thứ ${next} với ${await personName(tx, other)}. Hãy chọn số khác`,
-      });
-  }
   for (const { edge, next } of moves)
     await tx.relationship.update({ where: { id: edge.id }, data: { marriageOrder: next } });
 }

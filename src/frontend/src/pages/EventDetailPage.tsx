@@ -112,7 +112,6 @@ const errorText = (error: unknown) =>
 const pageHeaderClass =
   "z-3 -mx-4 -mt-6 mb-5 border-b border-border-default bg-surface-soft px-5 md:-mx-8";
 const hintClass = "m-0 text-sm text-ink-subtle";
-/** Nút nổi trên ảnh đại diện: nền trắng mờ để đọc được trên mọi ảnh (giống trang Tổng quan). */
 const coverButtonClass =
   "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/50 bg-white/55 px-3 text-sm font-semibold text-ink shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors hover:bg-white/80 disabled:cursor-not-allowed disabled:opacity-60";
 const smallButtonBase =
@@ -124,7 +123,6 @@ const subsectionLabelClass = "m-0 text-xs font-bold tracking-wide text-ink-subtl
 
 type EventFormState = {
   title: string;
-  /** BIRTH, DEATH: sự kiện ngày sinh, ngày mất (chỉ xem, không có trong ô Phân loại). */
   category: FamilyEventDetail["category"];
   description: string;
   location: string;
@@ -172,7 +170,6 @@ const toForm = (event: FamilyEventDetail): EventFormState => ({
 
 const toPayload = (form: EventFormState): FamilyEventInput => ({
   title: form.title.trim(),
-  // Chỉ sự kiện thường được sửa, nên phân loại luôn là EventCategory.
   category: form.category as EventCategory,
   description: form.description.trim() || null,
   location: form.location.trim() || null,
@@ -220,7 +217,6 @@ const statusTone: Record<EventStatus, BadgeTone> = {
   "Đã kết thúc": "neutral",
 };
 
-/** Màu, biểu tượng của từng trạng thái trả lời lời mời (khách mời và khung lời mời của mình). */
 const guestStatusMeta: Record<
   EventGuest["status"],
   { tone: BadgeTone; Icon: typeof CircleCheck; color: string }
@@ -230,7 +226,6 @@ const guestStatusMeta: Record<
   DECLINED: { tone: "danger", Icon: CircleX, color: "#c4655a" },
 };
 
-/** Khung lời mời của mình: vàng là chưa trả lời, xanh là tham gia, đỏ là từ chối (giống Badge). */
 const invitationToneClass: Record<EventGuest["status"], string> = {
   PENDING: "border-[#ecd3a6] bg-[#fff4e0] text-[#7a571e]",
   ACCEPTED: "border-[#bfdcc9] bg-[#eaf6ee] text-[#2f6b45]",
@@ -243,23 +238,19 @@ const wholeDayFormat = new Intl.DateTimeFormat("vi-VN", {
   month: "2-digit",
   year: "numeric",
 });
-/** "Thứ Tư, 09/12/1950": ngày của sự kiện cả ngày (ngày sinh, ngày mất). */
 const wholeDayText = (date: Date) => {
   const text = wholeDayFormat.format(date);
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** "05/12/2026 09:00" cho ô chỉ xem. */
 const viewDateTime = (date: Date) => `${dateFormat.format(date)} ${timeFormat.format(date)}`;
 
-/** Giá trị ô datetime-local, hoặc rỗng nếu chưa nhập hay không hợp lệ. */
 const parsedInput = (value: string) => {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-/** Ảnh mặc định khi sự kiện chưa có ảnh đại diện: nền kem và biểu tượng phân loại. */
 function DefaultEventCover({ category }: { category: FamilyEventDetail["category"] }) {
   const Icon = timelineIcon[category];
   return (
@@ -296,9 +287,7 @@ export function EventDetailPage() {
   const notice = useNotifications();
   const { user } = useAuth();
   const { tree: activeTree } = useActiveTree();
-  // Người ngoài xem gia phả công khai: chỉ xem, không cảm xúc, bình luận, khách mời.
   const publicView = usePublicView(treeId) === true;
-  /** Gợi ý địa điểm của dòng họ (quê gốc, nhà thờ họ ở trang Tổng quan) khi chọn địa điểm. */
   const locationPresets = activeTree?.originPlace?.trim()
     ? [
         {
@@ -320,7 +309,6 @@ export function EventDetailPage() {
   const [memberSearch, setMemberSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [removingAssets, setRemovingAssets] = useState(false);
-  /** Vị trí tư liệu đang mở trong trình xem. */
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [pendingCover, setPendingCover] = useState<{
     file: File;
@@ -492,20 +480,12 @@ export function EventDetailPage() {
     onError: (error) =>
       notice.alert("Không thể từ chối lời mời", errorText(error)),
   });
-  /**
-   * Tư liệu của sự kiện đọc qua kho lưu trữ (cùng bảng tư liệu, nguồn Sự kiện) để có người tải
-   * lên, quyền sửa, xóa của từng mục, và mở được trong trình xem có bảng thông tin bên phải.
-   */
   const mediaQueryKey = ["archive", treeId, "event-media", eventId];
   const media = useQuery({
     queryKey: mediaQueryKey,
     queryFn: () => getArchive(treeId, { eventId, source: "EVENT", sort: "newest", limit: 100 }),
     enabled: Boolean(treeId && eventId && !isCreating && event.data),
   });
-  /**
-   * Ngày sinh, ngày mất: hồ sơ chỉ có nơi sinh, nơi mất dạng chữ (không có ghim), nên tìm vị trí
-   * một lần theo chữ đó để vẽ bản đồ. Nhớ kết quả suốt phiên để không gọi lại dịch vụ bản đồ.
-   */
   const milestonePlace = event.data?.milestone ? (event.data.location ?? "").trim() : "";
   const placeSearch = useQuery({
     queryKey: ["place-search", milestonePlace],
@@ -543,7 +523,6 @@ export function EventDetailPage() {
     },
     onError: (error) => notice.alert("Không thể tải tư liệu", errorText(error)),
   });
-  /** Cảm xúc: đổi ngay trên trang và trên dòng thời gian, máy chủ trả về thì lấy số chính xác. */
   const setReactions = (reactions: FamilyEventDetail["reactions"]) => {
     client.setQueryData<FamilyEventDetail>(["event", treeId, eventId], (data) =>
       data ? { ...data, reactions } : data,
@@ -637,11 +616,9 @@ export function EventDetailPage() {
   const assets = media.data?.assets ?? [];
   const visualAssets = assets.filter((asset) => asset.kind === "IMAGE" || asset.kind === "VIDEO");
   const fileAssets = assets.filter((asset) => asset.kind !== "IMAGE" && asset.kind !== "VIDEO");
-  /** Thứ tự trong trình xem giống thứ tự trên trang: ảnh, video rồi tới tài liệu. */
   const viewerAssets = [...visualAssets, ...fileAssets];
   const openAsset = (asset: ArchiveAsset) =>
     setPreviewIndex(viewerAssets.findIndex((item) => item.id === asset.id));
-  /** Chọn nhiều để xóa: chỉ các mục mình xóa được (người tải lên, người tạo sự kiện, trưởng họ). */
   const selectableAssets = assets.filter((asset) => asset.canDelete);
   const selectedAssets = selectableAssets.filter((asset) => selectedIds.has(asset.id));
   const selecting = selectedAssets.length > 0;
@@ -747,7 +724,6 @@ export function EventDetailPage() {
   const status = detail ? eventStatus(detail.startAt, detail.endAt) : null;
   const creatorName = detail?.createdBy?.name ?? user?.name ?? "Chưa xác định";
   const creatorEmail = detail?.createdBy?.email ?? user?.email ?? "";
-  /** Sự kiện ngày sinh, ngày mất: chỉ xem, nội dung lấy từ hồ sơ. */
   const milestone = detail?.milestone ?? null;
   const personPath = milestone ? `/trees/${treeId}/persons/${milestone.person.id}` : "";
   const coverUrl = pendingCover?.previewUrl ?? detail?.coverUrl ?? null;
@@ -885,7 +861,6 @@ export function EventDetailPage() {
         </div>
         <dl className="m-0 grid gap-2.5 border-t border-neutral-250 pt-4 text-sm">
           {milestone ? (
-            // Ngày sinh, ngày mất là sự kiện cả ngày: chỉ hiện ngày.
             <MetaRow Icon={CalendarClock} label="Ngày">
               {startDate ? wholeDayText(startDate) : "—"}
             </MetaRow>
@@ -971,7 +946,6 @@ export function EventDetailPage() {
             Bắt đầu
             {editing && <RequiredMark />}
           </span>
-          {/* Chỉ xem: dd/mm/yyyy hh:mm (ô datetime-local hiện theo ngôn ngữ trình duyệt). */}
           {!editing ? (
             <input
               className={formInputClass}
@@ -1003,7 +977,6 @@ export function EventDetailPage() {
             Kết thúc
             {editing && <RequiredMark />}
           </span>
-          {/* Sự kiện cũ có thể chưa có giờ kết thúc. */}
           {!editing ? (
             <input
               className={formInputClass}
@@ -1033,8 +1006,6 @@ export function EventDetailPage() {
         <div className={`${formLabelClass} md:col-span-2`}>
           Địa điểm
           {editing ? (
-            // Một ô cho cả địa chỉ và ghim: chữ gõ tay được giữ nguyên, chọn gợi ý hoặc bấm bản
-            // đồ thì ghim và điền địa chỉ của ghim (giống địa chỉ trong hồ sơ thành viên).
             <span className="font-normal">
               <LocationPicker
                 value={form.locationPoint}
@@ -1093,7 +1064,6 @@ export function EventDetailPage() {
                 event={{
                   treeId,
                   ...(!isCreating && detail ? { eventId: detail.id } : {}),
-                  // Nút AI chỉ có khi đang sửa sự kiện thường.
                   category: form.category as EventCategory,
                   ...(form.startAt ? { startAt: form.startAt } : {}),
                 }}
@@ -1117,11 +1087,6 @@ export function EventDetailPage() {
     </section>
   );
 
-  /**
-   * Ngày sinh, ngày mất: cùng các trường với sự kiện thường nhưng chỉ xem (không có mô tả).
-   * Sự kiện cả ngày nên Bắt đầu và Kết thúc đều là ngày sinh (ngày mất); địa điểm là nơi sinh
-   * (nơi mất) trong hồ sơ, bản đồ theo vị trí tìm được từ chữ đó.
-   */
   const milestoneDay = startDate ? dateFormat.format(startDate) : "";
   const placeLabel = milestone?.kind === "DEATH" ? "nơi mất" : "nơi sinh";
   const placePoint = placeSearch.data?.[0]?.point ?? null;
@@ -1207,7 +1172,6 @@ export function EventDetailPage() {
         Icon={MessageCircle}
         title="Cảm xúc và bình luận"
         action={
-          // Cùng hàng với tiêu đề, bên phải: số cảm xúc (bấm để xem ai) và nút Thích.
           <span className="flex items-center gap-1">
             <ReactionCounts summary={detail.reactions} source={{ treeId, eventId: detail.id }} />
             {!publicView && (
@@ -1718,12 +1682,9 @@ export function EventDetailPage() {
             )}
           </section>
         )}
-        {/* Hai cột như trang hồ sơ: cột trái ảnh và khách mời, cột phải thông tin và tư liệu.
-            Màn hình hẹp xếp một cột theo thứ tự: ảnh, thông tin, khách mời, tư liệu. */}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
           <div className="grid min-w-0 grid-cols-1 content-start gap-5 max-lg:contents">
             {heroCard}
-            {/* Ngày sinh, ngày mất không có khách mời. */}
             {!milestone && guestsCard}
             {discussionCard}
           </div>

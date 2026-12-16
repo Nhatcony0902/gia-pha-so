@@ -40,7 +40,6 @@ import { AiAssistButton } from "../ai-assist/AiAssistButton";
 type Item = {
   id: string;
   file: File;
-  /** Ảnh xem trước (URL tạm của trình duyệt) với tệp ảnh. */
   previewUrl?: string;
   status: "waiting" | "uploading" | "done" | "error";
   message?: string;
@@ -58,11 +57,6 @@ const errorText = (error: unknown) =>
 
 const newLinkRow = (): LinkRow => ({ id: Math.random().toString(36).slice(2), url: "", status: "waiting" });
 
-/**
- * Tải ảnh, video, tài liệu hoặc thêm một hay nhiều liên kết, kèm mô tả chung (không bắt buộc).
- * - Kho của gia phả: thêm vào album thường.
- * - Hồ sơ, trang cá nhân: chọn Công khai hoặc Riêng tư (mặc định Riêng tư).
- */
 export function UploadDialog({
   target,
   limits,
@@ -74,7 +68,6 @@ export function UploadDialog({
   target: AssetTarget;
   limits: ArchiveLimits;
   onClose: () => void;
-  /** Gọi sau mỗi tư liệu thêm thành công. */
   onUploaded: (asset: ArchiveAsset) => void;
   albums?: ArchiveAlbum[];
   defaultAlbumId?: string;
@@ -90,7 +83,6 @@ export function UploadDialog({
   const [links, setLinks] = useState<LinkRow[]>(() => [newLinkRow()]);
   const inputRef = useRef<HTMLInputElement>(null);
   const editableAlbums = (albums ?? []).filter((album) => album.canEdit);
-  // Thu hồi URL xem trước khi đóng hộp thoại.
   const previews = useRef<string[]>([]);
   useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
@@ -145,7 +137,6 @@ export function UploadDialog({
     setBusy(false);
   };
 
-  /** Lưu lần lượt từng liên kết. Liên kết lỗi ở lại để sửa, liên kết đã lưu không gửi lại. */
   const saveLinks = async () => {
     setBusy(true);
     const payload = meta();
@@ -198,7 +189,6 @@ export function UploadDialog({
         <div className="grid content-start gap-3">
           {tab === "files" ? (
             <>
-              {/* Bấm vào vùng này hoặc kéo thả tệp vào để chọn tệp. */}
               <div
                 role="button"
                 tabIndex={busy ? -1 : 0}

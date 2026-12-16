@@ -3,10 +3,6 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service.js";
 import type { ChatMessageRow, ConversationRow } from "./chat-history.js";
 
-/**
- * Đọc/ghi lịch sử chatbot và hạn mức hỏi (Task 6). Không kiểm quyền: ChatService kiểm membership
- * và chủ cuộc trò chuyện trước khi gọi. Mọi hàm tìm cuộc trò chuyện đều lọc theo treeId + userId.
- */
 export type ChatAnswerInput = {
   id: string;
   conversationId: string;
@@ -15,7 +11,6 @@ export type ChatAnswerInput = {
   text: string;
   persons?: unknown;
   choices?: unknown;
-  /** Ảnh có mặt người được nhận ra: chỉ tham chiếu [{ assetId, personId }]. */
   photos?: unknown;
   model?: string;
   inputTokens?: number;
@@ -24,7 +19,6 @@ export type ChatAnswerInput = {
 
 export type ChatUsageCount = { questions: number; images: number; files: number };
 
-/** Thứ gửi kèm câu hỏi được đếm riêng: một ảnh hoặc một tệp. */
 export type UsageAttachment = "image" | "file" | null;
 
 const usageSelect = { questions: true, images: true, files: true } as const;
@@ -32,7 +26,6 @@ const usageSelect = { questions: true, images: true, files: true } as const;
 const attachmentColumn = (attachment: UsageAttachment) =>
   attachment === "image" ? "images" : attachment === "file" ? "files" : null;
 
-/** Giao diện dùng trong ChatService, để test thay bằng bản trong bộ nhớ. */
 export interface ChatStorePort {
   findConversation(treeId: string, userId: string, id: string): Promise<ConversationRow | null>;
   listConversations(treeId: string, userId: string, limit: number): Promise<ConversationRow[]>;
@@ -43,7 +36,6 @@ export interface ChatStorePort {
   ): Promise<ConversationRow>;
   renameConversation(id: string, title: string): Promise<ConversationRow>;
   deleteConversation(id: string): Promise<void>;
-  /** Tin nhắn của cuộc trò chuyện, cũ trước. `last`: chỉ lấy chừng đó tin mới nhất. */
   messages(conversationId: string, last?: number): Promise<ChatMessageRow[]>;
   addQuestion(input: {
     id: string;
@@ -53,7 +45,6 @@ export interface ChatStorePort {
     fileName?: string | null;
   }): Promise<void>;
   addAnswer(input: ChatAnswerInput): Promise<void>;
-  /** Xóa câu hỏi (và câu trả lời của nó) thuộc cuộc trò chuyện này. Trả số câu hỏi đã xóa. */
   deleteQuestion(conversationId: string, questionId: string): Promise<number>;
   findAnswer(
     treeId: string,
@@ -62,14 +53,12 @@ export interface ChatStorePort {
   ): Promise<{ id: string; status: ChatMessageRow["status"] } | null>;
   setFeedback(messageId: string, value: "UP" | "DOWN" | null): Promise<void>;
   usage(userId: string, day: string): Promise<ChatUsageCount>;
-  /** Cộng một câu hỏi (và một ảnh hoặc tệp) rồi trả số đã dùng, trong một câu lệnh để không đếm sót. */
   incrementUsage(
     userId: string,
     day: string,
     attachment: UsageAttachment,
   ): Promise<ChatUsageCount>;
   decrementUsage(userId: string, day: string, attachment: UsageAttachment): Promise<void>;
-  /** Xóa số đếm lượt hỏi của các ngày trước `day` ("2026-12-01"), không còn dùng tới. */
   deleteUsageBefore(day: string): Promise<void>;
 }
 
@@ -160,7 +149,6 @@ export class ChatStore implements ChatStorePort {
       this.prisma.chatMessage.create({
         data: { ...input, fileName: input.fileName ?? null, role: "USER", status: "DONE" },
       }),
-      // Cuộc trò chuyện vừa dùng: lên đầu danh sách, tính lại hạn lưu.
       this.prisma.chatConversation.update({
         where: { id: input.conversationId },
         data: { updatedAt: new Date() },
@@ -188,7 +176,6 @@ export class ChatStore implements ChatStorePort {
   }
 
   async deleteQuestion(conversationId: string, questionId: string) {
-    // Câu trả lời bị xóa theo (replyTo onDelete: Cascade).
     const { count } = await this.prisma.chatMessage.deleteMany({
       where: { id: questionId, conversationId, role: "USER" },
     });

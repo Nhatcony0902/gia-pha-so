@@ -20,16 +20,11 @@ export type ColumnFilter = {
 export const isEmptyCell = (value: unknown) =>
   value === null || value === undefined || value === "";
 
-/** So sánh chữ (tiếng Việt) hoặc số để sắp xếp. */
 export const compareValues = (a: unknown, b: unknown) =>
   typeof a === "number" && typeof b === "number"
     ? a - b
     : String(a).localeCompare(String(b), "vi", { numeric: true });
 
-/**
- * So sánh hai ô khi sắp xếp: ô trống luôn nằm cuối, dù tăng hay giảm dần; chỉ các ô có giá trị
- * mới đảo chiều theo `direction`.
- */
 export function compareForSort<T>(
   a: T | null | undefined,
   b: T | null | undefined,
@@ -104,7 +99,6 @@ export function ColumnFilterPopup({
   onClose: () => void;
   popupRef: RefObject<HTMLDivElement>;
 }) {
-  // Bấm là áp dụng ngay (không có nút Áp dụng / Đặt lại). Bấm lại kiểu sắp xếp đang chọn là bỏ.
   const draft = value;
   const setDraft = (next: ColumnFilter) => {
     const clean = { ...next };

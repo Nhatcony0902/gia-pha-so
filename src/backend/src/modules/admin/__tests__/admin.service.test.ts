@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from "node:test";
 import "reflect-metadata";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import { ForbiddenException, type ExecutionContext } from "@nestjs/common";
+import { ForbiddenException, UnauthorizedException, type ExecutionContext } from "@nestjs/common";
 import type { PrismaService } from "../../database/prisma.service.js";
 import type { MailOutboxService } from "../../mail/mail-outbox.service.js";
 import type { MailMessage } from "../../mail/mail-templates.js";
@@ -37,7 +37,6 @@ type TreeRow = {
 const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
   Object.entries(where).every(([key, value]) => row[key] === value);
 
-/** Prisma giả, đủ cho các thao tác ghi của AdminService. */
 function fakeDb() {
   const users = new Map<string, UserRow>();
   const trees = new Map<string, TreeRow>();
@@ -124,14 +123,14 @@ function fakeDb() {
       lockQueries.push(strings.join("?"));
       return [];
     },
-    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(tx),
   };
-  return { db, users, trees, sessions, notifications, audits, lockQueries };
+  const tx = { ...db, isTransaction: true };
+  return { db, tx, users, trees, sessions, notifications, audits, lockQueries };
 }
 
 let state: ReturnType<typeof fakeDb>;
 let mails: MailMessage[];
-/** Email xếp hàng trong giao dịch nào (client giả của `$transaction` chính là db). */
 let mailDbs: unknown[];
 let invalidated: string[];
 let admin: AdminService;
@@ -178,8 +177,8 @@ describe("AdminService: khóa và mở khóa tài khoản", () => {
     assert.deepEqual(invalidated, ["u-minh"]);
     assert.equal(mails[0]!.to, "u-minh@example.com");
     assert.ok(mails[0]!.text.includes(REASON));
-    // Email xếp hàng trong cùng giao dịch với thao tác khóa.
-    assert.equal(mailDbs[0], state.db);
+    assert.equal(mailDbs[0], state.tx);
+    assert.notEqual(mailDbs[0], state.db);
   });
 
   it("không tự khóa mình, không khóa quản trị viên khác", async () => {
@@ -244,8 +243,7 @@ describe("AdminService: cấp và thu hồi quyền quản trị viên", () => {
     assert.equal(state.users.get("u-minh")!.systemRole, "USER");
   });
 
-  it("hai quản trị viên thu hồi quyền của nhau: người sau bị từ chối, hệ thống vẫn còn quản trị viên", async () => {
-    // u-admin2 thu hồi quyền của u-admin trước; yêu cầu của u-admin (đã qua AdminGuard) bị từ chối.
+  it("người đã bị thu hồi quyền không thu hồi được quyền của người khác (ADMIN_REQUIRED)", async () => {
     await admin.setUserRole("u-admin2", "u-admin", "USER", REASON);
     await assert.rejects(admin.setUserRole("u-admin", "u-admin2", "USER", REASON), (e) => codeOf(e) === "ADMIN_REQUIRED");
     assert.equal(state.users.get("u-admin2")!.systemRole, "ADMIN");
@@ -269,7 +267,6 @@ describe("AdminService: gia phả", () => {
     assert.equal(state.notifications[0]!.userId, "u-minh");
     assert.equal(state.notifications[0]!.type, "TREE_SUSPENDED");
     assert.equal(mails[0]!.to, "u-minh@example.com");
-    // Gia phả bị khóa: email không có nút mở gia phả.
     assert.ok(!mails[0]!.html.includes("/trees/t-le"));
     await assert.rejects(admin.suspendTree("u-admin", "t-le", REASON), (e) => codeOf(e) === "ALREADY_SUSPENDED");
   });
@@ -291,7 +288,6 @@ describe("AdminService: gia phả", () => {
 });
 
 describe("AdminService.auditLogs", () => {
-  /** Nhật ký hệ thống: chỉ thao tác của quản trị viên và tài khoản tự xóa, không gắn gia phả. */
   const SCOPE = {
     treeId: null,
     OR: [{ action: { startsWith: "ADMIN_" } }, { action: { in: ["ACCOUNT_DELETED"] } }],
@@ -365,15 +361,20 @@ describe("AdminService.auditLogs", () => {
 });
 
 describe("AdminActionDto", () => {
-  const errorsFor = async (reason: unknown) =>
-    (await validate(plainToInstance(AdminActionDto, { reason }))).length;
+  const constraintsFor = async (reason: unknown) => {
+    const errors = await validate(plainToInstance(AdminActionDto, { reason }));
+    if (errors.length === 0) return [];
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]!.property, "reason");
+    return Object.keys(errors[0]!.constraints ?? {}).sort();
+  };
 
   it("bắt buộc lý do 10-500 ký tự, tính sau khi bỏ khoảng trắng", async () => {
-    assert.equal(await errorsFor(undefined), 1);
-    assert.equal(await errorsFor("ngắn"), 1);
-    assert.equal(await errorsFor("          a          "), 1);
-    assert.equal(await errorsFor("x".repeat(501)), 1);
-    assert.equal(await errorsFor("  Vi phạm điều khoản  "), 0);
+    assert.deepEqual(await constraintsFor(undefined), ["isString", "maxLength", "minLength"]);
+    assert.deepEqual(await constraintsFor("ngắn"), ["minLength"]);
+    assert.deepEqual(await constraintsFor("          a          "), ["minLength"]);
+    assert.deepEqual(await constraintsFor("x".repeat(501)), ["maxLength"]);
+    assert.deepEqual(await constraintsFor("  Vi phạm điều khoản  "), []);
   });
 });
 
@@ -397,6 +398,6 @@ describe("AdminGuard", () => {
   });
 
   it("chưa đăng nhập bị từ chối", async () => {
-    await assert.rejects(guardFor(null).canActivate(context()), (error) => !(error instanceof ForbiddenException));
+    await assert.rejects(guardFor(null).canActivate(context()), (error) => error instanceof UnauthorizedException);
   });
 });

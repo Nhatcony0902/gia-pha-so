@@ -5,11 +5,6 @@ import { FamilyGraph, ToolError } from "./family-graph.js";
 import type { PersonPrivacyField } from "@family-tree/shared-types/person";
 import type { SnapshotPerson } from "./tree-snapshot.js";
 
-/**
- * Tool `search_content`: tìm theo nghĩa trong tiểu sử, nghề nghiệp, quê quán, nơi an táng.
- * Bản chạy thật dùng pgvector (pgvector-store.ts). Bản trong bộ nhớ ở đây dùng cho test
- * và cho `ai:chat --memory` khi chưa chạy migration.
- */
 export type Embedder = {
   embed(texts: string[], kind: "document" | "query"): Promise<number[][]>;
 };
@@ -17,11 +12,6 @@ export type Embedder = {
 export const SEARCH_NOTE =
   "Kết quả xếp theo độ gần nghĩa, không phải kết quả nào cũng liên quan. Chỉ dùng kết quả có nội dung thật sự trả lời câu hỏi.";
 
-/**
- * Văn bản đại diện một người, chỉ gồm các trường Công khai. Null nếu không có gì ngoài tên để tìm.
- * Luôn bỏ trường Riêng tư, kể cả khi người hỏi được thấy: vector lưu chung cho mọi người hỏi
- * (PersonEmbedding theo personId), và kết quả tìm kiếm trả lại chính văn bản này.
- */
 export function personDocument(person: SnapshotPerson) {
   const shown = (key: PersonPrivacyField, value: string | null) =>
     value && !person.privateFields.includes(key) ? value : null;
@@ -102,7 +92,6 @@ export class ContentIndex {
   }
 }
 
-/** Bọc embedder bằng cache file để không gọi lại API cho văn bản đã embed. */
 export async function withFileCache(
   embedder: Embedder,
   filePath: string,
@@ -112,7 +101,6 @@ export async function withFileCache(
   try {
     cache = JSON.parse(await readFile(filePath, "utf8"));
   } catch {
-    // chưa có cache
   }
   const key = (text: string, kind: string) =>
     `${namespace}:${kind}:${createHash("sha256").update(text).digest("hex")}`;

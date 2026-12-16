@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
 
-/**
- * File riêng tư trên Cloudinary (resource_type "raw", type "private"): URL công khai trả 401,
- * chỉ lấy được qua API có chữ ký, nên file gia phả chỉ tải được qua backend sau khi kiểm tra quyền.
- */
-
 export type CloudinaryConfig = {
   cloudName: string;
   apiKey: string;
@@ -26,7 +21,6 @@ export function requireCloudinary(): CloudinaryConfig {
   return { cloudName, apiKey, secret };
 }
 
-/** Chữ ký của Cloudinary: sha1 của các tham số xếp theo tên, nối với API secret. */
 export function signCloudinary(
   params: Record<string, string | number>,
   secret: string,
@@ -108,7 +102,6 @@ export async function downloadPrivateFile(
 
 export type CloudinaryResourceType = "image" | "video" | "raw";
 
-/** Loại tài nguyên đọc từ URL giao file (`/<cloud>/<type>/upload/...`). Không rõ thì coi là ảnh. */
 export function resourceTypeFromUrl(url: string): CloudinaryResourceType {
   if (url.includes("/raw/upload/") || url.includes("/raw/private/"))
     return "raw";
@@ -116,7 +109,6 @@ export function resourceTypeFromUrl(url: string): CloudinaryResourceType {
   return "image";
 }
 
-/** Chữ ký cho trình duyệt tải thẳng lên Cloudinary, ký đúng các tham số sẽ gửi kèm. */
 export function signUpload(
   config: CloudinaryConfig,
   params: Record<string, string | number>,
@@ -131,10 +123,6 @@ export function signUpload(
   };
 }
 
-/**
- * Xóa một tài nguyên bất kỳ (ảnh, video, file công khai hoặc riêng tư). Đã không còn trên
- * Cloudinary cũng coi là xóa xong.
- */
 export async function destroyAsset(
   config: CloudinaryConfig,
   publicId: string,
@@ -170,7 +158,6 @@ export async function destroyAsset(
     );
 }
 
-/** Cloudinary đã cấu hình chưa, không ném lỗi (dùng khi dọn file). */
 export function optionalCloudinary(): CloudinaryConfig | null {
   try {
     return requireCloudinary();
@@ -179,7 +166,6 @@ export function optionalCloudinary(): CloudinaryConfig | null {
   }
 }
 
-/** Xoá file. File đã không còn trên Cloudinary cũng coi là xoá xong. */
 export async function destroyPrivateFile(
   config: CloudinaryConfig,
   publicId: string,

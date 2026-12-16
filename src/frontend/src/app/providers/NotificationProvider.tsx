@@ -35,7 +35,6 @@ type Dialog =
       labels?: ConfirmLabels;
       resolve: (value: boolean) => void;
     };
-/** Chữ trên hai nút của hộp xác nhận (mặc định "Xác nhận" và "Hủy"). */
 export type ConfirmLabels = { confirm?: string; cancel?: string };
 type NotificationContextValue = {
   toast: (message: string, tone?: Tone) => void;
@@ -48,7 +47,6 @@ const NotificationContext = createContext<NotificationContextValue | null>(
 
 const TOAST_MS = 3500;
 
-/** Biểu tượng và màu của từng loại thông báo: nền nhạt cho vòng biểu tượng, màu đậm cho nét và thanh thời gian. */
 const toneStyle: Record<Tone, { Icon: LucideIcon; icon: string; bar: string }> = {
   success: { Icon: CircleCheck, icon: "bg-[#e4f4ea] text-[#2f8552]", bar: "bg-[#3f9b63]" },
   info: { Icon: Info, icon: "bg-[#e5eef0] text-[#3d6b78]", bar: "bg-focus" },

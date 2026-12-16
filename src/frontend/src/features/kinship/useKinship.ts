@@ -24,20 +24,14 @@ import { useCallback, useMemo } from "react";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { KINSHIP_SETTINGS_KEY, getKinshipSettings } from "./api";
 
-/** Bộ từ đang dùng, gói thành các hàm tra cho giao diện. */
 export type KinshipTerms = {
   overrides: KinshipOverrides;
   term: (key: KinshipKey) => string;
   label: (keys: readonly KinshipKey[]) => string;
-  /** Từ vai trò trực tiếp, viết thường: "bố", "con gái", "bố/mẹ". */
   role: (role: DirectRole, gender: KinshipGender) => string;
-  /** Như role nhưng viết hoa chữ đầu, dùng làm nhãn. */
   Role: (role: DirectRole, gender: KinshipGender) => string;
-  /** "Bố/mẹ – con", "Vợ chồng". */
   typeLabel: (type: "PARENT_CHILD" | "SPOUSE") => string;
-  /** "bố/mẹ" */
   parentWord: string;
-  /** "vợ/chồng" */
   spouseWord: string;
 };
 
@@ -67,7 +61,6 @@ export function useKinshipSettings() {
   });
 }
 
-/** Ghi kết quả của một thao tác (mọi API xưng hô đều trả lại toàn bộ cài đặt) vào cache. */
 export function useStoreKinshipSettings() {
   const client = useQueryClient();
   const { user } = useAuth();
@@ -80,7 +73,6 @@ export function useStoreKinshipSettings() {
 
 const EMPTY: KinshipOverrides = {};
 
-/** Bộ từ của tài khoản đang đăng nhập. Khách hoặc lúc đang tải thì dùng bộ mặc định (Bố / mẹ). */
 export function useKinshipTerms(): KinshipTerms {
   const { user } = useAuth();
   const settings = useKinshipSettings();
@@ -88,10 +80,6 @@ export function useKinshipTerms(): KinshipTerms {
   return useMemo(() => makeKinshipTerms(overrides), [overrides]);
 }
 
-/**
- * Xưng hô của "tôi" (hồ sơ gắn với tài khoản trong gia phả này) với từng người trong cây.
- * Chưa gắn hồ sơ thì không tính (linked = false, callOf luôn trả null).
- */
 export function useMyKinship(graph: FamilyTreeGraph | undefined) {
   const terms = useKinshipTerms();
   const meId = graph?.tree.myPersonId ?? null;
@@ -106,15 +94,10 @@ export function useMyKinship(graph: FamilyTreeGraph | undefined) {
     },
     [resolver, terms],
   );
-  /** Từ gọi chính người xem (khóa SELF), viết thường: mặc định "tôi". */
   const selfCall = terms.term("SELF");
   return { meId, linked: Boolean(resolver), callOf, selfCall };
 }
 
-/**
- * Nhãn người thân trong một gia phả: "Ba nuôi", "Vợ", "Chồng cũ", "Bạn đời · ly thân", "Con gái".
- * Giới tính "Khác" dùng từ trung tính. Chưa kết hôn thì gọi là bạn đời với mọi giới tính.
- */
 export function relativeRoleLabel(
   terms: KinshipTerms,
   relative: {

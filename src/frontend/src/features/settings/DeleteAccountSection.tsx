@@ -20,7 +20,6 @@ import {
 } from "../../lib/ui-classes";
 import { Field, PasswordInput } from "./ChangePasswordForm";
 
-/** Gõ "XÓA" (có dấu hay không dấu đều được) để xác nhận. */
 export const isDeleteConfirmation = (value: string) =>
   value
     .normalize("NFD")
@@ -38,7 +37,6 @@ const schemaFor = (method: AccountDeletionStatus["method"]) =>
   });
 type Input = z.infer<ReturnType<typeof schemaFor>>;
 
-/** Lỗi máy chủ thuộc ô mật khẩu / mã xác nhận. */
 const SECRET_ERRORS = new Set([
   "PASSWORD_INVALID",
   "PASSWORD_REQUIRED",
@@ -70,7 +68,6 @@ function Consequences() {
   );
 }
 
-/** Đếm ngược thời gian chờ gửi lại mã. */
 function useCountdown() {
   const [until, setUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -125,7 +122,6 @@ function DeleteAccountForm({
       notice.toast(`Đã gửi mã xác nhận tới ${email}`, "success");
     } catch (error) {
       if (error instanceof ApiError && error.code === "ACCOUNT_OWNS_TREES") onBlocked();
-      // Mã đã gửi chưa quá 60 giây (vd. bấm Hủy rồi mở lại form): mã cũ vẫn dùng được nên vẫn hiện ô nhập.
       if (error instanceof ApiError && error.code === "OTP_RESEND_TOO_SOON") setCodeSent(true);
       setFormError(error instanceof Error ? error.message : "Không gửi được mã xác nhận");
     } finally {
@@ -154,7 +150,6 @@ function DeleteAccountForm({
       if (code === "ACCOUNT_OWNS_TREES") onBlocked();
       return;
     }
-    // Máy chủ đã xóa cookie phiên. Gọi logout để xóa trạng thái đăng nhập trên trình duyệt.
     await logout().catch(() => undefined);
     navigate("/auth?mode=login", { replace: true });
     notice.toast("Tài khoản của bạn đã được xóa", "success");
@@ -224,10 +219,6 @@ function DeleteAccountForm({
   );
 }
 
-/**
- * Tự xóa tài khoản: ngay và vĩnh viễn. Trưởng họ phải xóa hết gia phả của mình trước (chưa có
- * chuyển quyền trưởng họ). Quản trị viên không tự xóa được.
- */
 export function DeleteAccountSection() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);

@@ -1,12 +1,7 @@
 import type { FaceBox } from "@family-tree/shared-types";
 
-/** Ô mặt cắt rộng hơn khung mặt chừng này lần, để thấy cả tóc và cằm. */
 export const CROP_PADDING = 1.6;
 
-/**
- * Cắt ô vuông quanh khuôn mặt bằng ảnh nền CSS (không tạo ảnh mới). `width`, `height` là kích thước
- * ảnh; không biết thì coi ảnh vuông. Trả về kích thước và vị trí ảnh nền cho ô `size` px.
- */
 export function faceCropStyle(box: FaceBox, width: number | null, height: number | null, size: number) {
   const w = width && width > 0 ? width : 1000;
   const h = height && height > 0 ? height : 1000;
@@ -21,7 +16,6 @@ export function faceCropStyle(box: FaceBox, width: number | null, height: number
   };
 }
 
-/** Khung mặt đặt chồng lên ảnh đang hiện (theo phần trăm), cho trình xem ảnh. */
 export const faceOverlayStyle = (box: FaceBox) => ({
   left: `${box.x * 100}%`,
   top: `${box.y * 100}%`,
@@ -29,10 +23,6 @@ export const faceOverlayStyle = (box: FaceBox) => ({
   height: `${box.h * 100}%`,
 });
 
-/**
- * Ô vuông quanh khuôn mặt đặt chồng lên ảnh (theo phần trăm), rộng hơn khung mặt một chút.
- * `width`, `height` là kích thước ảnh; không biết thì coi ảnh vuông.
- */
 export function faceSquareStyle(box: FaceBox, width: number | null, height: number | null, padding = 1.25) {
   const w = width && width > 0 ? width : 1000;
   const h = height && height > 0 ? height : 1000;

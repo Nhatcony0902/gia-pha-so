@@ -6,17 +6,10 @@ import { ChatSessionHost } from "../features/chatbot/ChatSession";
 import { FloatingChat } from "../features/chatbot/FloatingChat";
 import { useAuth } from "./providers/AuthProvider";
 
-/**
- * Khung ứng dụng. Đã đăng nhập: sidebar trái (desktop) hoặc thanh trên + ngăn kéo (điện thoại).
- * Khách: thanh trên đơn giản. Chiều cao thanh trên và độ rộng sidebar được đưa ra biến CSS
- * --app-header-h, --app-sidebar-w (styles.css) để các trang không phải biết khung nào đang dùng.
- */
 export function AppLayout() {
   const { user, isInitializing } = useAuth();
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
-  // Khách xem gia phả công khai: cùng khung sidebar như thành viên (menu chỉ còn các trang xem),
-  // không có Hỏi đáp AI.
   const onTree = useMatch("/trees/:treeId/*");
   if (!user && onTree && !isInitializing)
     return (
@@ -31,7 +24,6 @@ export function AppLayout() {
   if (!user)
     return (
       <div>
-        {/* Trang đăng nhập tự có logo và chiếm cả màn hình. */}
         {pathname !== "/auth" && <GuestTopBar />}
         <Outlet />
       </div>

@@ -24,10 +24,6 @@ import { DraftBadge, ProblemBadge } from "../drafts/DraftBadge";
 import { draftChangesOf, problemsById } from "../drafts/marks";
 import { useTreePersons } from "../drafts/view";
 
-/**
- * Một dòng: hồ sơ kèm cách "tôi" gọi người đó (chỉ có khi tài khoản đã gắn hồ sơ), và ngày mất
- * viết theo từng lịch (cột "Ngày mất (âm lịch)" và "Ngày mất (dương lịch)").
- */
 type MemberRow = PersonListItem & {
   kinship: string | null;
   deathLunar: string | null;
@@ -38,12 +34,9 @@ type Column = {
   key: Key;
   label: string;
   enumValues?: Array<[string, string]>;
-  /** Giá trị là PartialDate (hiện dạng 15/03/1920). */
   date?: boolean;
-  /** Ngày dương lịch dùng để sắp xếp cột ngày (cả hai cột ngày mất xếp theo ngày thật). */
   sortDate?: (row: MemberRow) => PartialDate | null;
   default?: boolean;
-  /** Luôn hiện, không bỏ chọn được. */
   locked?: boolean;
 };
 
@@ -54,21 +47,18 @@ const lunarDateText = (year: number, month: number | null, day: number | null, l
   return day === null ? `${monthText}/${year}` : `${pad2(day)}/${monthText}/${year}`;
 };
 
-/** Ngày mất dương lịch: nhập dương lịch, hoặc đổi từ âm lịch đủ ngày. Âm lịch thiếu ngày thì giữ nguyên kèm "âm lịch". */
 function deathSolarText(value: DeathDate | null): string | null {
   if (!value) return null;
   const exact = exactSolarDeath(value);
   return exact ? formatPartialDate(exact) : formatDeathDate(value);
 }
 
-/** Ngày mất dương lịch chính xác (null nếu là âm lịch thiếu ngày, không đổi được). */
 function exactSolarDeath(value: DeathDate): PartialDate | null {
   if (value.calendar === "SOLAR") return value.date;
   const solar = deathDateSolar(value);
   return solar?.day != null ? solar : null;
 }
 
-/** Ngày mất âm lịch: nhập âm lịch, hoặc đổi từ dương lịch đủ ngày. Dương lịch thiếu ngày thì giữ nguyên kèm "dương lịch". */
 function deathLunarText(value: DeathDate | null): string | null {
   if (!value) return null;
   if (value.calendar === "LUNAR")
@@ -80,7 +70,6 @@ function deathLunarText(value: DeathDate | null): string | null {
 
 const deathSortDate = (row: MemberRow) => deathDateSolar(row.deathDate);
 
-/** Thứ tự cột: thông tin hay dùng ở bên trái. */
 const allColumns: Column[] = [
   { key: "fullName", label: "Họ và tên", default: true, locked: true },
   { key: "kinship", label: "Bạn gọi là", default: true },
@@ -146,7 +135,6 @@ const format = (value: unknown, column: Column) => {
   if (column.date) return formatPartialDate(value as PartialDate) ?? "—";
   return String(value);
 };
-/** Giá trị để sắp xếp: ngày theo ngày thật, cột liệt kê theo chữ hiển thị, còn lại theo giá trị. */
 const sortValueOf = (row: MemberRow, column: Column) => {
   if (column.sortDate) return column.sortDate(row);
   const raw = valueOf(row, column.key);
@@ -154,7 +142,6 @@ const sortValueOf = (row: MemberRow, column: Column) => {
   return column.enumValues ? format(raw, column) : (raw as string | number | boolean);
 };
 
-/** Ô Excel của một cột: ngày đủ là ô ngày, chỉ có năm là ô số, còn lại là chữ. */
 function excelCell(row: MemberRow, column: Column): SheetCell {
   if (column.key === "birthDate") return partialDateCell(row.birthDate);
   if (column.key === "deathSolar" && row.deathDate) {
@@ -176,10 +163,6 @@ const normalizeSearch = (value: unknown) =>
     .toLocaleLowerCase("vi")
     .trim();
 
-/**
- * Sheet "Thành viên" của file Excel: mọi người, theo các cột `keys` (mặc định: cột hiển thị mặc
- * định). Không có cột "Bạn gọi là" vì giá trị đó phụ thuộc người xem.
- */
 export function memberSheet(persons: PersonListItem[], keys?: Key[]): SheetData {
   const chosen = allColumns.filter(
     (column) =>
@@ -192,7 +175,6 @@ export function memberSheet(persons: PersonListItem[], keys?: Key[]): SheetData 
       const row = toRow(person, null);
       return [
         index + 1,
-        // Người mới trong bản nháp chưa có mã số (0).
         person.code > 0 ? `#${person.code}` : "",
         ...chosen.map((column) => excelCell(row, column)),
       ];
@@ -213,9 +195,7 @@ export function MemberList({
   treeId: string;
   onSelectPerson: (id: string) => void;
   sidebarOpen: boolean;
-  /** Gắn hàm tạo sheet Excel: mọi người trong gia phả, chỉ gồm các cột đang bật. */
   exportRef?: MutableRefObject<(() => SheetData) | null>;
-  /** Cách "tôi" gọi từng người. Không truyền (chưa gắn hồ sơ) thì ẩn cột "Bạn gọi là". */
   kinshipOf?: (personId: string) => string | null;
 }) {
   const query = useTreePersons(treeId);
@@ -233,7 +213,6 @@ export function MemberList({
   const [visible, setVisible] = useState<Key[]>(
     columns.filter((column) => column.default).map((column) => column.key),
   );
-  /** Bật/tắt cột ngay khi tick. Ẩn cột thì bỏ luôn bộ lọc, sắp xếp của cột đó. */
   const applyVisible = (next: Key[]) => {
     const keys = [
       ...columns.filter((column) => column.locked).map((column) => column.key),
@@ -312,7 +291,6 @@ export function MemberList({
     const sorted = columns.find((column) => filters[column.key]?.sort);
     if (sorted) {
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
-      // Ô trống luôn ở cuối, dù tăng hay giảm dần.
       result.sort((left, right) =>
         sorted.sortDate
           ? compareForSort(sorted.sortDate(left), sorted.sortDate(right), direction, comparePartialDates)
@@ -357,7 +335,6 @@ export function MemberList({
                 <Columns3 size={17} /> Cột ({activeColumns.length}/{columns.length})
               </button>
               {open === "columns" && (
-                // Tick / bỏ tick là áp dụng ngay. Cột Họ và tên luôn hiện.
                 <div className="absolute top-full right-0 z-20 mt-2 flex max-h-96 w-72 flex-col rounded-xl border border-border-control bg-white p-2">
                   <div className="grid min-h-0 gap-1 overflow-auto">
                     <StyledCheckbox

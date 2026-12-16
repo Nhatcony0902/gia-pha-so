@@ -39,9 +39,7 @@ export class SubmitDraftDto {
 }
 
 export class PublishDraftDto extends SubmitDraftDto {
-  /** Đã xem và chấp nhận các cảnh báo quy tắc. */
   @IsOptional() @IsBoolean() acceptWarnings?: boolean;
-  /** Đã xem và chấp nhận ghi đè các trường người khác vừa sửa. */
   @IsOptional() @IsBoolean() acceptConflicts?: boolean;
 }
 
@@ -53,10 +51,6 @@ export class RemoveOpsDto {
   opIds!: string[];
 }
 
-/**
- * Bản nháp của tài khoản đang đăng nhập trên một gia phả. Các route soạn nhận đúng body như
- * route ghi thẳng tương ứng (thêm/sửa/xóa người, quan hệ, nhập từ tài liệu).
- */
 @Controller("trees/:treeId/draft")
 @UseGuards(JwtAuthGuard)
 export class ChangeSetsController {
@@ -139,7 +133,6 @@ export class ChangeSetsController {
     return this.drafts.importPeople(treeId, request.user.userId, body);
   }
 
-  /** Ghi bản nháp vào cây (tài khoản không cần duyệt). */
   @Post("publish")
   publish(
     @Param("treeId") treeId: string,
@@ -149,7 +142,6 @@ export class ChangeSetsController {
     return this.drafts.publish(treeId, request.user.userId, body);
   }
 
-  /** Gửi bản nháp cho trưởng họ duyệt (tài khoản cần duyệt). */
   @Post("submit")
   submit(
     @Param("treeId") treeId: string,
@@ -164,7 +156,6 @@ export class ChangeSetsController {
     return this.drafts.withdraw(treeId, request.user.userId);
   }
 
-  /** Bỏ một hay nhiều thay đổi khỏi bản nháp (kéo theo các thay đổi dựa trên chúng). */
   @Post("ops/remove")
   removeOps(
     @Param("treeId") treeId: string,

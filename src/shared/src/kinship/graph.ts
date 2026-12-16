@@ -10,10 +10,6 @@ type GraphEdge = {
   birthOrder?: number | null;
 };
 
-/**
- * Dựng đồ thị cho engine từ danh sách người và quan hệ (dạng API trả về: PARENT_CHILD đi từ bố/mẹ sang con).
- * So tuổi giống FamilyGraph ở backend: theo ngày sinh, thiếu thì theo thứ tự con của bố/mẹ chung.
- */
 export function buildKinshipGraph(
   persons: readonly GraphPerson[],
   edges: readonly GraphEdge[],

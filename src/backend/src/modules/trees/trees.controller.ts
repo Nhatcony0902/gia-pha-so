@@ -75,11 +75,6 @@ export class TreesController {
     return this.trees.persons(treeId, viewerId(request));
   }
 
-  /*
-   * Thêm, sửa, xóa người và quan hệ, nhập từ tài liệu: mọi thay đổi cây đi qua bản nháp
-   * (`/trees/:treeId/draft/...`), xuất bản hoặc được trưởng họ duyệt mới ghi vào cây. Các route
-   * ghi thẳng dưới đây chỉ còn báo DRAFT_REQUIRED (trừ sửa hồ sơ của chính mình).
-   */
   @Post(":treeId/persons")
   createPerson() {
     throw draftRequired();
@@ -141,7 +136,6 @@ export class TreesController {
     return this.trees.person(treeId, personId, viewerId(request));
   }
 
-  /** Chỉ sửa hồ sơ của chính mình (lưu vào trang cá nhân). Hồ sơ khác: qua bản nháp. */
   @Patch(":treeId/persons/:personId")
   updatePerson(
     @Param("treeId") treeId: string,
@@ -157,7 +151,6 @@ export class TreesController {
     throw draftRequired();
   }
 
-  /** Chữ ký tải ảnh đại diện. Ảnh, file trong hồ sơ: `/trees/:treeId/persons/:personId/assets`. */
   @Post(":treeId/persons/:personId/uploads/signature")
   uploadSignature(
     @Param("treeId") treeId: string,

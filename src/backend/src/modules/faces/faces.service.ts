@@ -20,7 +20,6 @@ import { FaceWorkerService } from "./face-worker.service.js";
 import { DEFAULT_THRESHOLDS, clusterFaces, groupSuggestion } from "./face-matching.js";
 import { FaceStore } from "./face-store.js";
 
-/** Công cụ nhận diện của một câu hỏi chatbot (ảnh đã nằm trong closure). */
 export type ChatFaceTool = {
   identify(signal?: AbortSignal): Promise<
     Array<{ position: "trái" | "giữa" | "phải"; personId: string | null; confident: boolean }>
@@ -28,10 +27,8 @@ export type ChatFaceTool = {
   photos(personIds: string[]): Promise<ChatPhotoRef[]>;
 };
 
-/** Số ảnh tối đa hiện cho mỗi người chatbot nhận ra. */
 export const CHAT_PHOTOS_PER_PERSON = 6;
 
-/** Số mặt chưa xác nhận tối đa mỗi lần tải: đủ cho một phiên duyệt, không tải quá nhiều. */
 const PENDING_LIMIT = 400;
 const PERSON_PHOTOS_LIMIT = 300;
 
@@ -40,7 +37,6 @@ const faceNotFound = () =>
 const personNotFound = () =>
   new NotFoundException({ code: "PERSON_NOT_FOUND", message: "Không tìm thấy thành viên trong gia phả" });
 
-/** Ảnh Cloudinary: bản nhỏ hơn cho ô mặt cắt. Ảnh khác giữ nguyên. */
 export function faceImageUrl(url: string) {
   return url.includes("res.cloudinary.com/") && url.includes("/image/upload/")
     ? url.replace("/image/upload/", "/image/upload/c_limit,w_1200,h_1200,q_auto,f_auto/")
@@ -76,17 +72,11 @@ const itemOf = (row: FaceRow): FaceReviewItem => ({
   image: { id: row.asset.id, url: faceImageUrl(row.asset.url), width: row.asset.width, height: row.asset.height },
 });
 
-/** Người còn trong gia phả (có mã số); người đã rời gia phả thì coi như không có. */
 const inTree = (names: Map<string, LinkedPerson>, personId: string | null) => {
   const person = personId ? names.get(personId) : undefined;
   return person?.code ? person : null;
 };
 
-/**
- * Xem và duyệt khuôn mặt. Mọi người xem được gia phả xem được các nhóm khuôn mặt; chỉ trưởng họ
- * xác nhận, gán, gỡ. Không mặt nào tự gắn người: gợi ý chờ trưởng họ xác nhận. Mọi truy vấn lọc theo
- * quyền xem tư liệu của kho (`listed`): ảnh hồ sơ đang ẩn và ảnh của sự kiện Riêng tư không hiện.
- */
 @Injectable()
 export class FacesService {
   private readonly logger = new Logger(FacesService.name);
@@ -130,7 +120,6 @@ export class FacesService {
       ...placed.map((row) => row.personId),
     ]);
 
-    // Nhóm: các mặt giống nhau, cộng các mặt cùng được gợi ý một người.
     const ids = pending.map((row) => row.id);
     const pairs = await this.store.similarPairs(treeId, ids, this.clusterThreshold);
     const firstBySuggestion = new Map<string, string>();
@@ -152,10 +141,8 @@ export class FacesService {
       );
       return { id: members[0]!, faces: rows.map(itemOf), suggested: suggestedId ? names.get(suggestedId)! : null };
     });
-    // Nhóm có gợi ý trước, rồi nhóm nhiều mặt trước.
     groups.sort((a, b) => Number(Boolean(b.suggested)) - Number(Boolean(a.suggested)) || b.faces.length - a.faces.length);
 
-    // Mỗi người một nhóm: ảnh đại diện là mặt to nhất.
     const byPerson = new Map<string, FaceRow[]>();
     for (const row of placed) {
       const list = byPerson.get(row.personId!);
@@ -184,7 +171,6 @@ export class FacesService {
     };
   }
 
-  /** Mặt chưa xác nhận của gia phả trong `faceIds`, ảnh còn hiện trong kho. */
   private async pendingFaces(context: Awaited<ReturnType<FacesService["ownerContext"]>>, faceIds: string[]) {
     const faces = await this.prisma.faceDetection.findMany({
       where: {
@@ -199,7 +185,6 @@ export class FacesService {
     return faces;
   }
 
-  /** Xác nhận một nhóm là một người. Ảnh đã có mặt của người này thì bỏ qua mặt đó. */
   async assignMany(treeId: string, userId: string, faceIds: string[], personId: string): Promise<FaceAssignResponse> {
     const context = await this.ownerContext(treeId, userId);
     if (!context.access.inTree(personId)) throw personNotFound();
@@ -226,12 +211,10 @@ export class FacesService {
         taken.add(face.assetId);
       }
     }
-    // Gắn, gỡ khuôn mặt không ghi vào lịch sử phân quyền.
     this.worker.requestRematch(treeId);
     return { assigned, skipped: new Set(faceIds).size - assigned };
   }
 
-  /** Gợi ý sai: bỏ gợi ý của cả nhóm, các mặt vẫn chờ xác nhận và không bị gợi ý lại tự động. */
   async reject(treeId: string, userId: string, faceIds: string[]) {
     const context = await this.ownerContext(treeId, userId);
     const faces = await this.pendingFaces(context, faceIds);
@@ -242,7 +225,6 @@ export class FacesService {
     return { success: true as const };
   }
 
-  /** Bỏ qua cả nhóm (người ngoài họ, mặt không cần theo dõi): không hiện để duyệt nữa. */
   async ignore(treeId: string, userId: string, faceIds: string[]) {
     const context = await this.ownerContext(treeId, userId);
     const faces = await this.pendingFaces(context, faceIds);
@@ -253,10 +235,6 @@ export class FacesService {
     return { success: true as const };
   }
 
-  /**
-   * Bỏ một mặt khỏi người đã xác nhận: mặt về chưa duyệt và được nhận diện lại ngay với các mẫu còn
-   * lại, nên nằm trong "Chưa xác định" (có thể vẫn được gợi ý đúng người cũ).
-   */
   async unassign(treeId: string, userId: string, faceId: string) {
     const context = await this.ownerContext(treeId, userId);
     const face = await this.prisma.faceDetection.findFirst({
@@ -271,16 +249,12 @@ export class FacesService {
     try {
       await this.worker.faceProcessor?.rematchTree(treeId, [face.assetId]);
     } catch (error) {
-      // Mặt vẫn ở "Chưa xác định"; lượt so khớp nền bên dưới sẽ thử lại.
       this.logger.warn(`Không nhận diện lại được mặt ${face.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
     this.worker.requestRematch(treeId);
     return { success: true as const };
   }
 
-  // ── Chatbot ───────────────────────────────────────────────────────────────
-
-  /** Công cụ nhận diện cho một câu hỏi có ảnh. Null nếu máy chủ chưa có face-service. Ảnh không được lưu. */
   chatTool(treeId: string, userId: string, image: Buffer): ChatFaceTool | null {
     const processor = this.worker.faceProcessor;
     if (!processor) return null;
@@ -295,7 +269,6 @@ export class FacesService {
     };
   }
 
-  /** Ảnh có mặt đã xác nhận của từng người, trong các ảnh người hỏi được xem. Mới trước. */
   async chatPhotos(treeId: string, userId: string, personIds: string[], perPerson = CHAT_PHOTOS_PER_PERSON) {
     if (!personIds.length) return [];
     const context = await this.assets.treeContext(treeId, userId);
@@ -336,10 +309,6 @@ export class FacesService {
     };
   }
 
-  /**
-   * Ảnh đã lưu trong lịch sử chat: tính lại đường dẫn và quyền xem. Ảnh đã xóa, bị ẩn hoặc mặt đã
-   * gỡ khỏi người đó thì bỏ.
-   */
   async resolveChatPhotos(treeId: string, userId: string, refs: Array<{ assetId: string; personId: string }>) {
     if (!refs.length) return [];
     const context = await this.assets.treeContext(treeId, userId);
@@ -362,7 +331,6 @@ export class FacesService {
     });
   }
 
-  /** Mặt đã xác nhận trong một ảnh, cho người xem được ảnh. */
   async assetFaces(treeId: string, userId: string | null, assetId: string): Promise<AssetFacesResponse> {
     const context = await this.assets.treeContext(treeId, userId, true);
     await this.assets.visibleAsset(context, assetId);
@@ -380,7 +348,6 @@ export class FacesService {
     };
   }
 
-  /** Ảnh có mặt đã xác nhận của một người, trong các ảnh người xem được xem. */
   async personFaces(treeId: string, userId: string | null, personId: string): Promise<PersonFacesResponse> {
     const context = await this.assets.treeContext(treeId, userId, true);
     if (!context.access.inTree(personId)) throw personNotFound();

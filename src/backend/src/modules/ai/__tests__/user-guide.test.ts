@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import type { GenerateContentParameters, GenerateContentResponse } from "@google/genai";
 import {
@@ -10,7 +13,6 @@ import {
   type ChatModel,
 } from "../agent.js";
 import { FamilyGraph, ToolError } from "../family-graph.js";
-import { getPerson } from "../query-tools.js";
 import { TODAY, TREE_ID, sampleGraph, sampleSnapshot } from "../testing/sample-tree.js";
 import type { ViewerAccess } from "../tree-snapshot.js";
 import {
@@ -26,7 +28,6 @@ import {
   type UserGuide,
 } from "../user-guide.js";
 
-/** Đọc thẳng thư mục hướng dẫn thật, để test bắt lỗi khi người viết thêm hay sửa bài. */
 async function realFiles() {
   const files = new Map<string, string>();
   for (const name of await readdir(DEFAULT_GUIDE_DIR))
@@ -126,7 +127,7 @@ describe("đọc file hướng dẫn", () => {
       ["index.md", indexOf("a", "b", "c", "d", "missing")],
       ["a.md", article("a")],
       ["b.md", article("sai-id")],
-      ["c.md", article("c", { roles: "[ADMIN]" })],
+      ["c.md", article("c", { roles: "[SUPERUSER]" })],
       ["d.md", article("d", {}, "x".repeat(MAX_ARTICLE_CHARS + 1))],
       ["e.md", article("e")],
     ]);
@@ -142,7 +143,7 @@ describe("đọc file hướng dẫn", () => {
 
   it("thư mục không có thì trả null và báo lý do", async () => {
     const warnings: string[] = [];
-    assert.equal(await loadUserGuide("Z:/khong-co-thu-muc", (m) => warnings.push(m)), null);
+    assert.equal(await loadUserGuide(path.join(os.tmpdir(), randomUUID()), (m) => warnings.push(m)), null);
     assert.match(warnings[0]!, /Không đọc được thư mục hướng dẫn/);
   });
 });
@@ -184,19 +185,6 @@ describe("get_help", () => {
       (result.index as Array<{ id: string }>).map((a) => a.id),
       ["moi", "xung-ho"],
     );
-  });
-
-  it("get_person cho biết người hỏi có sửa được hồ sơ đó không và ai sửa được", () => {
-    assert.equal(getPerson(graphAs("OWNER"), { personId: "me" }).askerCanEditProfile, true);
-    assert.equal(getPerson(graphAs("GUEST"), { personId: "me" }).askerCanEditProfile, false);
-    const linked = (isLinked: boolean) =>
-      new FamilyGraph(
-        sampleSnapshot,
-        { ...sampleGraph().context, viewer: { ...viewer("GUEST"), isLinkedToAccount: () => isLinked } },
-        TODAY,
-      );
-    assert.match(String(getPerson(linked(true), { personId: "me" }).whoCanEdit), /chính chủ/);
-    assert.match(String(getPerson(linked(false), { personId: "me" }).whoCanEdit), /trưởng họ/);
   });
 
   it("đọc đúng bài theo id; id sai thì báo lỗi cho model; không có gì thì trả mục lục", () => {

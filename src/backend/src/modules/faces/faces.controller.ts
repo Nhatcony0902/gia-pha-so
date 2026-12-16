@@ -6,11 +6,9 @@ import { FacesService } from "./faces.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/** Chỉ rõ kiểu DTO (chạy bằng tsx không có decorator metadata). */
 const valid = (expectedType: new () => object) =>
   new ValidationPipe({ expectedType, whitelist: true, transform: true });
 
-/** Khuôn mặt: mọi người xem được gia phả thì xem; chỉ trưởng họ xác nhận, gán, gỡ. */
 @Controller("trees/:treeId/faces")
 @UseGuards(JwtAuthGuard)
 export class FacesController {
@@ -54,7 +52,6 @@ export class FacesController {
   }
 }
 
-/** Mặt đã xác nhận trong một ảnh, và ảnh có mặt một người: cho mọi người xem được ảnh. */
 @Controller("trees/:treeId")
 @UseGuards(JwtAuthGuard)
 export class FaceViewsController {

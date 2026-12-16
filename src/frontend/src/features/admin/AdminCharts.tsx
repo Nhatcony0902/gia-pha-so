@@ -5,12 +5,6 @@ import { Select } from "../../components/ui/Select";
 import { surfaceCardClass } from "../../lib/ui-classes";
 import { chartMax, formatNumber } from "./format";
 
-/**
- * Biểu đồ của trang Tổng quan, vẽ bằng SVG / CSS (không dùng thư viện). Mỗi biểu đồ có màu riêng
- * để dễ nhận ra; màu cảnh báo (bị khóa, lỗi) lấy từ biến trạng thái của theme. Mỗi biểu đồ có
- * bảng ẩn cho trình đọc màn hình.
- */
-
 export const CHART_COLORS = {
   teal: "#3f8f7f",
   indigo: "#5c74b8",
@@ -23,16 +17,8 @@ export const CHART_COLORS = {
   muted: "var(--color-neutral-650)",
 } as const;
 
-/**
- * `grid-cols-[minmax(0,1fr)]`: cột của thẻ không nở theo nội dung (mặc định cột lưới rộng bằng
- * nội dung dài nhất, ví dụ hàng nhãn trục không xuống dòng, làm thẻ tràn sang thẻ bên cạnh).
- */
 const chartCardClass = `${surfaceCardClass} grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 p-4`;
 
-/**
- * Lưới biểu đồ tự xếp: mỗi biểu đồ cần ít nhất `minWidth` px; không đủ chỗ cho hai biểu đồ thì
- * xuống một biểu đồ một hàng. Dùng làm `style.gridTemplateColumns`.
- */
 export const chartGridColumns = (minWidth: number) =>
   `repeat(auto-fit, minmax(min(100%, ${Math.ceil(minWidth)}px), 1fr))`;
 
@@ -45,7 +31,6 @@ function ChartHeader({ title, aside }: { title: string; aside?: ReactNode }) {
   );
 }
 
-/** Chú thích: ô màu + tên (+ số). */
 function Legend({ items }: { items: Array<{ label: string; color: string; value?: string }> }) {
   return (
     <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-ink-muted" aria-hidden>
@@ -60,7 +45,6 @@ function Legend({ items }: { items: Array<{ label: string; color: string; value?
   );
 }
 
-/** Bảng ẩn: bảng bỏ qua height 1px của sr-only nên phải bọc trong div để không đẩy dài trang. */
 function ScreenReaderTable({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
   return (
     <div className="sr-only">
@@ -90,17 +74,11 @@ function ScreenReaderTable({ caption, head, rows }: { caption: string; head: str
   );
 }
 
-// ── Biểu đồ tròn ────────────────────────────────────────────────────────────
-
 export type DonutSegment = { key: string; label: string; value: number; color: string };
 
 const RADIUS = 48;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-/**
- * Biểu đồ tròn (vành khuyên) cơ cấu một tổng. Vòng ở trên, tổng ở giữa; chú thích ở dưới chiếm cả
- * bề ngang thẻ (tên, giá trị, phần trăm) để tên không bị cắt khi thẻ hẹp.
- */
 export function DonutChart({
   title,
   segments,
@@ -176,8 +154,6 @@ export function DonutChart({
   );
 }
 
-// ── Chọn khoảng thời gian (dùng chung cho mọi biểu đồ xu hướng) ─────────────
-
 export const TREND_RANGE_OPTIONS: Array<{ value: AdminTrendRange; label: string; description: string }> = [
   { value: "7d", label: "7 ngày", description: "7 ngày qua, theo ngày" },
   { value: "30d", label: "30 ngày", description: "30 ngày qua, theo ngày" },
@@ -186,7 +162,6 @@ export const TREND_RANGE_OPTIONS: Array<{ value: AdminTrendRange; label: string;
   { value: "all", label: "Tất cả", description: "Từ khi có tài khoản đầu tiên, theo năm" },
 ];
 
-/** Dropdown chọn khoảng thời gian (dùng Select chung của ứng dụng). Cách chia cột ghi ở góc từng biểu đồ. */
 export function TrendRangeSelect({
   value,
   onChange,
@@ -210,26 +185,17 @@ export function TrendRangeSelect({
   );
 }
 
-// ── Biểu đồ cột theo thời gian ──────────────────────────────────────────────
-
 type Bucket = { key: string; label: string };
 
 const barHeight = (value: number, max: number) => (value ? Math.max(3, (value / max) * 100) : 0);
 
-/** Ghi nhãn trục cho mỗi `step` cột: đủ mọi cột khi ít cột, còn lại khoảng 7 mốc. */
 const axisStep = (count: number) => (count <= 13 ? 1 : Math.ceil(count / 7));
 
-/** Bề rộng ước lượng (px) của chữ nhỏ trên biểu đồ: nhãn trục 0.65rem, số trên cột 0.6rem. */
 const AXIS_CHAR_PX = 6.5;
 const VALUE_CHAR_PX = 6;
-/** Khoảng cách giữa hai cột (gap-0.5) và phần đệm hai bên thẻ (p-4 + viền). */
 const COLUMN_GAP_PX = 2;
 const CARD_PADDING_PX = 34;
 
-/**
- * Bề rộng tối thiểu (px) của vùng vẽ để nhãn trục và số trên cột không chồng lên nhau:
- * mỗi cột đủ rộng cho số dài nhất và cho phần nhãn trục của nó.
- */
 export function timePlotMinWidth(buckets: Bucket[], longestValueChars: number) {
   if (!buckets.length) return 0;
   const step = axisStep(buckets.length);
@@ -238,10 +204,8 @@ export function timePlotMinWidth(buckets: Bucket[], longestValueChars: number) {
   return buckets.length * (perColumn + COLUMN_GAP_PX);
 }
 
-/** Bề rộng tối thiểu (px) của cả thẻ biểu đồ có vùng vẽ rộng `plotWidth`. */
 export const timeChartMinWidth = (plotWidth: number) => plotWidth + CARD_PADDING_PX;
 
-/** Nhãn trục ngang: cách đều theo `axisStep` và luôn có cột cuối. */
 function TimeAxis({ buckets }: { buckets: Bucket[] }) {
   const step = axisStep(buckets.length);
   return (
@@ -255,10 +219,6 @@ function TimeAxis({ buckets }: { buckets: Bucket[] }) {
   );
 }
 
-/**
- * Vùng vẽ (cột + trục). Hẹp hơn `minWidth` (điện thoại) thì cuộn ngang bên trong thẻ, không đẩy
- * thẻ rộng ra.
- */
 function Plot({ minWidth, children }: { minWidth: number; children: ReactNode }) {
   return (
     <div className="overflow-x-auto">
@@ -269,10 +229,6 @@ function Plot({ minWidth, children }: { minWidth: number; children: ReactNode })
   );
 }
 
-/**
- * Một cột: thanh (một màu hoặc chồng nhiều phần) và số ở đỉnh. Số ghi gọn (`label`) vì cột có thể
- * hẹp; giá trị đủ có trong tooltip.
- */
 function Column({
   height,
   label,
@@ -301,10 +257,6 @@ function Column({
   );
 }
 
-/**
- * Biểu đồ cột theo thời gian, một màu riêng cho mỗi biểu đồ. Có chú thích (tên số liệu + tổng),
- * số trên mỗi cột khác 0. `format`: giá trị đủ (tooltip, tổng); `formatShort`: số trên cột.
- */
 export function TimeBarChart({
   title,
   seriesLabel,
@@ -322,7 +274,6 @@ export function TimeBarChart({
   buckets: Bucket[];
   values: number[];
   rangeText: string;
-  /** Bề rộng tối thiểu của vùng vẽ (timePlotMinWidth), dùng chung cho các biểu đồ cùng lưới. */
   plotMinWidth: number;
   format?: (value: number) => string;
   formatShort?: (value: number) => string;
@@ -362,7 +313,6 @@ export function TimeBarChart({
 
 export type StackSeries<K extends string> = { key: K; label: string; color: string };
 
-/** Cột chồng theo thời gian: mỗi cột chia theo nhóm, số trên cột là tổng các nhóm. */
 export function StackedTimeChart<K extends string>({
   title,
   series,
@@ -423,7 +373,6 @@ export function StackedTimeChart<K extends string>({
   );
 }
 
-/** Thanh ngang nhiều phần (ví dụ 👍 / 👎) đặt trong thẻ số. Chưa có dữ liệu thì để trống. */
 export function SplitBar({ parts, label }: { parts: Array<{ value: number; color: string }>; label: string }) {
   const total = parts.reduce((sum, part) => sum + part.value, 0);
   return (

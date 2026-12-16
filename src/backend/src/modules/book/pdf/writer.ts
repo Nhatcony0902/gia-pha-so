@@ -2,7 +2,6 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import type { BookPaperSize } from "@family-tree/shared-types";
 
-/** Màu lấy từ bảng màu giao diện web (styles.css) để cuốn sách cùng tông với ứng dụng. */
 export const COLORS = {
   ink: "#18332e",
   inkSoft: "#36584e",
@@ -30,10 +29,8 @@ const fontPath = (file: string) =>
 
 export const MARGIN = { top: 62, bottom: 58, left: 58, right: 58 };
 
-/** Khoảng cách thêm giữa các dòng chữ (point): đoạn văn và các dòng thông tin trong hồ sơ. */
 export const LINE_GAP = { body: 4, field: 3 } as const;
 
-/** Khổ giấy dọc (rộng × cao) tính bằng point, theo ISO 216 và khổ giấy Mỹ. */
 export const PAPER_SIZES: Record<BookPaperSize, [number, number]> = {
   A4: [595.28, 841.89],
   A3: [841.89, 1190.55],
@@ -46,7 +43,6 @@ export type TocItem = {
   destination: string;
 };
 
-/** Bọc PDFKit: trang dọc/ngang, tiêu đề mục, mục lục, đầu trang và số trang. */
 export class PdfWriter {
   readonly doc: PDFKit.PDFDocument;
   readonly toc: TocItem[] = [];
@@ -74,7 +70,6 @@ export class PdfWriter {
     this.doc.registerFont(FONT.italic, fontPath("NotoSerif-Italic.ttf"));
   }
 
-  /** Số trang hiện tại, đếm từ 1 (trang bìa là trang 1). */
   get pageNumber() {
     return this.doc.bufferedPageRange().count;
   }
@@ -113,7 +108,6 @@ export class PdfWriter {
     this.doc.y = this.doc.page.margins.top;
   }
 
-  /** Sang trang mới nếu không còn đủ chỗ cho khối cao `height`. */
   ensureSpace(height: number) {
     if (this.doc.y + height > this.bottom) this.portraitPage();
   }
@@ -124,7 +118,6 @@ export class PdfWriter {
     return name;
   }
 
-  /** Ghi một mục vào mục lục và bookmark của PDF, trỏ tới vị trí hiện tại. */
   mark(title: string, level: 1 | 2) {
     const destination = this.destination();
     this.toc.push({ title, level, page: this.pageNumber, destination });
@@ -132,7 +125,6 @@ export class PdfWriter {
     else (this.outlineParent ?? this.doc.outline).addItem(title);
   }
 
-  /** Mở một phần lớn của cuốn sách ở trang mới. */
   sectionTitle(title: string, options: { landscape?: boolean } = {}) {
     if (options.landscape) this.landscapePage();
     else this.portraitPage();
@@ -185,7 +177,6 @@ export class PdfWriter {
     }
   }
 
-  /** Danh sách gạch đầu dòng, mỗi ý một đoạn. */
   bullets(items: string[]) {
     const indent = 16;
     for (const item of items) {
@@ -203,7 +194,6 @@ export class PdfWriter {
     this.doc.x = this.left;
   }
 
-  /** Chữ thường kèm nhãn đậm phía trước: "Sinh: 12/03/1905". */
   labeled(
     label: string,
     value: string,
@@ -245,7 +235,6 @@ export class PdfWriter {
       .stroke();
   }
 
-  /** Vẽ chữ không làm PDFKit tự sang trang (dùng cho đầu trang, chân trang). */
   fixedText(
     text: string,
     x: number,
@@ -258,7 +247,6 @@ export class PdfWriter {
     this.doc.page.margins = margins;
   }
 
-  /** Điền mục lục vào các trang đã chừa sẵn. */
   renderToc(firstPage: number, pageCount: number) {
     let page = firstPage;
     this.doc.switchToPage(page - 1);
@@ -297,7 +285,6 @@ export class PdfWriter {
     }
   }
 
-  /** Đầu trang (tên cuốn sách), ngày xuất và số trang ở mọi trang trừ trang bìa. */
   decoratePages(runningTitle: string, exportedLabel: string) {
     const { count } = this.doc.bufferedPageRange();
     for (let index = 1; index < count; index++) {

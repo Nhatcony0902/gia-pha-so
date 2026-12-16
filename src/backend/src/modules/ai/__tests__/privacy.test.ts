@@ -19,10 +19,6 @@ import {
   type ViewerAccess,
 } from "../tree-snapshot.js";
 
-/**
- * Hàng Person như Prisma trả về (cột ngày tách rời, có privateFields). Chú Lộc đặt Riêng tư
- * nghề nghiệp, tiểu sử và ngày sinh; anh Hùng chỉ có số điện thoại, địa chỉ Riêng tư (mặc định).
- */
 const rows = [
   {
     id: P.loc,
@@ -66,7 +62,6 @@ const rows = [
   },
 ];
 
-/** Prisma giả, chỉ đủ cho loadTreeSnapshot. */
 const fakePrisma = {
   familyTree: { findUniqueOrThrow: async () => ({ name: "Lê Đình (mẫu)" }) },
   person: { findMany: async () => structuredClone(rows) },
@@ -106,7 +101,6 @@ describe("loadTreeSnapshot: xóa trường Riêng tư theo người hỏi", () =
     assert.equal(loc.biography, "Từng đi bộ đội ở Trường Sơn.");
     assert.deepEqual(loc.birthDate, { year: 1950, month: 3, day: 2 });
     assert.equal(loc.canSeePrivate, true);
-    // quyền tính riêng từng người
     assert.equal(hung.canSeePrivate, false);
   });
 
@@ -124,7 +118,6 @@ describe("thông tin gửi cho model", () => {
     assert.deepEqual(loc.hiddenPrivateFields, ["Ngày sinh", "Nghề nghiệp", "Tiểu sử"]);
     assert.equal(loc.born, null);
     assert.equal(loc.age, null);
-    // số điện thoại, địa chỉ không có trong dữ liệu chatbot nên không cần nhắc
     const hung = graph.summary(graph.person(P.hung));
     assert.equal("hiddenPrivateFields" in hung, false);
   });
@@ -231,7 +224,6 @@ describe("viewerFromAccess: dùng đúng quy tắc TreeAccess.canEditProfile", (
     canContributeArchive: false,
     canExport: false,
   });
-  /** Minh đã liên kết tài khoản u-minh; Phúc liên kết u-phuc. */
   const mapped = new Map([
     [P.minh, "u-minh"],
     [P.phuc, "u-phuc"],

@@ -40,13 +40,11 @@ import {
 import { fetchImages, printableImageUrl } from "./images.js";
 import { renderBook, type BookTreeInfo } from "./pdf/render-book.js";
 
-/** Trên mức này PDF quá dày và tạo lâu, chặn cả tiến trình API. */
 export const BOOK_MAX_PERSONS = 3000;
 
 const AVATAR_TRANSFORM = "w_240,h_300,c_fill,g_face,f_jpg,q_80";
 const COVER_TRANSFORM = "w_1200,h_900,c_limit,f_jpg,q_85";
 
-/** Chỉ chọn trường được in. Liên hệ, địa chỉ và ghi chú nội bộ không bao giờ được tải. */
 const personSelect = {
   id: true,
   fullName: true,
@@ -110,7 +108,6 @@ const toBookFile = (row: FileRow): BookFile => ({
   includePhotos: row.includePhotos,
 });
 
-/** Tên file tải về: bản không dấu cho `filename`, bản có dấu cho `filename*`. */
 export function bookFileName(name: string) {
   const slug = normalizeText(name)
     .replace(/[^a-z0-9]+/g, "-")
@@ -120,7 +117,6 @@ export function bookFileName(name: string) {
   return { ascii: `${slug || "gia-pha"}.pdf`, unicode: `${unicode}.pdf` };
 }
 
-/** Có gì để in ở phần lời giới thiệu và quy ước. */
 const contentFlags = (tree: BookTreeInfo) => ({
   intro: Boolean(
     tree.description?.trim() ||
@@ -134,13 +130,11 @@ const contentFlags = (tree: BookTreeInfo) => ({
 export class BookService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    /** Bộ xưng hô của người tạo sách. Không có (test) thì dùng chuẩn Bố / mẹ. */
     @Optional()
     @Inject(KinshipService)
     private readonly kinship?: KinshipService,
   ) {}
 
-  /** Mọi thành viên của gia phả được xem và tải. Người ngoài nhận 404 để không lộ gia phả. */
   private async access(treeId: string, userId: string) {
     const tree = await this.prisma.familyTree.findFirst({
       where: { id: treeId, memberships: { some: { userId } } },
@@ -163,7 +157,6 @@ export class BookService {
     return { tree, isAdmin: tree.memberships[0]?.role === "OWNER" };
   }
 
-  /** Chỉ trưởng họ được tạo và xoá bản gia phả, vì file được lưu lại cho cả dòng họ. */
   private async manage(treeId: string, userId: string) {
     const access = await this.access(treeId, userId);
     if (!access.isAdmin)
@@ -196,7 +189,6 @@ export class BookService {
         },
       }),
     ]);
-    // Cuốn gia phả dùng chung cho cả dòng họ: trường Riêng tư không bao giờ được in.
     return {
       treeId,
       treeName,
@@ -205,7 +197,6 @@ export class BookService {
     };
   }
 
-  /** Mô hình toàn họ, null nếu gia phả chưa có ai. */
   private model(snapshot: BookSnapshot) {
     try {
       return new BookModel(snapshot, { rootPersonId: null });
@@ -247,7 +238,6 @@ export class BookService {
     };
   }
 
-  /** Tạo cuốn gia phả PDF, lưu lên Cloudinary và ghi vào danh sách bản đã tạo. */
   async createFile(
     treeId: string,
     userId: string,
@@ -272,7 +262,6 @@ export class BookService {
         code: "BOOK_TOO_LARGE",
         message: `Gia phả có ${model.members.length} người, vượt giới hạn ${BOOK_MAX_PERSONS} người mỗi lần xuất.`,
       });
-    // Phần không có dữ liệu thì bỏ qua, giữ nguyên thứ tự người dùng chọn.
     const available = new Set(availableSections(model, contentFlags(tree)));
     const sections = body.sections.filter((section) => available.has(section));
     if (!sections.length)
@@ -333,7 +322,6 @@ export class BookService {
       });
       return toBookFile(row);
     } catch (error) {
-      // Không ghi được vào danh sách thì xoá file vừa tải lên để không bỏ sót file mồ côi.
       await destroyPrivateFile(cloudinary, uploaded.publicId).catch(() => {});
       throw error;
     }

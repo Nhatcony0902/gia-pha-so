@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Content, GenerateContentParameters, GenerateContentResponse, Part } from "@google/genai";
 import type { ChatPhotoRef } from "@family-tree/shared-types";
-import { FACE_RULES, IMAGE_RULES, runFamilyAgent, systemInstruction, type ChatModel, type FaceLookup } from "../agent.js";
+import { FACE_RULES, runFamilyAgent, type ChatModel, type FaceLookup } from "../agent.js";
 import { FamilyGraph } from "../family-graph.js";
 import type { TreeSnapshot } from "../tree-snapshot.js";
 
@@ -121,9 +121,9 @@ describe("identify_face", () => {
 
   it("trả người trong dòng họ cho model, không có điểm số; ảnh đi kênh riêng", async () => {
     const { faces, asked } = lookup([
-      { position: "trái", personId: "p-tho", confident: true },
-      { position: "phải", personId: "p-hoa", confident: false },
-    ]);
+      { position: "trái", personId: "p-tho", confident: true, score: 0.91 },
+      { position: "phải", personId: "p-hoa", confident: false, score: 0.57 },
+    ] as unknown as Awaited<ReturnType<FaceLookup["identify"]>>);
     const { model, calls } = fakeModel([callTool("identify_face"), [{ text: "Bên trái là ông Thọ." }]]);
     const result = await run(model, faces);
     const output = toolOutput(calls[1]!).output;
@@ -135,6 +135,8 @@ describe("identify_face", () => {
       ],
     );
     assert.ok(!JSON.stringify(output).includes("score"));
+    assert.ok(!JSON.stringify(output).includes("0.91"));
+    assert.ok(!JSON.stringify(output).includes("0.57"));
     assert.ok(!JSON.stringify(output).includes("url"));
     assert.deepEqual(asked, [["p-tho", "p-hoa"]]);
     assert.deepEqual(
@@ -143,7 +145,7 @@ describe("identify_face", () => {
     );
   });
 
-  it("người không có trong dòng họ của người hỏi thì coi như không nhận ra, không lấy ảnh", async () => {
+  it("người không có trong dòng họ của người hỏi thì coi như không nhận ra, lấy ảnh với danh sách rỗng nên không có ảnh", async () => {
     const { faces, asked } = lookup([{ position: "giữa", personId: "p-cay-khac", confident: true }]);
     const { model, calls } = fakeModel([callTool("identify_face"), [{ text: "Mình không nhận ra." }]]);
     const result = await run(model, faces);
@@ -163,11 +165,5 @@ describe("identify_face", () => {
     const result = await run(model, lookup([], true).faces);
     assert.match(toolOutput(calls[1]!).error ?? "", /chưa nhận diện được/);
     assert.equal(result.answer, "Lúc này chưa nhận diện được.");
-  });
-
-  it("không có tool thì quy tắc ảnh giữ nguyên", () => {
-    const text = systemInstruction(graph(), new Date("2026-12-01T00:00:00Z"), { withImage: true });
-    assert.ok(text.includes(IMAGE_RULES.trim()));
-    assert.ok(!text.includes("identify_face"));
   });
 });

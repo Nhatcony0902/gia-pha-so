@@ -32,7 +32,6 @@ export const kindIcon: Record<AssetKind, LucideIcon> = {
   LINK: Link2,
 };
 
-/** Ba nhóm loại tư liệu trên trang Kho lưu trữ. */
 export const kindGroupLabel: Record<AssetKindGroup, string> = {
   MEDIA: "Ảnh/video",
   DOCUMENT: "Tài liệu",
@@ -57,7 +56,6 @@ export const sourceIcon: Record<AssetSource, LucideIcon> = {
   PROFILE: UserRound,
 };
 
-/** Biểu tượng theo định dạng tài liệu. */
 export function documentIcon(format: string | null): LucideIcon {
   if (!format) return FileText;
   if (["xls", "xlsx", "ods", "csv"].includes(format)) return FileSpreadsheet;
@@ -91,7 +89,6 @@ const shortDate = new Intl.DateTimeFormat("vi-VN", {
 
 export const formatShortDate = (value: string) => shortDate.format(new Date(value));
 
-/** Khóa ngày theo giờ địa phương (YYYY-MM-DD). */
 export function localDayKey(value: string | Date) {
   const date = typeof value === "string" ? new Date(value) : value;
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -100,7 +97,6 @@ export function localDayKey(value: string | Date) {
 
 export type GroupBy = "day" | "month" | "year";
 
-/** Gom tư liệu theo ngày, tháng hoặc năm (danh sách đã sắp xếp sẵn). */
 export function groupAssets(assets: ArchiveAsset[], by: GroupBy) {
   const groups: Array<{ key: string; label: string; assets: ArchiveAsset[] }> = [];
   for (const asset of assets) {
@@ -136,29 +132,24 @@ function dayLabel(date: Date) {
   return dayFormat.format(date);
 }
 
-/** Mốc ISO đầu ngày (giờ địa phương) của một ngày YYYY-MM-DD. */
 export const startOfDayIso = (day: string) =>
   new Date(`${day}T00:00:00`).toISOString();
 
-/** Mốc ISO đầu ngày hôm sau, dùng làm cận trên (không tính) khi lọc. */
 export const endOfDayIso = (day: string) => {
   const date = new Date(`${day}T00:00:00`);
   date.setDate(date.getDate() + 1);
   return date.toISOString();
 };
 
-/** Ngày YYYY-MM-DD → ISO giữa trưa giờ địa phương, để đổi múi giờ không lệch ngày. */
 export const dayToIso = (day: string) =>
   day ? new Date(`${day}T12:00:00`).toISOString() : null;
 
-/** Tên hiển thị của tư liệu. */
 export function assetTitle(asset: ArchiveAsset) {
   if (asset.title) return asset.title;
   if (asset.kind === "LINK") return asset.link?.host ?? "Liên kết";
   return kindLabel[asset.kind];
 }
 
-/** Tư liệu có xem được ngay trong trang (không phải tải về). */
 export const canPreview = (asset: ArchiveAsset) =>
   asset.kind === "IMAGE" ||
   asset.kind === "VIDEO" ||

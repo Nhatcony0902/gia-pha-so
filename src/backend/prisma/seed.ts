@@ -16,18 +16,8 @@ import { seedScenarioTrees } from "./seed-data/scenario-trees.js";
 import { seedSystem } from "./seed-data/system.js";
 import { seedUsers } from "./seed-data/users.js";
 import { seedWorkflows } from "./seed-data/workflows.js";
+import { normalizeAllTreeOrders } from "../src/modules/trees/normalize-orders.js";
 
-/**
- * Dữ liệu mẫu để demo và test. Mô tả cho tester: docs/test-data/seed-data.md.
- * - Danh mục loại quan hệ, tài khoản `admin@example.com` (quản trị viên hệ thống, trưởng họ của
- *   Hoàng gia Anh). Họ Lê Đình (bộ câu hỏi đánh giá chatbot) do thành viên Lê Đình Hùng làm trưởng họ.
- * - Tài khoản đủ trạng thái, Cây mẫu A/B/C của bộ test case, các gia phả theo kịch bản, cây lớn,
- *   lời mời, yêu cầu duyệt, bản nháp, lịch sử, sự kiện, tư liệu, thông báo, nhật ký, chatbot.
- * Mật khẩu: abcd1234 (các tài khoản `@test.vn` của bộ test case: GiaPha2026).
- * Mọi bản ghi có id cố định `seed-...`: chạy lại seed thì ghi đè đúng bản ghi đó, không tạo trùng.
- * Quản trị viên chỉ được tạo ở đây; giao diện không cấp được quyền ADMIN. Hai vai trò độc lập:
- * ADMIN là vai trò hệ thống, còn quyền trưởng họ đến từ Membership của từng gia phả.
- */
 const prisma = new PrismaClient();
 const ADMIN_ID = "seed-user-admin";
 
@@ -94,6 +84,10 @@ async function main() {
   await step("Lời mời, yêu cầu duyệt, bản nháp, lịch sử", () => seedWorkflows(env));
   await step("Thông báo, email, nhật ký, xưng hô, chatbot", () => seedSystem(env));
   await step("Khuôn mặt họ Lê Đình", () => seedLeDinhFaces(prisma));
+  await step("Thứ tự con và lần kết hôn liền số", async () => {
+    const reports = await normalizeAllTreeOrders(prisma, { apply: true, audit: false });
+    return `${reports.reduce((sum, report) => sum + report.changed, 0)} quan hệ được đánh lại số`;
+  });
 }
 
 main()

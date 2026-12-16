@@ -8,10 +8,6 @@ import {
   type RecognitionLike,
 } from "./voice";
 
-/**
- * Nói vào một ô nhập: bấm để nghe, chữ hiện dần vào ô (ghép sau chữ đang có), ngừng nói thì tự
- * dừng. Không tự gửi: người dùng xem lại, sửa tên nghe nhầm rồi mới gửi.
- */
 export function useVoiceInput({
   value,
   onChange,
@@ -42,7 +38,6 @@ export function useVoiceInput({
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
-    // Chữ đã có trong ô lúc bắt đầu nói: phần nói được ghép sau.
     const base = valueRef.current;
     recognition.onresult = (event) => {
       const { final, interim } = transcriptOf(event);
@@ -68,7 +63,6 @@ export function useVoiceInput({
     else start();
   }, [start, stop]);
 
-  // Rời ô (đóng khung, đổi trang) thì ngừng nghe ngay.
   useEffect(() => () => recognitionRef.current?.abort(), []);
 
   return {

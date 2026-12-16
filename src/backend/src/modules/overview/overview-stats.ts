@@ -11,8 +11,6 @@ import {
   yearsBetween,
 } from "@family-tree/shared-types/person";
 
-/** Thống kê và ngày giỗ sắp tới của một dòng họ. Hàm thuần trên ảnh chụp dòng họ. */
-
 export type OverviewPerson = TreeSnapshot["persons"][number];
 
 export type OverviewSnapshot = Omit<TreeSnapshot, "persons"> & {
@@ -20,12 +18,9 @@ export type OverviewSnapshot = Omit<TreeSnapshot, "persons"> & {
 };
 
 const DAY_MS = 86_400_000;
-/** Một năm âm lịch dài nhất (có tháng nhuận) là 385 ngày: cửa sổ này luôn chứa lần giỗ kế tiếp. */
 export const ANNIVERSARY_WINDOW_DAYS = 385;
-/** Số ngày giỗ và số sự kiện sắp tới hiện ở trang Tổng quan. */
 export const UPCOMING_LIMIT = 3;
 const MAX_REASONABLE_AGE = 130;
-/** Nhóm cao nhất của tháp tuổi: gộp từ 90 tuổi trở lên. */
 const AGE_GROUP_MAX = 90;
 
 const average = (values: number[]) =>
@@ -38,8 +33,7 @@ const average = (values: number[]) =>
       }
     : null;
 
-const isDeceased = (person: OverviewPerson) =>
-  person.isDeceased || Boolean(person.deathDate);
+const isDeceased = (person: OverviewPerson) => person.isDeceased;
 
 const graphOf = (snapshot: OverviewSnapshot) =>
   new FamilyGraph(snapshot, {
@@ -48,7 +42,6 @@ const graphOf = (snapshot: OverviewSnapshot) =>
     mePersonId: null,
   });
 
-/** Các nhóm con chung cha mẹ: khóa là danh sách id cha mẹ đã sắp xếp. */
 function familySizes(snapshot: OverviewSnapshot) {
   const ids = new Set(snapshot.persons.map((person) => person.id));
   const parentsOf = new Map<string, string[]>();
@@ -98,8 +91,6 @@ export function treeStats(
       byDecade.set(decade, (byDecade.get(decade) ?? 0) + 1);
     }
   }
-  // yearsBetween trả null khi ngày sau trước ngày đầu (dữ liệu sai hoặc sinh sau hôm nay).
-  // Ngày mất âm lịch đổi ra dương lịch để so với ngày sinh.
   const lifespans = persons.flatMap((person) => {
     const died = deathDateSolar(person.deathDate);
     if (!isDeceased(person) || !person.birthDate || !died) return [];
@@ -114,8 +105,6 @@ export function treeStats(
     const age = yearsBetween(person.birthDate, today);
     return age !== null && age <= MAX_REASONABLE_AGE ? [{ person, age }] : [];
   });
-  // Người sinh chắc chắn sớm hơn thì lớn tuổi hơn; ngày sinh chồng nhau ("1945" và "01/1945")
-  // thì so theo số tuổi tròn.
   const oldest = ages.reduce<(typeof ages)[number] | null>((best, entry) => {
     if (!best) return entry;
     const [mine, theirs] = [entry.person.birthDate!, best.person.birthDate!];
@@ -206,7 +195,6 @@ export function founder(snapshot: OverviewSnapshot) {
 const utcDay = (year: number, month: number, day: number) =>
   Date.UTC(year, month - 1, day);
 
-/** Hôm nay theo giờ Việt Nam. */
 export function todayInVietnam(now = new Date()) {
   const local = new Date(now.getTime() + 7 * 3_600_000);
   return {
@@ -216,7 +204,6 @@ export function todayInVietnam(now = new Date()) {
   };
 }
 
-/** Các ngày giỗ (âm lịch) rơi vào `windowDays` ngày tới, gần nhất trước. */
 export function upcomingAnniversaries(
   snapshot: OverviewSnapshot,
   now = new Date(),
@@ -231,7 +218,6 @@ export function upcomingAnniversaries(
     if (!isDeceased(person)) continue;
     const lunar = lunarAnniversaryOf(person);
     if (!lunar) continue;
-    // Ngày giỗ năm âm lịch nay đã qua thì lấy của năm sau.
     for (const year of [lunarYear, lunarYear + 1]) {
       const solar = anniversaryInYear(lunar.day, lunar.month, year);
       const daysLeft = Math.round(

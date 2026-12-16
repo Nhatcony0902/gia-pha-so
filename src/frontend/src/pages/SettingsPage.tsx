@@ -38,7 +38,6 @@ function Section({ title, Icon, children }: { title: string; Icon: LucideIcon; c
   );
 }
 
-/** Thẻ chọn theme: hình thu nhỏ giao diện bằng màu của chính theme đó. */
 function ThemeOption({
   id,
   label,
@@ -172,7 +171,6 @@ function AccountTab() {
   );
 }
 
-/** Cài đặt của tài khoản: giao diện (theme) và tài khoản (liên kết hồ sơ, đổi mật khẩu, xóa tài khoản). */
 export function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get("tab") === "account" ? "account" : "appearance";

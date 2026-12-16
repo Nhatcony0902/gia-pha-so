@@ -8,16 +8,11 @@ import {
 
 const DEFAULT_SMTP_HOST = "127.0.0.1";
 
-/** Che bớt email trong log: "an.le@example.com" thành "a***@example.com". */
 export const maskEmail = (email: string) => {
   const [local = "", domain = ""] = email.split("@");
   return `${local.slice(0, 1)}***@${domain}`;
 };
 
-/**
- * Gửi email qua SMTP ngay trong request. Chỉ dùng cho email người dùng đang chờ và cần biết ngay
- * nếu lỗi (mã OTP, lời mời). Email khác xếp hàng qua `MailOutboxService` để được gửi lại khi lỗi.
- */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);

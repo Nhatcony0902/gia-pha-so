@@ -7,7 +7,6 @@ export type FamilyJunctionNodeData = {
 
 export type FamilyJunctionFlowNode = Node<FamilyJunctionNodeData, "junction">;
 
-/** Điểm nối vô hình. Đường đi vào từ phía cha mẹ, đi ra về phía các con (xuống dưới hoặc sang phải). */
 export function FamilyJunctionNode(_: NodeProps<FamilyJunctionFlowNode>) {
   const { horizontal } = useDiagramContext();
   return (

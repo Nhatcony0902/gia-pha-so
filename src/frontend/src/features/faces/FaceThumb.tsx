@@ -1,7 +1,6 @@
 import type { FaceBox, FaceImage } from "@family-tree/shared-types";
 import { faceCropStyle } from "./face-crop";
 
-/** Ô tròn chỉ có khuôn mặt, cắt từ ảnh gốc. */
 export function FaceThumb({
   box,
   image,
@@ -11,7 +10,6 @@ export function FaceThumb({
   box: FaceBox;
   image: FaceImage;
   size?: number;
-  /** Cho trình đọc màn hình và chú thích khi rê chuột. */
   label?: string;
 }) {
   return (

@@ -9,17 +9,13 @@ export type SelectOption<T extends string> = {
   label: string;
   description?: string;
   icon?: LucideIcon;
-  /** Ảnh đại diện (tài khoản) thay cho icon, dùng cho danh sách người. */
   avatar?: { name: string; src?: string | null };
-  /** Mã số hồ sơ "#12" trước tên. */
   code?: number | null;
 };
 
-/** Nhãn hiển thị: "#12 Nguyễn Văn A" khi có mã số. */
 const labelOf = <T extends string>(option: SelectOption<T>) =>
   option.code ? `#${option.code} ${option.label}` : option.label;
 
-/** Ảnh đại diện hoặc icon ở đầu một lựa chọn. */
 function OptionLead<T extends string>({ option }: { option: SelectOption<T> }) {
   if (option.avatar)
     return <Avatar name={option.avatar.name} src={option.avatar.src} size="xs" className="shrink-0" />;
@@ -27,10 +23,6 @@ function OptionLead<T extends string>({ option }: { option: SelectOption<T> }) {
   return Icon ? <Icon size={16} className="shrink-0 text-ink-muted" /> : null;
 }
 
-/**
- * Dropdown tự vẽ thay cho <select>: có icon, mô tả, điều khiển bằng bàn phím.
- * `inline`: vẽ ngay dưới nút thay vì qua portal (dùng trong popup tự đóng khi bấm ra ngoài).
- */
 export function Select<T extends string>({
   value,
   options,
@@ -45,16 +37,11 @@ export function Select<T extends string>({
   value: T;
   options: SelectOption<T>[];
   onChange: (value: T) => void;
-  /** Nhãn cho trình đọc màn hình. */
   label: string;
   className?: string;
   disabled?: boolean;
   inline?: boolean;
   size?: "sm" | "md";
-  /**
-   * Chữ trên nút khi `value` không khớp lựa chọn nào (ô làm một thao tác, ví dụ "Chuyển album").
-   * Không nằm trong danh sách. Không có thì nút hiện lựa chọn đầu tiên.
-   */
   placeholder?: { label: string; icon?: LucideIcon };
 }) {
   const { open, setOpen, anchorRef, panelRef, style } = usePopover();
@@ -91,7 +78,6 @@ export function Select<T extends string>({
       setOpen(false);
     } else if (event.key === "Tab") setOpen(false);
   };
-  // Danh sách người: chữ vừa phải, không in đậm.
   const people = options.some((option) => option.avatar);
   const labelClass = people ? "font-normal" : "font-semibold";
 

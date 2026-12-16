@@ -83,7 +83,6 @@ describe("kiểm tra đối tượng thuộc dòng họ", () => {
         where: { treeId_personId: { treeId: TREE_ID, personId: P.khang } },
         select: { person: { select: { fullName: true, isDeceased: true } } },
       },
-      // Không gồm sự kiện ngày sinh, ngày mất tự tạo (có thể Riêng tư).
       { where: { id: "e-x", treeId: TREE_ID, milestone: null }, select: { title: true } },
     ]);
   });

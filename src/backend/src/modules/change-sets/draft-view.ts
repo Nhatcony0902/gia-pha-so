@@ -13,12 +13,6 @@ import { TreeGraph } from "../access/tree-graph.js";
 import type { EdgeShape } from "./ops.js";
 import type { OverlayPerson, OverlayResult } from "./overlay.js";
 
-/**
- * Đổi cây đã chồng bản nháp sang các kiểu API (nút cây, dòng danh sách, quan hệ), ẩn trường
- * Riêng tư như khi đọc cây thật. Hàm thuần.
- */
-
-/** Trường hồ sơ (dạng API) thuộc từng khóa Riêng tư. */
 const PRIVATE_SHAPE_FIELDS: Record<string, readonly string[]> = {
   birthDate: ["birthDate"],
   birthPlace: ["birthPlace"],
@@ -34,7 +28,6 @@ const PRIVATE_SHAPE_FIELDS: Record<string, readonly string[]> = {
   notes: ["notes"],
 };
 
-/** Hồ sơ đã bỏ giá trị các trường Riêng tư (trừ khi người xem được thấy). */
 export function visibleProfile(person: OverlayPerson, canSee: boolean): OverlayPerson {
   if (canSee) return person;
   const copy: Record<string, unknown> = { ...person };
@@ -100,7 +93,6 @@ export function toEdge(edge: EdgeShape): PrimitiveRelationship {
   };
 }
 
-/** Cây trong bộ nhớ sau khi áp bản nháp (không gồm người, quan hệ sẽ xóa). */
 export const overlayGraph = (overlay: Pick<OverlayResult, "persons" | "edges">) =>
   new TreeGraph(
     overlay.persons.keys(),
@@ -111,14 +103,9 @@ export const overlayGraph = (overlay: Pick<OverlayResult, "persons" | "edges">) 
     })),
   );
 
-/** Quyền của người xem tính trên cây đã chồng bản nháp (thêm con cho người mới được). */
 export const overlayAccess = (access: TreeAccess, overlay: Pick<OverlayResult, "persons" | "edges">) =>
   new TreeAccess(access.membership, overlayGraph(overlay), access.grants, access.mapped, access.mappedHere);
 
-/**
- * Bố mẹ và các gia đình (vợ/chồng hoặc người có con chung, kèm các con) của một người trên cây
- * đã chồng bản nháp, như trang hồ sơ của cây thật.
- */
 export function familiesOf(
   personId: string,
   persons: Map<string, OverlayPerson>,

@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/**
- * Vị trí cố định cho popover mở từ một nút. Vẽ qua portal nên không bị cắt bởi hộp thoại
- * có thanh cuộn; tự lật lên trên khi bên dưới không đủ chỗ.
- */
 export function usePopover(maxHeight = 320, panelWidth?: number) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement | null>(null);
@@ -17,7 +13,6 @@ export function usePopover(maxHeight = 320, panelWidth?: number) {
     const below = window.innerHeight - rect.bottom - 8;
     const above = rect.top - 8;
     const flip = below < Math.min(maxHeight, 220) && above > below;
-    // Có bề rộng riêng thì canh mép phải theo nút (nút thường nằm bên phải header).
     const width = panelWidth ? Math.min(panelWidth, window.innerWidth - 16) : rect.width;
     const left = panelWidth ? rect.right - width : rect.left;
     setStyle({

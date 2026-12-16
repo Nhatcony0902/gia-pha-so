@@ -97,7 +97,6 @@ import {
 const pageHeaderClass = "z-3 border-b border-border-default bg-surface-soft px-5";
 const dialogTitleClass = "m-0 flex items-center gap-2 font-display text-lg font-semibold";
 
-/** Nhãn công tắc kèm icon giống icon quyền trong danh sách tài khoản. */
 function SwitchLabel({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -117,7 +116,6 @@ const tone = {
   plain: "bg-neutral-100 text-ink-soft",
 };
 
-/** Icon và màu của từng loại việc trong lịch sử phân quyền. Câu mô tả ở `auditSentence`. */
 const actionMeta: Record<string, { icon: LucideIcon; tone: string }> = {
   GRANT_ADDED: { icon: GitBranchPlus, tone: tone.add },
   GRANT_REMOVED: { icon: GitBranch, tone: tone.remove },
@@ -132,7 +130,6 @@ const actionMeta: Record<string, { icon: LucideIcon; tone: string }> = {
   PROFILE_SYNCED: { icon: UserCog, tone: tone.add },
   MEMBER_LINKED: { icon: Link2, tone: tone.add },
   MEMBER_JOINED: { icon: UserPlus, tone: tone.add },
-  AI_SETTINGS_UPDATED: { icon: ShieldCheck, tone: tone.wait },
   MEMBER_UNLINKED: { icon: Unlink, tone: tone.remove },
   MEMBER_REMOVED: { icon: UserMinus, tone: tone.remove },
   MEMBER_LEFT: { icon: UserMinus, tone: tone.plain },
@@ -152,7 +149,6 @@ const requestKindLabel: Record<string, string> = {
 };
 const fallbackAction = { icon: History, tone: tone.plain };
 
-/** Một dòng thay đổi cài đặt quy tắc: "Tên quy tắc: Cảnh báo → Áp dụng" hoặc "Tuổi thọ tối đa: 120 → 110". */
 function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
   const level = (value: unknown) => {
     const known = readRuleLevel(value);
@@ -165,7 +161,6 @@ function ruleChangeText(change: { key: string; from: unknown; to: unknown }) {
     ? `${meta.label}: ${String(change.from)} → ${String(change.to)} ${meta.unit}`
     : `${change.key}: ${String(change.from)} → ${String(change.to)}`;
 }
-/** Lý do hệ thống tự làm. Lý do không cần giải thích (vd. dọn quyền mặc định cũ) thì không hiện. */
 const reasonLabel: Record<string, string> = {
   GRANTOR_LOST_SCOPE: "Tự thu hồi vì người giao không còn quản lý nhánh này",
 };
@@ -177,16 +172,6 @@ const tabs: Array<{ value: Tab; label: string; Icon: LucideIcon }> = [
   { value: "history", label: "Lịch sử", Icon: History },
 ];
 
-/**
- * Phân quyền & liên kết, bố cục giống trang Yêu cầu chỉnh sửa, mỗi phần một thẻ:
- * - Thẻ Yêu cầu phân quyền: trưởng họ thấy yêu cầu chờ duyệt, người khác thấy yêu cầu của mình
- *   (`?request=…` mở từ thông báo: cuộn tới và tô viền).
- * - Thẻ hai tab: Phân quyền (chế độ xem gia phả, danh sách tài khoản, lọc theo tên và vai trò
- *   ngay trong thẻ) và Lịch sử (`?tab=history`, chỉ trưởng họ; thanh trượt ngày bên phải).
- *   Đường dẫn cũ `?view=requests` mở tab Lịch sử.
- * Trưởng họ: mọi tài khoản, mọi nhánh, quyền tạo sự kiện, chế độ xem, lịch sử.
- * Người quản lý nhánh: giao tiếp các nhánh con trong nhánh của mình.
- */
 export function PermissionsPage() {
   const { treeId = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -211,14 +196,12 @@ export function PermissionsPage() {
     queryFn: () => getDelegation(treeId),
     enabled: Boolean(graph.data) && !isOwner && canDelegate,
   });
-  // Lịch sử chỉ trưởng họ xem được; người khác luôn ở tab Phân quyền.
   const tab: Tab =
     isOwner && (params.get("tab") === "history" || params.get("view") === "requests")
       ? "history"
       : "access";
   const go = (next: Tab) =>
     setParams(next === "history" ? { tab: next } : {}, { replace: true });
-  // Lịch sử phân quyền tải ở cấp trang để thanh trượt ngày bên phải dùng chung ngày của các dòng.
   const auditLog = useQuery({
     queryKey: ["audit", treeId],
     queryFn: () => getAuditLog(treeId),
@@ -305,7 +288,6 @@ export function PermissionsPage() {
           <Share2 size={16} /> Mời qua email
         </button>
       </PageBreadcrumbBar>
-      {/* Nội dung giữa, thanh trượt ngày của lịch sử sát phải (giống trang Yêu cầu chỉnh sửa). */}
       <div className="grid items-start lg:grid-cols-[minmax(0,1fr)_3.5rem]">
         <div className="mx-auto grid w-full max-w-[56rem] min-w-0 gap-6 px-4 py-6 lg:px-6">
           <AccessRequestsSection
@@ -487,13 +469,11 @@ export function PermissionsPage() {
   );
 }
 
-/** Các quyền bật/tắt của một tài khoản, hiện bằng icon (quản lý nhánh hiện riêng bằng tên nhánh). */
 const permissionItems: Array<{
   key: string;
   icon: LucideIcon;
   label: string;
   on: (member: TreeMember) => boolean;
-  /** Màu khi bật: quyền thêm (xanh) hay hạn chế (vàng). */
   onTone: string;
 }> = [
   { key: "event", icon: CalendarPlus, label: "Tạo sự kiện", on: (m) => m.canCreateEvent, onTone: tone.grant },
@@ -502,12 +482,7 @@ const permissionItems: Array<{
   { key: "approval", icon: ClipboardCheck, label: "Cần trưởng họ duyệt", on: (m) => m.requiresApproval, onTone: tone.wait },
 ];
 
-/**
- * Mỗi quyền một dòng: icon và tên quyền. Đang bật thì icon tô màu; đang tắt thì icon mờ có gạch
- * chéo và tên quyền bị gạch ngang.
- */
 function PermissionList({ member }: { member: TreeMember }) {
-  // Trưởng họ có mọi quyền (giá trị lưu trong membership có thể chưa bật) và không bao giờ cần duyệt.
   const owner = member.role === "OWNER";
   const items = owner ? permissionItems.filter((item) => item.key !== "approval") : permissionItems;
   return (
@@ -539,10 +514,6 @@ function PermissionList({ member }: { member: TreeMember }) {
   );
 }
 
-/**
- * Một tài khoản: bên trái email, hồ sơ liên kết, nhánh quản lý (mỗi mục một dòng); bên phải mỗi
- * quyền một dòng. Thay đổi nằm trong popup chỉnh sửa.
- */
 function MemberRow({
   member,
   nodesById,
@@ -622,17 +593,12 @@ function MemberRow({
           <Pencil size={17} />
         </button>
       ) : (
-        // Giữ chỗ bằng cỡ nút sửa để cột quyền các tài khoản thẳng hàng.
         <span className="size-8 shrink-0" aria-hidden="true" />
       )}
     </article>
   );
 }
 
-/**
- * Popup chỉnh quyền của một tài khoản. Quyền sửa theo bản nháp và gửi một lần khi bấm Lưu.
- * Gỡ liên kết và gỡ khỏi gia phả là thao tác riêng, có xác nhận, thực hiện ngay.
- */
 function MemberEditDialog({
   treeId,
   member,
@@ -651,7 +617,6 @@ function MemberEditDialog({
   nodesById: NodeMap;
   descendants: Descendants;
   delegable: Set<string>;
-  /** Người xem đang bị bật chế độ duyệt: thay đổi quyền thành yêu cầu chờ trưởng họ duyệt. */
   viewerRequiresApproval: boolean;
   onClose: () => void;
 }) {
@@ -673,7 +638,6 @@ function MemberEditDialog({
   };
   const visibleGrants = member.grants.filter((grant) => !removed.has(grant.id));
   const roots = [...visibleGrants.map((grant) => grant.person.id), ...added];
-  /** Người đã nằm trong một nhánh đang quản lý: không cần giao thêm nhánh con của họ. */
   const covered = new Set(roots.flatMap((root) => [root, ...descendants(root)]));
   const choices = persons
     .filter((person) => delegable.has(person.id) && !covered.has(person.id))
@@ -686,7 +650,6 @@ function MemberEditDialog({
     (isOwner && canExport !== member.canExport) ||
     approvalChanged;
 
-  /** Chọn là thêm luôn. Nhánh con của nhánh vừa thêm bị bỏ vì đã nằm trong nhánh cha. */
   const addBranch = (personId: string) => {
     if (!personId) return;
     const inside = descendants(personId);
@@ -754,7 +717,6 @@ function MemberEditDialog({
     onError: (error) => notice.alert("Không thể gỡ", errorMessage(error)),
   });
   const busy = save.isPending || unlink.isPending || remove.isPending;
-  /** Đóng (nút ✕, Hủy, Esc, bấm ra ngoài) là bỏ luôn thay đổi chưa lưu, không hỏi lại. */
   const close = () => {
     if (busy) return;
     onClose();
@@ -874,7 +836,6 @@ function MemberEditDialog({
             <h3 className={dialogTitleClass}>
               <ShieldCheck size={18} className="text-accent-deep" /> Quyền khác
             </h3>
-            {/* Hai quyền một hàng. */}
             <div className="grid gap-2 sm:grid-cols-2">
               {isOwner && (
                 <Switch
@@ -992,11 +953,6 @@ function MemberEditDialog({
   );
 }
 
-/**
- * Thẻ Yêu cầu phân quyền, bố cục giống thẻ Yêu cầu chỉnh sửa. Trưởng họ thấy yêu cầu chờ duyệt
- * để duyệt hoặc từ chối; người khác thấy các yêu cầu mình đã gửi (cả đã xử lý) và rút lại được
- * khi còn chờ.
- */
 function AccessRequestsSection({
   treeId,
   isOwner,
@@ -1004,7 +960,6 @@ function AccessRequestsSection({
 }: {
   treeId: string;
   isOwner: boolean;
-  /** Yêu cầu mở từ thông báo (`?request=`): cuộn tới và tô viền. */
   highlighted: string | null;
 }) {
   const requests = useAccessRequests(treeId);
@@ -1083,7 +1038,6 @@ function AccountAction({
   );
 }
 
-/** Chế độ xem gia phả (riêng tư / công khai), nằm đầu mục Phân quyền. */
 function VisibilityOptions({
   treeId,
   visibility,
@@ -1147,7 +1101,6 @@ function VisibilityOptions({
   ];
   return (
     <div className="mb-2 grid gap-3">
-      {/* Cùng kiểu thẻ chọn ở trang Xuất gia phả, Xuất ảnh: viền nhấn và nền kem khi đang chọn. */}
       <div role="radiogroup" aria-label="Chế độ xem gia phả" className="grid gap-3 sm:grid-cols-2">
         {options.map(({ value, icon: Icon, title, description }) => {
           const active = visibility === value;
@@ -1200,10 +1153,6 @@ function VisibilityOptions({
   );
 }
 
-/**
- * Tab Lịch sử: lịch sử phân quyền theo ngày, mới nhất trước. Mỗi dòng có `data-post-index` (thứ
- * tự trong `entries`) để thanh trượt ngày bên phải biết đang xem tới đâu và nhảy tới.
- */
 function AuditList({
   treeId,
   nodesById,
@@ -1257,14 +1206,9 @@ function AuditList({
   );
 }
 
-/** Hồ sơ theo mã số (tài khoản chỉ có mã hồ sơ đang liên kết). */
 const nodeByCode = (nodesById: NodeMap, code: number | null | undefined) =>
   code ? [...nodesById.values()].find((node) => node.code === code) : undefined;
 
-/**
- * Tên tài khoản kèm mã số hồ sơ đang liên kết ("#5 Lê Văn B"). Hồ sơ còn trong gia phả thì
- * dẫn tới hồ sơ, giống tên người trong lịch sử thay đổi.
- */
 function AccountName({
   treeId,
   user,
@@ -1289,7 +1233,6 @@ function AccountName({
   );
 }
 
-/** Câu mô tả một việc trong lịch sử phân quyền: "Giao nhánh #12 A cho #5 B". */
 function auditSentence(
   treeId: string,
   entry: AuditLogEntry,
@@ -1350,8 +1293,6 @@ function auditSentence(
       return <>Tham gia gia phả, liên kết hồ sơ {person}</>;
     case "MEMBER_JOINED":
       return <>Tham gia gia phả với vai trò Khách</>;
-    case "AI_SETTINGS_UPDATED":
-      return <>Đổi cài đặt trợ lý AI</>;
     case "MEMBER_UNLINKED":
       return entry.targetUser && entry.targetUser.id !== entry.actor?.id ? (
         <>Gỡ liên kết {target} khỏi hồ sơ {person}</>
@@ -1426,7 +1367,6 @@ function AuditRow({
   treeId: string;
   entry: AuditLogEntry;
   nodesById: NodeMap;
-  /** Thứ tự trong cả lịch sử, cho thanh trượt ngày. */
   index: number;
   last: boolean;
 }) {

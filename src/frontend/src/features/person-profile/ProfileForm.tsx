@@ -40,9 +40,6 @@ import {
   Moon,
   Sun,
   Venus,
-  Check,
-  LoaderCircle,
-  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
@@ -63,25 +60,13 @@ import {
   surfaceCardClass,
 } from "../../lib/ui-classes";
 
-/**
- * Form hồ sơ người, dùng chung cho trang thành viên trong gia phả và trang cá nhân của tài khoản.
- * Năm nhóm: thông tin cơ bản, thông tin khi đã mất (chỉ hiện khi đã mất), liên hệ, tiểu sử.
- * Ảnh đại diện do trang chứa form quản lý. `toProfileForm` và `toProfilePayload` đổi qua lại với API.
- */
-
-/**
- * Ngày đang nhập: ba ô năm, tháng, ngày (chuỗi để giữ đúng thứ người dùng gõ). Nhập năm trước,
- * rồi tháng, rồi ngày. Chỉ có năm thì là "chỉ năm", có năm và tháng thì là "năm và tháng".
- */
 export type DateFormValue = { year: string; month: string; day: string };
 
-/** Ngày mất: như ngày sinh, kèm lịch (âm hoặc dương) và tháng nhuận (âm lịch). */
 export type DeathFormValue = DateFormValue & { calendar: DeathCalendar; leap: boolean };
 
 export type ProfileFormState = {
   fullName: string;
   preferredName: string;
-  /** Rỗng khi chưa chọn: giới tính không có giá trị mặc định. */
   gender: Gender | "";
   isDeceased: boolean;
   birthDate: DateFormValue;
@@ -95,14 +80,8 @@ export type ProfileFormState = {
   phone: string;
   email: string;
   address: string;
-  /** Vị trí của địa chỉ trên bản đồ (không bắt buộc). */
   addressLocation: GeoPoint | null;
   biography: string;
-  /**
-   * Đã dùng bản AI viết cho ô tiểu sử của một thành viên (LMS-015): lưu thì gắn nhãn "AI tạo".
-   * Không đặt là không đổi nhãn đang có.
-   */
-  biographyAiGenerated?: boolean;
   notes: string;
   avatarUrl: string | null;
   avatarPublicId: string | null;
@@ -132,7 +111,6 @@ export type SectionId = "basic" | "death" | "contact" | "story";
 
 type Section = { id: SectionId; title: string; fields: Field[] };
 
-/** Trường chọn được Công khai/Riêng tư ứng với một ô của form. Không có thì luôn công khai. */
 const PRIVACY_OF: Record<string, PersonPrivacyField> = {
   birthDate: "birthDate",
   birthPlace: "birthPlace",
@@ -150,7 +128,6 @@ const PRIVACY_OF: Record<string, PersonPrivacyField> = {
 
 const REQUIRED = new Set(["fullName", "gender", "isDeceased"]);
 
-/** Biểu tượng đầu thẻ của từng nhóm. */
 const sectionIcon: Record<SectionId, LucideIcon> = {
   basic: IdCard,
   death: Flower2,
@@ -231,7 +208,6 @@ const toInt = (text: string) => {
   return trimmed ? Number(trimmed) : null;
 };
 
-/** Năm, tháng, ngày từ form. Phần nào trống thì là chưa biết; thiếu phần đứng trước thì báo lỗi. */
 function formToParts(value: DateFormValue, label: string) {
   const year = toInt(value.year);
   const month = toInt(value.month);
@@ -324,11 +300,9 @@ export const emptyProfileForm = (): ProfileFormState => ({
 
 const text = (value: string) => (value.trim() ? value.trim() : null);
 
-/** Còn thông tin về mất nào đang nhập không (để hỏi trước khi chuyển về Còn sống). */
 const hasDeathInfo = (form: ProfileFormState) =>
   !isBlankDate(form.deathDate) || Boolean(form.deathPlace.trim() || form.burialPlace.trim());
 
-/** Dữ liệu gửi lên API. Dữ liệu chưa hợp lệ thì báo lỗi bằng `Error` (trang hiện thông báo). */
 export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
   if (!form.fullName.trim()) throw new Error("Họ và tên không được để trống");
   if (!form.gender) throw new Error("Hãy chọn giới tính: Nam, Nữ hoặc Khác");
@@ -346,7 +320,6 @@ export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
     hometown: text(form.hometown),
     title: text(form.title),
     occupation: text(form.occupation),
-    // Người còn sống: không có thông tin về mất.
     deathDate: death.date,
     deathPlace: form.isDeceased ? text(form.deathPlace) : null,
     burialPlace: form.isDeceased ? text(form.burialPlace) : null,
@@ -355,9 +328,6 @@ export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
     address: text(form.address),
     addressLocation: form.addressLocation,
     biography: text(form.biography),
-    ...(form.biographyAiGenerated !== undefined
-      ? { biographyAiGenerated: form.biographyAiGenerated }
-      : {}),
     notes: text(form.notes),
     avatarUrl: form.avatarUrl || null,
     avatarPublicId: form.avatarPublicId || null,
@@ -367,7 +337,6 @@ export function toProfilePayload(form: ProfileFormState): PersonUpdateInput {
 
 type Confirm = (title: string, message: string) => Promise<boolean>;
 
-/** Đổi một trường giữa Công khai và Riêng tư. */
 export function togglePrivateField(
   key: PersonPrivacyField,
   setForm: Dispatch<SetStateAction<ProfileFormState>>,
@@ -380,7 +349,6 @@ export function togglePrivateField(
   }));
 }
 
-/** Nút Công khai/Riêng tư cạnh tên trường, cho người sửa được hồ sơ. */
 function PrivacyToggle({
   privacyKey,
   privateFields,
@@ -416,10 +384,6 @@ function PrivacyToggle({
 
 const range = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
-/**
- * Ba ô Năm, Tháng, Ngày nằm ngang, nhập theo thứ tự: chưa có năm thì chưa chọn được tháng,
- * chưa có tháng thì chưa chọn được ngày. `maxDay` là số ngày của tháng đang chọn.
- */
 function DatePartsInput({
   value,
   label,
@@ -433,7 +397,6 @@ function DatePartsInput({
   disabled: boolean;
   maxDay: number;
   onChange: (value: DateFormValue) => void;
-  /** Ô đứng trước ba ô ngày trên cùng một hàng (chọn âm/dương lịch của ngày mất). */
   leading?: ReactNode;
 }) {
   const hasYear = Boolean(value.year.trim());
@@ -455,7 +418,6 @@ function DatePartsInput({
         value={value.year}
         onChange={(event) => {
           const year = event.target.value;
-          // Xóa năm thì xóa luôn tháng và ngày.
           onChange(year.trim() ? { ...value, year } : emptyDate());
         }}
       />
@@ -486,7 +448,6 @@ function DatePartsInput({
 const ErrorText = ({ error }: { error: string | null }) =>
   error ? <span className="text-xs font-semibold text-[#b5412f]">{error}</span> : null;
 
-/** Ngày sinh (dương lịch). */
 function BirthDateInput({
   value,
   disabled,
@@ -507,10 +468,6 @@ function BirthDateInput({
   );
 }
 
-/**
- * Công tắc hai nấc Âm | Dương cho ngày mất, cao bằng các ô ngày bên cạnh. Nấc đang chọn có nền
- * trượt theo màu của lịch (vàng: âm, xanh: dương).
- */
 function CalendarSwitch({
   value,
   disabled,
@@ -550,7 +507,6 @@ function CalendarSwitch({
                 : `Đổi sang ${deathCalendarLabel[calendar].toLowerCase()}`
             }
             onClick={(event) => {
-              // Nằm trong <label> của trường: không để bấm nút lan sang ô nhập.
               event.preventDefault();
               if (!active) onChange(calendar);
             }}
@@ -565,10 +521,6 @@ function CalendarSwitch({
   );
 }
 
-/**
- * Ngày mất theo chế độ Âm lịch (mặc định) hoặc Dương lịch: chỉ hiện ô của lịch đang chọn. Đổi
- * chế độ khi đã có đủ ngày thì đổi ngày sang lịch kia. Ngày giỗ tính từ ngày mất, không nhập riêng.
- */
 function DeathDateInput({
   value,
   disabled,
@@ -586,7 +538,6 @@ function DeathDateInput({
     : year !== null && month !== null
       ? daysInMonth(year, month)
       : 31;
-  // Chỉ hiện ô "tháng nhuận" khi năm âm lịch đó có tháng nhuận đúng là tháng đang chọn.
   const leapAvailable =
     lunar && year !== null && month !== null && lunarToSolar({ day: 1, month, year, leap: true }) !== null;
   const parsed = formToDeathDate(value);
@@ -643,12 +594,6 @@ function DeathDateInput({
   );
 }
 
-/**
- * Địa chỉ là vị trí ghim trên bản đồ, như vị trí dòng họ ở trang Tổng quan; không có ô nhập địa
- * chỉ riêng. Chữ địa chỉ (`value`) tự lấy theo ghim (tên gợi ý đã chọn hoặc tra ngược tọa độ) để
- * hiện và tìm kiếm. Khi sửa: ô tìm và bản đồ để ghim. Khi xem: địa chỉ, bản đồ và liên kết Google
- * Maps; chưa ghim thì hiện ô trống báo chưa ghim.
- */
 function AddressInput({
   value,
   location,
@@ -687,7 +632,6 @@ function AddressInput({
         ) : (
           <span className="grid justify-items-center gap-2 rounded-xl border border-dashed border-border-default px-4 py-7 text-center">
             <MapPin size={24} className="text-neutral-600" />
-            {/* Hồ sơ cũ có thể còn địa chỉ dạng chữ chưa ghim: vẫn hiện để không mất thông tin. */}
             {address && <span className="text-sm text-ink">{address}</span>}
             <span className="text-sm text-ink-subtle">Chưa ghim vị trí trên bản đồ.</span>
             {address && (
@@ -707,7 +651,6 @@ function AddressInput({
           value={location}
           onChange={(next) => {
             onLocationChange(next);
-            // Địa chỉ chỉ là chữ của ghim: bỏ ghim thì bỏ luôn địa chỉ.
             if (!next) onChange("");
           }}
           initialQuery={value}
@@ -728,11 +671,6 @@ const genderOptions: Array<{ value: Gender | ""; label: string; icon: typeof Mar
   { value: "OTHER", label: "Khác", icon: CircleDot },
 ];
 
-/**
- * Các nhóm của form hồ sơ, mỗi nhóm một thẻ. `privateFields` null thì không hiện nút
- * Công khai/Riêng tư (người xem không sửa được hồ sơ). `confirm` dùng để hỏi trước khi chuyển
- * về Còn sống (xóa thông tin về mất).
- */
 export function ProfileSections({
   form,
   setForm,
@@ -745,7 +683,6 @@ export function ProfileSections({
   narrow = false,
   stretch = false,
   assistPerson,
-  biographyAi,
 }: {
   form: ProfileFormState;
   setForm: Dispatch<SetStateAction<ProfileFormState>>;
@@ -753,21 +690,11 @@ export function ProfileSections({
   privateFields: PersonPrivacyField[] | null;
   onTogglePrivacy: (key: PersonPrivacyField) => void;
   confirm: Confirm;
-  /** Hồ sơ của tài khoản: email là email đăng ký tài khoản, không sửa được. */
   lockedEmail?: boolean;
-  /** Chỉ hiện các nhóm này (mặc định: tất cả). */
   only?: SectionId[];
-  /** Một cột (đặt trong cột hẹp bên trái). */
   narrow?: boolean;
-  /** Thẻ tiểu sử, ghi chú giãn hết chiều cao còn lại (cột phải đặt trong flex dọc). */
   stretch?: boolean;
-  /** Hồ sơ thành viên đã lưu: AI soạn tiểu sử dùng thêm dữ liệu gia phả của người này. */
   assistPerson?: { treeId: string; personId: string };
-  /**
-   * Tiểu sử đang lưu có phần do AI viết, chưa ai xác nhận (LMS-015): hiện nhãn "AI tạo".
-   * `onConfirm` có khi người xem sửa được hồ sơ: bấm để xác nhận đã kiểm tra và bỏ nhãn.
-   */
-  biographyAi?: { onConfirm?: () => void; confirming?: boolean };
 }) {
   const disabled = !editing;
   const setText = (key: TextKey) => (value: string) =>
@@ -792,7 +719,6 @@ export function ProfileSections({
             deathDate: emptyDeath(),
             deathPlace: "",
             burialPlace: "",
-            // Thông tin về mất không còn, bỏ luôn cài đặt Riêng tư của chúng.
             privateFields: current.privateFields.filter(
               (key) => !DEATH_PRIVACY_FIELDS.includes(key),
             ),
@@ -869,7 +795,6 @@ export function ProfileSections({
               setForm((current) => ({ ...current, addressLocation }))
             }
             onAddressSuggest={(address) =>
-              // Địa chỉ luôn theo ghim trên bản đồ; vẫn sửa tay được trước khi lưu.
               setForm((current) => ({ ...current, address: address.slice(0, 500) }))
             }
           />
@@ -891,7 +816,6 @@ export function ProfileSections({
         .filter((section) => section.id !== "death" || form.isDeceased)
         .filter((section) => !only || only.includes(section.id))
         .map((section) => {
-          // Thẻ tiểu sử, ghi chú giãn theo chiều cao còn lại để hai cột dài bằng nhau.
           const grow = stretch && section.id === "story";
           return (
           <section
@@ -911,8 +835,6 @@ export function ProfileSections({
             >
               {section.fields.map((field) => {
                 const privacyKey = PRIVACY_OF[field.key];
-                // Ô có nhiều phần (ngày, liên kết) không bọc trong <label> để bấm vào tên trường
-                // không nhảy nhầm vào một ô con hoặc nút.
                 const Wrapper =
                   field.kind === "birthDate" ||
                   field.kind === "deathDate" ||
@@ -928,35 +850,18 @@ export function ProfileSections({
                         : `${formLabelClass} ${field.span && !narrow ? "md:col-span-2" : ""}`
                     }
                   >
-                    {/* Ô nhập đứng trước trong DOM để bấm vào tên trường thì vào ô nhập, không bấm nhầm nút Công khai/Riêng tư. */}
                     {input(field)}
                     <span className="order-first flex items-center justify-between gap-2">
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>
                         {field.label}
                         {REQUIRED.has(field.key) && <RequiredMark />}
-                        {field.key === "biography" &&
-                          (form.biographyAiGenerated ?? Boolean(biographyAi)) && (
-                            <AiGeneratedBadge
-                              onConfirm={editing ? undefined : biographyAi?.onConfirm}
-                              confirming={biographyAi?.confirming}
-                            />
-                          )}
                       </span>
                       <span className="flex items-center gap-2">
                         {editing && (field.key === "biography" || field.key === "notes") && (
                           <AiAssistButton
                             field={field.key}
                             value={form[field.key]}
-                            onApply={(value, meta) =>
-                              setForm((current) => ({
-                                ...current,
-                                [field.key]: value,
-                                // Tiểu sử của thành viên do AI viết (trừ sửa chính tả): gắn nhãn "AI tạo".
-                                ...(field.key === "biography" && assistPerson && meta.action !== "proofread"
-                                  ? { biographyAiGenerated: true }
-                                  : {}),
-                              }))
-                            }
+                            onApply={setText(field.key)}
                             context={personContext(form)}
                             {...(field.key === "biography" && assistPerson ? { person: assistPerson } : {})}
                           />
@@ -978,43 +883,6 @@ export function ProfileSections({
           </section>
           );
         })}
-    </>
-  );
-}
-
-/**
- * Nhãn "AI tạo" cạnh tiêu đề Tiểu sử (LMS-015). Có `onConfirm` thì kèm nút xác nhận đã kiểm tra.
- * Nằm trong <label> của ô: bấm nút không được lan sang ô nhập.
- */
-function AiGeneratedBadge({
-  onConfirm,
-  confirming = false,
-}: {
-  onConfirm?: () => void;
-  confirming?: boolean;
-}) {
-  return (
-    <>
-      <span
-        className="inline-flex items-center gap-1 rounded-full border border-[#e2c58f] bg-[#fdf6e8] px-2 py-0.5 text-xs font-semibold text-[#7a5016]"
-        title="Tiểu sử có phần do AI viết, chưa được xác nhận đã kiểm tra"
-      >
-        <Sparkles size={12} /> AI tạo
-      </span>
-      {onConfirm && (
-        <button
-          type="button"
-          disabled={confirming}
-          onClick={(event) => {
-            event.preventDefault();
-            onConfirm();
-          }}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border-control bg-surface px-2 py-0.5 text-xs font-semibold text-ink-soft hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {confirming ? <LoaderCircle size={12} className="animate-spin" /> : <Check size={12} />}
-          Xác nhận đã kiểm tra
-        </button>
-      )}
     </>
   );
 }

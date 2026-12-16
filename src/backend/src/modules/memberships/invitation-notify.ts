@@ -1,6 +1,5 @@
 import type { Prisma } from "@prisma/client";
 
-/** Tài khoản vừa tạo: báo các lời mời đang chờ gửi tới email của họ. */
 export async function notifyPendingInvitations(
   tx: Prisma.TransactionClient,
   user: { id: string; email: string },

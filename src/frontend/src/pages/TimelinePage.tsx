@@ -89,12 +89,9 @@ const iconButtonClass =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-soft hover:bg-surface-hover";
 const postActionClass =
   "inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border-0 bg-transparent px-3 text-sm font-semibold text-ink-soft no-underline transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-55";
-/** Trên điện thoại bài chạm hai mép màn hình (không có lề hai bên). */
 const postCardClass = `${surfaceCardClass} overflow-hidden max-sm:rounded-none max-sm:border-x-0`;
 const weekdays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
-/** Số bài hiện thêm mỗi lần cuộn tới cuối bản tin. */
 const PAGE_SIZE = 10;
-/** Số tên người tham gia hiện trên bài, còn lại ghi "và n người khác". */
 const PARTICIPANT_NAMES = 3;
 
 const errorText = (error: unknown) =>
@@ -103,7 +100,6 @@ const isVisual = (asset: ArchiveAsset) => asset.kind === "IMAGE" || asset.kind =
 
 const relativeFormat = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-/** "Hôm nay", "Ngày mai", "Sau 3 ngày", "2 tháng trước"… so với hôm nay, tính theo ngày. */
 function relativeDay(value: string, now: Date) {
   const start = new Date(new Date(value).toDateString()).getTime();
   const today = new Date(now.toDateString()).getTime();
@@ -116,7 +112,6 @@ function relativeDay(value: string, now: Date) {
 }
 
 const weekdayFormat = new Intl.DateTimeFormat("vi-VN", { weekday: "long" });
-/** "Thứ Tư, 09/12/2026 · 10:00 – 14:00" (cùng ngày) hoặc có ngày kết thúc nếu khác ngày. */
 function eventTimeText(entry: TimelineEntry) {
   const start = new Date(entry.startAt);
   const head = `${capitalize(weekdayFormat.format(start))}, ${dateFormat.format(start)}`;
@@ -140,7 +135,6 @@ const statusTone: Record<EventStatus, BadgeTone> = {
   "Đang diễn ra": "success",
   "Đã kết thúc": "neutral",
 };
-/** Lọc theo trạng thái (sau mục Tất cả). Ngày sinh, ngày mất là sự kiện cả ngày. */
 const statusFilters: Array<[EventStatus, LucideIcon]> = [
   ["Sắp diễn ra", CalendarClock],
   ["Đang diễn ra", CalendarCheck],
@@ -152,7 +146,6 @@ const detailPath = (treeId: string, entry: TimelineEntry) =>
     ? `/trees/${treeId}/events/${entry.eventId}`
     : `/trees/${treeId}/persons/${entry.personId}`;
 
-/** Một dòng chọn trong cột lọc: biểu tượng, nhãn, số lượng; đang chọn thì tô nền. */
 function FilterRow({
   active,
   onClick,
@@ -190,7 +183,6 @@ function FilterRow({
   );
 }
 
-/** Lịch tháng nhỏ trong cột lọc: chấm màu ở ngày có dấu mốc, bấm một ngày để chỉ xem ngày đó. */
 function MiniCalendar({
   entries,
   cursor,
@@ -304,7 +296,6 @@ function MiniCalendar({
   );
 }
 
-/** Ảnh, video trên bài: lưới kiểu bản tin (1, 2 hoặc 4 ô), ô cuối ghi "+n" nếu còn. Bấm để xem. */
 function MediaGrid({
   entry,
   busy,
@@ -366,7 +357,6 @@ function MediaGrid({
   );
 }
 
-/** Tài liệu, liên kết, file riêng tư của sự kiện: danh sách gọn dưới ảnh. Bấm để xem. */
 function FileList({
   entry,
   busy,
@@ -458,16 +448,11 @@ function InfoLine({ Icon, children }: { Icon: LucideIcon; children: ReactNode })
   );
 }
 
-/**
- * Chỉ người đã nhận lời: "Bạn, Nguyễn Văn A, Phạm Thị B cùng 4 người khác tham gia",
- * "Nguyễn Văn A và Phạm Thị B tham gia". Chưa ai nhận lời thì không hiện.
- */
 function ParticipantsText({ entry, userId }: { entry: TimelineEntry; userId?: string }) {
   const names = [
     ...(entry.myInvitationStatus === "ACCEPTED" ? ["Bạn"] : []),
     ...entry.participants.filter((person) => person.id !== userId).map((person) => person.name),
   ].slice(0, PARTICIPANT_NAMES);
-  // Khách chưa có tài khoản: không có tên để hiện.
   if (!names.length) return <>{entry.acceptedCount} người tham gia</>;
   const others = Math.max(0, entry.acceptedCount - names.length);
   return (
@@ -483,7 +468,6 @@ function ParticipantsText({ entry, userId }: { entry: TimelineEntry; userId?: st
   );
 }
 
-/** Bài sự kiện trên bản tin: người tạo, nội dung, thông tin, tư liệu, cảm xúc, bình luận. */
 function EventPost({
   entry,
   treeId,
@@ -500,7 +484,6 @@ function EventPost({
   entry: TimelineEntry;
   treeId: string;
   now: Date;
-  /** Người ngoài xem gia phả công khai: chỉ xem, không bày tỏ cảm xúc, bình luận. */
   readOnly: boolean;
   userId?: string;
   respond: (entry: TimelineEntry, accept: boolean) => void;
@@ -508,7 +491,6 @@ function EventPost({
   onReact: (entry: TimelineEntry, type: ReactionType | null) => void;
   onOpenMedia: (entry: TimelineEntry, assetId: string | null) => void;
   openingMedia: boolean;
-  /** Mở từ thông báo bình luận: mở sẵn phần bình luận và tô viền. */
   focused: boolean;
 }) {
   const tone = categoryTone[entry.category];
@@ -523,7 +505,6 @@ function EventPost({
   }, [focused]);
   const open = (assetId: string | null) => onOpenMedia(entry, assetId);
   const hasStats = entry.reactions.total > 0 || entry.commentCount > 0 || entry.mediaCount > 0;
-  /** Ngày sinh, ngày mất: tự tạo từ hồ sơ, không có người tổ chức và khách mời. */
   const milestone = entry.kind !== "EVENT";
   const title = milestone ? `${categoryLabel[entry.category]} của ${entry.title}` : entry.title;
   return (
@@ -627,7 +608,6 @@ function EventPost({
       {entry.mediaPreview.length > 0 ? (
         <MediaGrid entry={entry} busy={openingMedia} onOpen={open} />
       ) : (
-        // Ảnh bìa của sự kiện; ngày sinh, ngày mất chỉ có ảnh đại diện (đã ở đầu bài).
         !milestone &&
         entry.imageUrl && (
           <Link to={to} className="mt-3 block aspect-[2/1] overflow-hidden bg-neutral-150">
@@ -696,12 +676,9 @@ export function TimelinePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [now] = useState(() => new Date());
   const [search, setSearch] = useState("");
-  /** Trạng thái đang lọc, rỗng là tất cả. */
   const [scope, setScope] = useState<EventStatus | "">("");
   const [invitedOnly, setInvitedOnly] = useState(false);
-  /** Id người tạo, rỗng là mọi người. */
   const [creator, setCreator] = useState("");
-  /** Rỗng là xem mọi danh mục. */
   const [categories, setCategories] = useState<VisibleCategory[]>([]);
   const [selectedDate, setSelectedDate] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() => now);
@@ -738,7 +715,6 @@ export function TimelinePage() {
   const react = useMutation({
     mutationFn: ({ entry, type }: { entry: TimelineEntry; type: ReactionType | null }) =>
       setEventReaction(treeId, entry.eventId!, type),
-    // Đổi ngay trên giao diện, máy chủ trả về thì lấy số chính xác.
     onMutate: ({ entry, type }) =>
       patchTimelineEvent(client, treeId, entry.eventId!, () => ({
         reactions: applyReaction(entry.reactions, type),
@@ -752,7 +728,6 @@ export function TimelinePage() {
   });
 
   const mediaKey = (eventId: string) => ["archive", treeId, "event-media", eventId];
-  /** Mở trình xem tư liệu của sự kiện ngay trên dòng thời gian (không chuyển trang). */
   const openMedia = async (entry: TimelineEntry, assetId: string | null) => {
     const eventId = entry.eventId;
     if (!eventId || openingMedia) return;
@@ -763,7 +738,6 @@ export function TimelinePage() {
         queryFn: () => getArchive(treeId, { eventId, source: "EVENT", sort: "newest", limit: 100 }),
         staleTime: 30_000,
       });
-      // Cùng thứ tự với trang sự kiện: ảnh, video rồi tới tài liệu.
       const visuals = data.assets.filter(isVisual);
       const assets = [...visuals, ...data.assets.filter((asset) => !isVisual(asset))];
       if (!assets.length) return;
@@ -790,7 +764,6 @@ export function TimelinePage() {
   }, [entries]);
   const nowIso = now.toISOString();
   const invitedCount = entries.filter((entry) => entry.myInvitationStatus).length;
-  /** Người tạo sự kiện: mình trước, còn lại theo tên. */
   const creators = useMemo(() => {
     const result = new Map<
       string,
@@ -811,7 +784,6 @@ export function TimelinePage() {
     );
   }, [entries, user?.id]);
 
-  /** Mọi bộ lọc trừ ngày đã chọn: dùng cho chấm trên lịch nhỏ. */
   const filtered = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase("vi");
     return entries.filter(
@@ -835,7 +807,6 @@ export function TimelinePage() {
     return result;
   }, [entries, now]);
 
-  /** Bản tin theo thời gian, mới nhất trên cùng (sắp diễn ra rồi tới đã diễn ra), như thanh trượt ngày. */
   const feed = useMemo(() => {
     const onDay = selectedDate
       ? filtered.filter((entry) => dayKey(entry.startAt) === selectedDate)
@@ -844,16 +815,13 @@ export function TimelinePage() {
   }, [filtered, selectedDate]);
   const feedDates = useMemo(() => feed.map((entry) => entry.startAt), [feed]);
   const total = feed.length;
-  /** Bài đầu tiên đã bắt đầu: vạch "hôm nay" trên thanh trượt ngày. */
   const firstPast = feed.findIndex((entry) => entry.startAt <= nowIso);
   const shown = feed.slice(0, visible);
 
-  // Lọc lại thì bắt đầu từ đầu bản tin.
   useEffect(
     () => setVisible(PAGE_SIZE),
     [search, categories, scope, invitedOnly, creator, selectedDate],
   );
-  // Cuộn tới cuối thì hiện thêm bài.
   useEffect(() => {
     const element = sentinel.current;
     if (!element || visible >= total) return;
@@ -868,7 +836,6 @@ export function TimelinePage() {
     return () => observer.disconnect();
   }, [visible, total]);
 
-  /** Nhảy tới bài thứ `index` (thanh trượt ngày, thông báo): tải đủ bài rồi cuộn tới. */
   const jumpTo = useCallback((index: number) => {
     setVisible((current) => Math.max(current, index + PAGE_SIZE));
     setJump((current) => ({ index, seq: (current?.seq ?? 0) + 1 }));
@@ -884,13 +851,11 @@ export function TimelinePage() {
       ?.scrollIntoView({ block: "start" });
   }, [jump]);
 
-  // Viền nổi bật tắt sau vài giây; phần bình luận vẫn mở.
   useEffect(() => {
     if (!focusedPost) return;
     const timer = setTimeout(() => setFocusedPost(null), 4000);
     return () => clearTimeout(timer);
   }, [focusedPost]);
-  // Mở từ thông báo bình luận (?post=<eventId>): cuộn tới bài và mở phần bình luận.
   const postParam = searchParams.get("post");
   useEffect(() => {
     if (!postParam || !query.data) return;
@@ -906,8 +871,6 @@ export function TimelinePage() {
       },
       { replace: true },
     );
-    // Chỉ chạy khi có tham số mới và dữ liệu đã tải.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postParam, query.data]);
 
   const activeFilterCount =
@@ -933,7 +896,6 @@ export function TimelinePage() {
       return next.length === allCategories.length ? [] : next;
     });
 
-  // Mọi dấu mốc (kể cả ngày sinh, ngày mất) đều là sự kiện: cảm xúc, bình luận, tư liệu, trang chi tiết.
   const renderPost = (entry: TimelineEntry) => (
     <EventPost
       entry={entry}
@@ -1072,7 +1034,6 @@ export function TimelinePage() {
           </button>
         )}
       </PageBreadcrumbBar>
-      {/* Không có lề hai bên: cột lọc sát trái, thanh trượt ngày sát phải. */}
       <div className="grid items-start lg:grid-cols-[19rem_minmax(0,1fr)_3.5rem]">
         <aside
           className="border-b border-border-default bg-surface p-4 lg:sticky lg:top-[calc(var(--app-header-h)+4rem)] lg:h-[calc(100dvh-var(--app-header-h)-4rem)] lg:overflow-y-auto lg:overscroll-contain lg:border-r lg:border-b-0"

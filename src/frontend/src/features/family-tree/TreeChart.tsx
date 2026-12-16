@@ -60,24 +60,15 @@ const nodeTypes = {
 const edgeTypes = { "relationship-route": FamilyRelationshipEdge };
 const legendLineClass = "h-0 w-8 border-t-2 border-focus";
 const LINEAGE_COLOR = "#c8913f";
-/** Dưới mức phóng này chữ trên thẻ không đọc được. */
 const READABLE_ZOOM = 0.45;
-/** Thanh nhãn đời: cột bên trái khi dọc, hàng trên cùng khi ngang. Đây là bề dày của thanh. */
 const RAIL_WIDTH = 52;
-/**
- * Thanh nút phóng to (nằm ngang): lề mặc định của panel React Flow, cỡ mỗi nút (CSS của React
- * Flow) và viền 1px quanh thanh (styles.css). Ô chú thích nằm cùng hàng, ngay bên phải thanh.
- */
 const CONTROLS_MARGIN = 15;
 const CONTROL_BUTTON_SIZE = 26;
 const CONTROLS_BORDER = 1;
 const LEGEND_GAP = 8;
-/** Phóng to, thu nhỏ, vừa khung. */
 const BASE_CONTROL_COUNT = 3;
-/** Nút các đời đang ẩn (px trên màn hình): cách dải sâu nhất và cách nhau. */
 const HIDDEN_RAIL_GAP = 26;
 const HIDDEN_RAIL_STEP = 36;
-/** Mỗi hướng một vị trí khung nhìn đã lưu, để chuyển qua lại không bị lệch. */
 const viewportKey = (treeId: string, direction: TreeDirection) =>
   `gia-pha:tree-viewport:${treeId}${direction === "horizontal" ? ":horizontal" : ""}`;
 
@@ -90,10 +81,6 @@ function readViewport(treeId: string, direction: TreeDirection): Viewport | unde
   }
 }
 
-/**
- * Bố cục đã tính, dùng lại cho cùng đồ thị và cỡ thẻ: bản vẽ để xuất ảnh không phải sắp xếp lại
- * cả cây (vốn chậm với cây lớn).
- */
 const layoutCache = new WeakMap<GraphData, Map<string, Promise<TreeLayout>>>();
 function cachedLayout(
   graph: GraphData,
@@ -108,26 +95,17 @@ function cachedLayout(
   if (!result) {
     result = layoutGraph(graph, cards, model.generation, direction);
     byCards.set(key, result);
-    // Lỗi thì lần sau tính lại.
     result.catch(() => byCards!.delete(key));
   }
   return result;
 }
 
-/**
- * Dải nền của một đời theo trục giữa các đời (y khi dọc, x khi ngang): từ giữa khoảng trống phía
- * trước tới giữa khoảng trống phía sau.
- */
 const bandOf = (layout: TreeLayout, generation: number) => {
   const spacing = generationSpacing(layout.direction);
   const start = (layout.generationStart.get(generation) ?? 0) - spacing / 2;
   return { start, size: (layout.generationExtent.get(generation) ?? 0) + spacing };
 };
 
-/**
- * Khung bao cả sơ đồ cây để xuất ảnh: mọi thẻ và dải nền các đời, chừa thanh nhãn đời (bên trái
- * khi dọc, phía trên khi ngang).
- */
 function treeContentArea(layout: TreeLayout, width: number): DiagramArea | null {
   const people = layout.nodes.filter((node) => node.type === "person");
   if (!people.length) return null;
@@ -150,10 +128,6 @@ function treeContentArea(layout: TreeLayout, width: number): DiagramArea | null 
   return { minX, minY, width: Math.ceil(right + 40 - minX), height: Math.ceil(bandEnd - minY) };
 }
 
-/**
- * Dải nền nhạt của từng đời, vẽ phía sau sơ đồ theo vị trí và độ phóng của khung nhìn: dải ngang
- * khi dọc, dải dọc khi ngang.
- */
 function GenerationBands({
   layout,
   colors,
@@ -192,11 +166,6 @@ function GenerationBands({
   );
 }
 
-/**
- * Thanh nhãn đời, luôn nằm sát mép khung: cột bên trái khi dọc, hàng trên cùng khi ngang. Bấm số
- * x là cây hiện từ đời 1 tới đời x: các số 1…x có màu của đời, các số sau x màu xám (đời đang ẩn,
- * xếp sau dải đời sâu nhất).
- */
 function GenerationRail({
   layout,
   colors,
@@ -215,7 +184,6 @@ function GenerationRail({
   onToggle?: (generation: number) => void;
 }) {
   const horizontal = layout.direction === "horizontal";
-  // Độ dời của khung nhìn theo trục giữa các đời.
   const offset = horizontal ? x : y;
   const visibleRows = [...layout.generationStart.keys()].sort((a, b) => a - b);
   const hiddenRows = onToggle
@@ -243,13 +211,11 @@ function GenerationRail({
         const color = generationColor(colors, generation);
         const shown = layout.generationStart.has(generation);
         const band = bandOf(layout, generation);
-        // Đời đang ẩn không có dải trên sơ đồ: xếp nút của chúng ngay sau dải sâu nhất.
         const center = shown
           ? (band.start + band.size / 2) * zoom + offset
           : lastEnd * zoom + offset + HIDDEN_RAIL_GAP + hiddenRows.indexOf(generation) * HIDDEN_RAIL_STEP;
         const compact = shown ? band.size * zoom < 46 : false;
         const state = branches?.get(generation);
-        // Nhãn chỉ là số thứ tự đời; chữ "Đời" vẫn có trong gợi ý và cho trình đọc màn hình.
         const label = `Đời ${generation + 1}`;
         const number = String(generation + 1);
         const at = horizontal ? { left: center } : { top: center };
@@ -262,7 +228,6 @@ function GenerationRail({
               {number}
             </span>
           );
-        // Đời đang hiện: màu của đời. Đời đang ẩn: xám. Bấm số nào là hiện từ đời 1 tới đời đó.
         const hint = state.active
           ? `${label} đang hiện. Bấm để chỉ hiện đời 1 đến ${generation + 1}`
           : `${label} đang ẩn. Bấm để hiện đời 1 đến ${generation + 1}`;
@@ -289,7 +254,6 @@ function GenerationRail({
   );
 }
 
-/** Nền và nhãn đời của sơ đồ tương tác, theo khung nhìn hiện tại. */
 function ViewportBands({ layout, colors }: { layout: TreeLayout; colors: DiagramColors }) {
   const { x, y, zoom } = useViewport();
   return <GenerationBands layout={layout} colors={colors} x={x} y={y} zoom={zoom} />;
@@ -313,9 +277,7 @@ function Legend({
 }: {
   colors: DiagramColors;
   terms: KinshipTerms;
-  /** Thanh nhãn đời nằm bên trái (sơ đồ dọc). */
   railLeft: boolean;
-  /** Số nút trên thanh phóng to, để đặt ô chú thích ngay bên phải thanh. */
   controlCount: number;
 }) {
   const left =
@@ -327,7 +289,6 @@ function Legend({
   const item = "flex items-center gap-[0.55rem] text-[0.74rem]";
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
-  // Đang mở thì bấm ra ngoài là đóng.
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -343,10 +304,8 @@ function Legend({
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       className="group absolute z-8 rounded-[0.5rem] border border-neutral-550 bg-surface-soft/97 text-ink-strong open:w-[15rem]"
-      // Cùng mép dưới với thanh phóng to; không tràn sang bản đồ nhỏ (góc phải, rộng 200px + lề).
       style={{ left, bottom: CONTROLS_MARGIN, maxWidth: `calc(100% - ${left + 230}px)` }}
     >
-      {/* Tự vẽ mũi tên (thay dấu ▶ mặc định) để có khoảng cách với chữ. Cao bằng thanh phóng to. */}
       <summary
         className="flex cursor-pointer list-none items-center gap-1.5 px-[0.6rem] text-[0.78rem] font-bold whitespace-nowrap [&::-webkit-details-marker]:hidden"
         style={{ height: CONTROL_BUTTON_SIZE }}
@@ -434,7 +393,6 @@ function TreeCanvas({
   const flow = useReactFlow<FamilyTreeFlowNode, Edge<FamilyEdgeData>>();
   const draftProblems = useMemo(() => problemsById(draft?.ops ?? []), [draft]);
   const fontsVersion = useCardFontsVersion();
-  // Cỡ thẻ tính trên cả cây; đo lại khi phông chữ tải xong (fontsVersion đổi).
   const cards = useMemo(() => {
     void fontsVersion;
     return measureCards(
@@ -445,7 +403,6 @@ function TreeCanvas({
     );
   }, [model, details, preferences.fields, fontsVersion]);
   const [layout, setLayout] = useState<TreeLayout | null>(null);
-  // Đổi hướng thì TreeChart dựng lại TreeCanvas (key theo hướng), nên chỉ cần đọc một lần.
   const [savedViewport] = useState(() =>
     exportMode ? undefined : readViewport(treeId, direction),
   );
@@ -486,9 +443,6 @@ function TreeCanvas({
       ];
     });
     const toggles: FamilyBranchToggleFlowNode[] = [];
-    // Mỗi nhà một nút: nhà có hai cha mẹ thì nút nằm trên đường xuống các con, ngay sau đường vợ
-    // chồng của cặp đó (người có hai vợ/chồng nên có hai nút), nhà chỉ ghi một cha/mẹ thì nút ngay
-    // sau thẻ người đó (bên dưới khi dọc, bên phải khi ngang).
     for (const [familyKey, state] of branches) {
       const owner = positions.get(state.ownerId);
       if (!owner) continue;
@@ -536,8 +490,6 @@ function TreeCanvas({
     horizontal,
   ]);
 
-  // Giữ nguyên chỗ trên màn hình của người vừa bấm thu gọn/mở: bố cục mới có thể dời cả cây,
-  // nên dời khung nhìn theo đúng độ dời của người đó.
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const anchorRef = useRef<{ id: string; x: number; y: number; layout: TreeLayout } | null>(null);
@@ -548,9 +500,6 @@ function TreeCanvas({
       node && current ? { id: node.id, x: node.position.x, y: node.position.y, layout: current } : null;
   }, []);
 
-  // React Flow cần nhận lại kích thước đo được qua onNodesChange (nút "vừa khung" dựa vào đó).
-  // Khi dựng lại danh sách node thì giữ kích thước đã đo của node cũ, trừ khi bố cục đã đổi cỡ thẻ
-  // (ví dụ hồ sơ tải xong thêm dòng email): cỡ cũ đã sai, để React Flow đo lại cả điểm nối.
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<FamilyTreeFlowNode>([]);
   useLayoutEffect(() => {
     setFlowNodes((current) => {
@@ -577,7 +526,6 @@ function TreeCanvas({
     });
   }, [nodes, setFlowNodes, layout, flow]);
 
-  // Tính từ bố cục (đã biết kích thước thẻ) nên không phải chờ React Flow đo từng node.
   const paneWidth = useStore((state) => state.width);
   const paneHeight = useStore((state) => state.height);
 
@@ -590,11 +538,9 @@ function TreeCanvas({
   );
   const toggleGeneration = useCallback(
     (generation: number) => {
-      // Giữ chỗ của người thuộc đời này đang ở gần giữa màn hình nhất.
       const { x, y, zoom } = flow.getViewport();
       const centerX = (paneWidth / 2 - x) / zoom;
       const centerY = (paneHeight / 2 - y) / zoom;
-      // Mở tới một đời đang ẩn: giữ chỗ người ở đời sâu nhất đang hiện.
       const people = (layoutRef.current?.nodes ?? []).filter((node) => node.type === "person");
       const anchorGeneration = Math.min(
         generation,
@@ -612,10 +558,6 @@ function TreeCanvas({
     [flow, paneWidth, paneHeight, onToggleGeneration, rememberAnchor],
   );
 
-  // Lần đầu mở (chưa có vị trí đã lưu): vừa khung; cây quá lớn thì chữ quá nhỏ, nên đưa
-  // "tôi" (hoặc thủy tổ) vào giữa ở mức phóng đọc được. Chừa chỗ thanh nhãn đời (bên trái khi
-  // dọc, phía trên khi ngang).
-  // Bản xuất ảnh tự đặt khung nhìn theo vùng cần chụp, không căn giữa như sơ đồ tương tác.
   const initialized = useRef(Boolean(savedViewport) || Boolean(exportMode));
   useEffect(() => {
     if (initialized.current || !layout || !paneWidth || !paneHeight) return;
@@ -676,7 +618,6 @@ function TreeCanvas({
           ? ids.some(isDimmed)
           : children.every(isDimmed) || parents.every(isDimmed);
         const base = pair ? 2.5 : 2;
-        // Bản nháp: quan hệ mới nét đứt xanh, sẽ xóa nét đứt đỏ mờ, đã sửa màu cam.
         const mark = draft ? edgeMark(edge.data?.kind, ids, graph.edges, draft) : null;
         return {
           ...edge,
@@ -694,7 +635,6 @@ function TreeCanvas({
     [layout, selectedId, relationshipKey, showKinship, highlight, draft, graph.edges],
   );
 
-  // Bay tới người vừa chọn từ ô tìm kiếm (mỗi yêu cầu một lần, sau khi bố cục có người đó).
   const handledCenter = useRef<number | null>(null);
   useEffect(() => {
     if (!centerRequest || !layout || handledCenter.current === centerRequest.nonce) return;
@@ -731,7 +671,6 @@ function TreeCanvas({
   const snapshot = useMemo<ChartViewSnapshot | null>(() => (exportMode ? null : {}), [exportMode]);
   usePublishedView(viewRef, snapshot);
 
-  // Bản xuất ảnh: chờ React Flow đo xong mọi thẻ (đường nối chỉ vẽ sau khi đo) rồi mới báo sẵn sàng.
   const exportArea = useMemo(
     () => (exportMode && layout ? treeContentArea(layout, cards.width) : null),
     [exportMode, layout, cards.width],
@@ -803,7 +742,6 @@ function TreeCanvas({
 
   return (
     <DiagramContext.Provider value={context}>
-      {/* Nằm ngoài <ReactFlow> để ở phía sau các thẻ. */}
       {layout && <ViewportBands layout={layout} colors={colors} />}
       {!layout && (
         <div className="absolute inset-0 z-4 grid place-items-center bg-surface-page text-outline">
@@ -829,7 +767,6 @@ function TreeCanvas({
           try {
             localStorage.setItem(viewportKey(treeId, direction), JSON.stringify(viewport));
           } catch {
-            // Không lưu được vị trí thì lần sau tự căn giữa.
           }
         }}
         {...(savedViewport ? { defaultViewport: savedViewport } : {})}
@@ -862,7 +799,6 @@ function TreeCanvas({
         >
           {onLocateMe && (
             <ControlButton onClick={onLocateMe} title="Định vị thẻ của tôi" aria-label="Định vị thẻ của tôi">
-              {/* React Flow tô kín (fill) biểu tượng trong nút điều khiển; icon nét thì bỏ tô. */}
               <LocateFixed size={14} style={{ fill: "none", maxWidth: 14, maxHeight: 14 }} />
             </ControlButton>
           )}
@@ -885,8 +821,6 @@ function TreeCanvas({
 }
 
 export function TreeChart(props: ChartProps) {
-  // Đổi hướng thì dựng lại cả khung React Flow: khung nhìn đã lưu và lần căn giữa đầu tiên là
-  // riêng của từng hướng.
   const direction = props.treeDirection ?? "vertical";
   return (
     <ReactFlowProvider key={direction}>

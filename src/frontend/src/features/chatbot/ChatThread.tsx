@@ -42,7 +42,6 @@ import { useNotifications } from "../../app/providers/NotificationProvider";
 import { formatAiQuota } from "../../lib/ai-quota";
 import { compactSecondaryButtonClass } from "../../lib/ui-classes";
 import { sameAbout } from "./about";
-import { AiConsentPanel, AiPrivacyNote } from "./AiConsentPanel";
 import { answerPlainText, messageDayKey, messageDayLabel, messageTime } from "./chat-format";
 import {
   CHAT_FILE_ACCEPT,
@@ -66,29 +65,20 @@ import { photosByPerson } from "./history";
 import { useVoiceInput } from "../voice/useVoiceInput";
 import { VoiceButton } from "../voice/VoiceButton";
 
-/** Nút biểu tượng dưới tin nhắn (chép, đọc, 👍 👎): không khung, không hiệu ứng rê chuột. Màu chữ đặt riêng từng nút. */
 const messageActionClass =
   "inline-flex w-fit cursor-pointer items-center justify-center border-0 bg-transparent p-1";
 
-/** Chỉ gửi tệp mà không gõ gì thì hỏi câu này. */
 const DEFAULT_FILE_QUESTION = "Tóm tắt tệp này và cho biết tệp nhắc tới ai trong gia phả.";
 
-/** Nút đính kèm ở hàng công cụ dưới ô hỏi: chỉ biểu tượng, không hiệu ứng rê chuột. */
 const attachButtonClass =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink-muted disabled:cursor-not-allowed disabled:opacity-45";
 
-/** Chỉ gửi loại và id lên máy chủ, không gửi tên. */
 const aboutOf = (view: ChatAboutView | null | undefined): ChatAbout | null =>
   view ? { kind: view.kind, id: view.id } : null;
 
-/** Đối tượng "Đang hỏi về…" đã được máy chủ xác nhận và đúng với lựa chọn hiện tại. */
 export const activeAboutOf = (info: ChatContextResponse, about: ChatAbout | null) =>
   info.about && sameAbout(info.about, about) ? info.about : null;
 
-/**
- * Nội dung một cuộc trò chuyện: các tin nhắn và ô hỏi (gửi kèm ảnh hoặc tệp, ngữ cảnh "Đang hỏi về…").
- * Dùng chung cho trang Hỏi đáp AI và bong bóng chat nổi; trạng thái nằm trong phiên chat dùng chung.
- */
 export function ChatThread({
   session,
   info,
@@ -96,7 +86,6 @@ export function ChatThread({
 }: {
   session: ChatSession;
   info: ChatContextResponse;
-  /** Bong bóng chat: khung hẹp, câu gợi ý một cột. */
   compact?: boolean;
 }) {
   const { chat, speech, treeId } = session;
@@ -105,15 +94,12 @@ export function ChatThread({
   const [attachment, setAttachment] = useState<PreparedImage | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [preparingImage, setPreparingImage] = useState(false);
-  /** Tệp PDF, Word, TXT gửi kèm. Mỗi câu hỏi kèm một ảnh hoặc một tệp. */
   const [docFile, setDocFile] = useState<PreparedFile | null>(null);
   const [preparingDocument, setPreparingDocument] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  // Đổi cuộc trò chuyện (mở cuộc cũ, cuộc mới) thì cuộn xuống cuối; sang cuộc mới thì đưa con trỏ
-  // vào ô hỏi. Lần hiện đầu tiên không tự focus (điện thoại sẽ bật bàn phím).
   const mounted = useRef(false);
   useEffect(() => {
     stickToBottom.current = true;
@@ -140,28 +126,18 @@ export function ChatThread({
   });
   const activeAbout = activeAboutOf(info, session.about);
   const outOfQuota = info.limits.remainingToday <= 0;
-  /** Máy chủ có AI và trưởng họ đã đồng ý gửi dữ liệu sang AI (LMS-023). */
-  const aiReady = info.available && info.ai.enabled;
-  const consentNeeded = info.available && !info.ai.enabled;
-  // Chờ mở xong cuộc trò chuyện gần nhất, để câu hỏi không rơi vào một cuộc mới.
   const canAsk =
-    aiReady && !outOfQuota && !chat.streaming && !chat.loading && session.ready;
-  /** Hỏi câu mới thì dừng đọc câu cũ. */
+    info.available && !outOfQuota && !chat.streaming && !chat.loading && session.ready;
   const prepareSpeech = () => speech.stop();
-  // Backend cũ chưa trả các trường ảnh thì coi như chưa bật gửi ảnh.
   const dailyImages = info.limits.dailyImages ?? 0;
   const remainingImages = info.limits.remainingImagesToday ?? 0;
   const canAttach =
-    aiReady && !outOfQuota && dailyImages > 0 && remainingImages > 0;
+    info.available && !outOfQuota && dailyImages > 0 && remainingImages > 0;
   const preparing = preparingImage || preparingDocument;
   const dailyFiles = info.limits.dailyFiles ?? 0;
   const remainingFiles = info.limits.remainingFilesToday ?? 0;
   const canAttachDocument =
-    aiReady && !outOfQuota && dailyFiles > 0 && remainingFiles > 0;
-  /**
-   * Một nút gửi kèm cho cả ảnh và tệp: ảnh đi đường ảnh (AI nhìn ảnh), PDF, Word, TXT đi đường tệp.
-   * Hạn mức ảnh và tệp vẫn tính riêng.
-   */
+    info.available && !outOfQuota && dailyFiles > 0 && remainingFiles > 0;
   const imagesEnabled = dailyImages > 0;
   const filesEnabled = dailyFiles > 0;
   const attachAccept = [imagesEnabled ? "image/*" : "", filesEnabled ? CHAT_FILE_ACCEPT : ""]
@@ -170,7 +146,6 @@ export function ChatThread({
   const attachTitle =
     !canAttach && !canAttachDocument ? "Bạn đã gửi đủ ảnh và tệp hôm nay" : "Đính kèm file";
   const attachDisabled = (!canAttach && !canAttachDocument) || chat.streaming || preparing;
-  /** Chọn hoặc kéo thả một tệp: chia theo loại, hết lượt loại nào thì báo đúng loại đó. */
   const pickAttachment = (file: File) => {
     if (file.type.startsWith("image/")) {
       if (canAttach) void attach(file);
@@ -225,7 +200,6 @@ export function ChatThread({
     }
   };
   const ask = (question: string) => {
-    // Chỉ gửi ảnh hoặc tệp mà không gõ gì thì hỏi câu mặc định.
     const text =
       question.trim() ||
       (docFile ? DEFAULT_FILE_QUESTION : attachment ? DEFAULT_IMAGE_QUESTION : "");
@@ -244,9 +218,7 @@ export function ChatThread({
       aboutOf(activeAbout),
     );
   };
-  /** Lựa chọn của câu hỏi lại cuối cùng (nếu có). Câu hỏi lại cũ hơn không còn nút. */
   const choices = activeChoices(chat.messages);
-  /** Bấm một lựa chọn: gửi câu của lựa chọn đó, giữ nguyên chữ và ảnh người dùng đang soạn. */
   const askChoice = (choice: ChatChoice) => {
     if (!canAsk) return;
     stickToBottom.current = true;
@@ -281,7 +253,6 @@ export function ChatThread({
     ask(draft);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Bộ gõ tiếng Việt đang ghép chữ thì Enter không phải là gửi.
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
@@ -293,10 +264,8 @@ export function ChatThread({
   };
   const nearLimit = draft.length > info.limits.questionMaxLength * 0.8;
   const padding = compact ? "px-3" : "px-4";
-  /** Chưa có tin nhắn (màn hình chào, hoặc đang mở cuộc trò chuyện): nội dung nằm giữa vùng tin nhắn. */
   const showEmpty = chat.messages.length === 0;
   const toggleVoice = () => {
-    // Đang đọc to câu trả lời thì im lặng để micro không thu lại tiếng loa.
     if (!voice.listening) speech.stop();
     voice.toggle();
   };
@@ -312,10 +281,6 @@ export function ChatThread({
             el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
-        {/*
-          Khung chat nổi nhỏ: chữ tin nhắn cỡ sm cho vừa khung. min-h-full: cao bằng vùng cuộn, để
-          màn hình chào (chưa có tin nhắn) nằm giữa theo cả chiều dọc.
-        */}
         <div
           className={`mx-auto grid min-h-full w-full max-w-3xl ${padding} ${compact ? "gap-4 py-4 text-sm" : "gap-5 py-6"} ${showEmpty ? "content-center" : "content-start"}`}
         >
@@ -328,16 +293,13 @@ export function ChatThread({
               {chat.loadError}
             </p>
           )}
-          {consentNeeded && (
-            <AiConsentPanel treeId={treeId} settings={info.ai} compact={compact} />
-          )}
           {chat.loading || !session.ready ? (
             <p className="m-0 inline-flex items-center justify-center gap-2 py-10 text-sm text-ink-muted">
               <LoaderCircle size={16} className="animate-spin" />
               Đang mở cuộc trò chuyện…
             </p>
           ) : chat.messages.length === 0 ? (
-            consentNeeded ? null : <EmptyState
+            <EmptyState
               info={info}
               about={activeAbout}
               treeId={treeId}
@@ -347,7 +309,6 @@ export function ChatThread({
             />
           ) : (
             chat.messages.map((message, index) => {
-              // Dải ngày trước tin đầu tiên của mỗi ngày (theo giờ máy người dùng).
               const previous = chat.messages[index - 1];
               const day = message.createdAt ? messageDayKey(message.createdAt) : null;
               const showDay =
@@ -444,7 +405,7 @@ export function ChatThread({
               </button>
             </Notice>
           )}
-          {aiReady && outOfQuota && (
+          {info.available && outOfQuota && (
             <Notice tone="warning">
               Bạn đã dùng hết {info.limits.dailyQuestions} câu hỏi hôm nay. Hẹn
               bạn ngày mai nhé.
@@ -549,10 +510,6 @@ export function ChatThread({
               </span>
             </div>
           )}
-          {/*
-            Hai hàng như ô Yêu cầu của AI viết giúp: chữ chiếm trọn bề ngang ở trên (nhiều dòng vẫn
-            thẳng hàng), hàng công cụ ở dưới: đính kèm bên trái; số ký tự, micro, gửi bên phải.
-          */}
           <div className="grid grid-cols-[minmax(0,1fr)] rounded-xl border border-border-control bg-surface focus-within:border-focus">
             <label htmlFor={compact ? "chat-question-panel" : "chat-question"} className="sr-only">
               Câu hỏi cho trợ lý gia phả
@@ -566,7 +523,7 @@ export function ChatThread({
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
-              disabled={!aiReady || outOfQuota}
+              disabled={!info.available || outOfQuota}
               placeholder={
                 voice.listening
                   ? "Đang nghe… hãy nói câu hỏi"
@@ -615,8 +572,7 @@ export function ChatThread({
                 supported={voice.supported}
                 listening={voice.listening}
                 onToggle={toggleVoice}
-                // Gia phả chưa bật AI thì khóa cả micro (LMS-021 sau khi có LMS-023).
-                disabled={!aiReady || outOfQuota}
+                disabled={!info.available || outOfQuota}
                 className="size-8"
                 size={17}
               />
@@ -647,11 +603,6 @@ export function ChatThread({
           </div>
           <p className="m-0 flex flex-wrap justify-between gap-x-3 px-1 text-xs text-ink-muted">
             <span className="ml-auto">{formatAiQuota(info.limits)}</span>
-            {aiReady && (
-              <span className="basis-full">
-                <AiPrivacyNote treeId={treeId} settings={info.ai} />
-              </span>
-            )}
           </p>
         </form>
       </footer>
@@ -659,7 +610,6 @@ export function ChatThread({
   );
 }
 
-/** Hộp nhắc trong khung chat. Biểu tượng và nút ✕ (nếu có `onClose`) căn giữa theo chiều dọc. */
 export function Notice({
   tone,
   children,
@@ -700,7 +650,6 @@ function EmptyState({
   compact,
 }: {
   info: ChatContextResponse;
-  /** Mở từ nút "Hỏi AI": tiêu đề và câu gợi ý về đối tượng đó. */
   about: ChatAboutView | null;
   treeId: string;
   onPick: (question: string) => void;
@@ -716,7 +665,6 @@ function EmptyState({
         <h1 className={`m-0 font-display font-semibold text-ink ${compact ? "text-lg" : "text-2xl"}`}>
           {about ? `Hỏi về ${about.label}` : "Hỏi đáp về gia phả"}
         </h1>
-        {/* Chỉ giữ lời dặn khi hỏi về một người, sự kiện cụ thể. */}
         {about && (
           <p className={`m-0 max-w-xl text-ink-muted ${compact ? "text-sm" : ""}`}>
             {`Câu hỏi không nêu tên (ví dụ “${about.kind === "person" ? "người này" : "sự kiện này"} …”) sẽ được hiểu là hỏi về ${about.kind === "person" ? "người" : "sự kiện"} này. Bấm × ở ô hỏi để hỏi chung về gia phả.`}
@@ -751,7 +699,6 @@ function EmptyState({
   );
 }
 
-/** Dải ngày giữa các tin nhắn: "Hôm nay", "Hôm qua", "28/11/2026". */
 function DaySeparator({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 text-xs font-semibold text-ink-muted" role="separator">
@@ -764,7 +711,6 @@ function DaySeparator({ label }: { label: string }) {
 
 const messageTimeClass = "text-[0.7rem] text-ink-muted tabular-nums";
 
-/** Nút chép (chỉ biểu tượng), dùng cho cả câu hỏi và câu trả lời. Chép xong đổi thành dấu ✓ 2 giây. */
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -777,7 +723,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       await navigator.clipboard.writeText(text);
       setCopied(true);
     } catch {
-      // trình duyệt chặn clipboard (trang không an toàn): bỏ qua
     }
   };
   return (
@@ -793,7 +738,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** Nút đọc to / dừng đọc (chỉ biểu tượng). */
 function SpeakButton({ speaking, onToggle }: { speaking: boolean; onToggle: () => void }) {
   return (
     <button
@@ -824,9 +768,7 @@ function UserBubble({
   hasImage?: boolean;
   fileName?: string;
   speaking: boolean;
-  /** Không truyền thì trình duyệt không đọc được, ẩn nút. */
   onToggleSpeech?: (() => void) | undefined;
-  /** "14:05"; không có thì không hiện. */
   time?: string | undefined;
   compact: boolean;
 }) {
@@ -868,7 +810,6 @@ function UserBubble({
   );
 }
 
-/** Ảnh có mặt người chatbot nhận ra: mỗi người một nhóm, nhãn là tên, bấm ảnh mở trang hồ sơ. */
 function ChatPhotos({ photos }: { photos: ChatPhotoRef[] }) {
   return (
     <div className="grid gap-2.5 border-t border-neutral-250 pt-2.5">
@@ -909,18 +850,13 @@ function AssistantBubble({
   compact,
 }: {
   message: ChatMessage;
-  /** "14:05"; đang trả lời thì chưa hiện. */
   time?: string | undefined;
   compact: boolean;
-  /** Hiện nút lựa chọn (chỉ ở câu hỏi lại cuối cùng). */
   showChoices: boolean;
-  /** Không truyền thì nút bị khóa (đang trả lời câu khác hoặc hết lượt hỏi). */
   onChoose?: (choice: ChatChoice) => void;
   onRetry?: () => void;
   speaking: boolean;
-  /** Không truyền thì trình duyệt không đọc được, ẩn nút. */
   onToggleSpeech?: () => void;
-  /** 👍 / 👎; bấm lại nút đang chọn thì bỏ (null). */
   onRate: (value: ChatFeedbackValue | null) => void;
 }) {
   const waiting = message.status === "streaming" && !message.text;
@@ -1014,7 +950,6 @@ function AssistantBubble({
             </button>
           )}
       </div>
-      {/* Giờ và các nút nằm ngoài khung, cùng một hàng (đối xứng với câu hỏi bên phải). */}
       {(time || (message.status === "done" && message.text)) && (
         <div className="-mt-0.5 flex flex-wrap items-center gap-0.5">
           {time && <span className={`${messageTimeClass} pr-1 pl-1`}>{time}</span>}

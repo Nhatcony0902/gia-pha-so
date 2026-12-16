@@ -8,11 +8,6 @@ import { useAuth } from "./providers/AuthProvider";
 const centerClass =
   "grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page p-8 text-center text-ink-muted";
 
-/**
- * Trang chỉ đọc của gia phả (tổng quan, cây, thành viên, quan hệ, dòng thời gian, kho lưu trữ, hồ
- * sơ, sự kiện). Đã đăng nhập: vào như thường. Chưa đăng nhập: gia phả công khai thì xem được ở chế
- * độ khách, gia phả riêng tư thì chuyển sang đăng nhập.
- */
 export function TreeRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isInitializing } = useAuth();
   const { treeId = "" } = useParams();
@@ -21,7 +16,6 @@ export function TreeRoute({ children }: { children: ReactNode }) {
     queryKey: ["tree-graph", treeId],
     queryFn: () => getTreeGraph(treeId),
     enabled: !isInitializing && !isAuthenticated && Boolean(treeId),
-    // 404 là gia phả riêng tư hoặc không có: thử lại không đổi được kết quả.
     retry: (count, error) =>
       !(error instanceof ApiError && (error.status === 404 || error.status === 403)) && count < 3,
   });

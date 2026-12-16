@@ -15,10 +15,7 @@ model User {
   googleSubject       String?                @unique
   emailVerifiedAt     DateTime?
   avatarUrl           String?
-  /// Vai trò toàn hệ thống, tách khỏi vai trò trong gia phả (TreeRole). ADMIN đầu tiên tạo qua seed,
-  /// sau đó quản trị viên cấp / thu hồi ở trang quản trị (luôn còn ít nhất một quản trị viên).
   systemRole          SystemRole             @default(USER)
-  /// SUSPENDED: quản trị viên tạm khóa, không đăng nhập và không gọi API được. Mở khóa được.
   status              AccountStatus          @default(ACTIVE)
   suspendedAt         DateTime?
   suspendedReason     String?
@@ -42,19 +39,12 @@ model User {
   ownedAssets         Asset[]                @relation("AssetOwner")
   uploadedAssets      Asset[]                @relation("AssetUploader")
   albums              Album[]
-  /// Bộ xưng hô có sẵn đang dùng (BO_ME, BA_MA), khi không chọn bộ tự tạo.
   kinshipPreset       String                 @default("BO_ME")
-  /// Bộ xưng hô tự tạo đang dùng. Có giá trị thì được ưu tiên hơn kinshipPreset.
   activeKinshipRuleId String?
   activeKinshipRule   KinshipRule?           @relation("ActiveKinshipRule", fields: [activeKinshipRuleId], references: [id], onDelete: SetNull)
   kinshipRules        KinshipRule[]          @relation("KinshipRuleOwner")
-  /// Cài đặt sơ đồ gia phả (trường trên thẻ, cỡ thẻ, kiểu sơ đồ, bảng màu). Null là dùng mặc định.
-  /// Cấu trúc: DiagramPreferences trong @family-tree/shared-types/diagram.
   diagramPreferences  Json?
-  /// Cài đặt chung của tài khoản (theme giao diện). Null là dùng mặc định.
-  /// Cấu trúc: UserSettings trong @family-tree/shared-types/settings.
   settings            Json?
-  /// Lần đổi hoặc đặt lại mật khẩu gần nhất. Access token cấp trước thời điểm này bị từ chối.
   passwordChangedAt   DateTime?
   chatConversations   ChatConversation[]
   chatUsage           ChatUsage[]
@@ -66,7 +56,6 @@ model User {
   reviewedFaces       FaceDetection[]        @relation("FaceReviewer")
 }
 
-/// Vai trò hệ thống. Không kế thừa quyền nào trong gia phả: ADMIN chỉ xem siêu dữ liệu.
 enum SystemRole {
   USER
   ADMIN
@@ -77,7 +66,6 @@ enum AccountStatus {
   SUSPENDED
 }
 
-/// SUSPENDED: quản trị viên tạm khóa, không ai mở được (kể cả trưởng họ và trang công khai).
 enum TreeStatus {
   ACTIVE
   SUSPENDED
@@ -88,7 +76,6 @@ enum ChatRole {
   ASSISTANT
 }
 
-/// Trạng thái câu trả lời của chatbot. Câu hỏi của người dùng luôn là DONE.
 enum ChatMessageStatus {
   DONE
   ERROR
@@ -100,17 +87,12 @@ enum ChatFeedback {
   DOWN
 }
 
-/// Một cuộc trò chuyện với chatbot trong một gia phả (Task 6). Chỉ chính tài khoản đó đọc được,
-/// kể cả chủ dòng họ cũng không. Không còn là thành viên thì không mở được (API kiểm membership).
-/// Giữ đến khi chính người dùng xóa.
 model ChatConversation {
   id        String        @id @default(cuid())
   treeId    String
   userId    String
-  /// Lấy từ câu hỏi đầu tiên, người dùng đổi được.
   title     String
   createdAt DateTime      @default(now())
-  /// Thời điểm có tin nhắn mới nhất (hoặc đổi tên): xếp danh sách và tính hạn lưu.
   updatedAt DateTime      @updatedAt
   tree      FamilyTree    @relation(fields: [treeId], references: [id], onDelete: Cascade)
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -120,29 +102,19 @@ model ChatConversation {
   @@index([updatedAt])
 }
 
-/// Tin nhắn trong cuộc trò chuyện. Không lưu ảnh hay tệp gửi kèm, chỉ đánh dấu `hasImage`.
-/// `photos`: tham chiếu ảnh trong kho có mặt người được nhận ra ([{ assetId, personId }]), quyền
-/// xem tính lại mỗi lần đọc.
 model ChatMessage {
   id             String            @id
   conversationId String
   role           ChatRole
   text           String
   status         ChatMessageStatus @default(DONE)
-  /// Câu hỏi có kèm ảnh (ảnh không được lưu).
   hasImage       Boolean           @default(false)
-  /// Câu hỏi có kèm tệp (PDF, Word, TXT): tên tệp. Tệp không được lưu.
   fileName       String?
-  /// Câu trả lời: câu hỏi mà nó trả lời. Xóa câu hỏi (hỏi lại) thì xóa luôn câu trả lời.
   replyToId      String?           @unique
-  /// Người được nhắc trong câu trả lời: [{ personId, name, link }].
   persons        Json?
-  /// Lựa chọn khi chatbot hỏi lại: [{ label, value }].
   choices        Json?
-  /// Ảnh có mặt người được nhận ra: [{ assetId, personId }].
   photos         Json?
   feedback       ChatFeedback?
-  /// Model đã trả lời, số token: để theo dõi chi phí và chất lượng.
   model          String?
   inputTokens    Int?
   outputTokens   Int?
@@ -154,27 +126,21 @@ model ChatMessage {
   @@index([conversationId, createdAt])
 }
 
-/// Số câu hỏi và ảnh đã gửi trong ngày (UTC) của mỗi tài khoản. Tách khỏi ChatMessage để xóa
-/// cuộc trò chuyện không lấy lại được lượt hỏi, và khởi động lại máy chủ không mất số đếm.
 model ChatUsage {
   userId    String
-  /// "YYYY-MM-DD" theo UTC.
   day       String
   questions Int    @default(0)
   images    Int    @default(0)
-  /// Tệp PDF, Word, TXT gửi kèm câu hỏi.
   files     Int    @default(0)
   user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, day])
 }
 
-/// Bộ xưng hô người dùng tự tạo. Chỉ lưu các từ khác chuẩn (miền Bắc), khóa theo KinshipKey.
 model KinshipRule {
   id        String   @id @default(cuid())
   userId    String
   name      String
-  /// { "FATHER": "ba", "MOTHER": "má", ... }
   overrides Json     @default("{}")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -184,14 +150,12 @@ model KinshipRule {
   @@index([userId, createdAt])
 }
 
-/// Nam, nữ, khác. Khác gồm cả chưa xác định giới tính.
 enum Gender {
   MALE
   FEMALE
   OTHER
 }
 
-/// Lịch của ngày mất: âm lịch (mặc định trên giao diện) hoặc dương lịch.
 enum DeathCalendar {
   LUNAR
   SOLAR
@@ -202,8 +166,6 @@ enum ParentKind {
   ADOPTIVE
 }
 
-/// Trạng thái của một cặp vợ chồng / bạn đời. Chưa kết hôn: sống chung, có con chung nhưng chưa
-/// cưới. Một bên đã mất không làm đổi trạng thái (không có "góa").
 enum MarriageStatus {
   UNMARRIED
   MARRIED
@@ -217,32 +179,18 @@ model FamilyTree {
   description           String?
   coverUrl              String?
   coverPublicId         String?
-  /// Địa chỉ dạng chữ của dòng họ (quê gốc, nhà thờ họ).
   originPlace           String?
-  /// Vị trí dòng họ trên bản đồ. Có cả hai hoặc không có cái nào.
   latitude              Float?
   longitude             Float?
-  /// Nguồn gốc dòng họ, in ở đầu cuốn gia phả.
   originStory           String?
-  /// Quy ước của dòng họ.
   clanRules             String?
-  /// PRIVATE: chỉ tài khoản có Membership xem được. PUBLIC: ai cũng xem được bản rút gọn.
   visibility            TreeVisibility     @default(PRIVATE)
   status                TreeStatus         @default(ACTIVE)
   suspendedAt           DateTime?
   suspendedReason       String?
-  /// Mã số sẽ cấp cho người tiếp theo thêm vào gia phả. Không bao giờ giảm, mã đã xóa không dùng lại.
   nextPersonCode        Int                @default(1)
-  /// Cài đặt quy tắc gia phả (RuleSettings): chỉ lưu mức và tham số khác mặc định.
   ruleSettings          Json?
   ruleSettingsUpdatedAt DateTime?
-  /// Trưởng họ đã đồng ý gửi dữ liệu gia phả sang dịch vụ AI (Gemini) lúc nào. Null: AI tắt (LMS-023, ADR-0008)
-  aiEnabledAt           DateTime?
-  /// Người đã bật AI. Không đặt khóa ngoại để xóa tài khoản không ảnh hưởng gia phả
-  aiEnabledById         String?
-  /// false: ẩn nghề nghiệp, nơi ở, tiểu sử, ngày sinh cụ thể của người còn sống trước khi gửi sang AI
-  aiShareLivingDetails  Boolean            @default(false)
-  /// Người tạo luôn là OWNER duy nhất của gia phả.
   createdById           String
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
@@ -272,8 +220,6 @@ enum TreeVisibility {
   PUBLIC
 }
 
-/// Một bản cuốn gia phả PDF đã tạo. File lưu ở Cloudinary dạng riêng tư (raw, private),
-/// chỉ tải qua API sau khi kiểm tra quyền.
 model FamilyBookFile {
   id             String     @id @default(cuid())
   treeId         String
@@ -283,7 +229,6 @@ model FamilyBookFile {
   pageCount      Int
   paperSize      String
   maxGenerations Int
-  /// "vertical" hoặc "horizontal".
   chartDirection String     @default("vertical")
   sections       String[]
   includePhotos  Boolean
@@ -313,19 +258,11 @@ enum AssetKind {
 }
 
 enum AssetSource {
-  /// Tải thẳng vào kho lưu trữ của gia phả
   ARCHIVE
-  /// Ảnh, tài liệu của một sự kiện
   EVENT
-  /// Ảnh, file trong hồ sơ người hoặc trang cá nhân của tài khoản
   PROFILE
 }
 
-/// Một tư liệu của dòng họ: ảnh, video, tài liệu hoặc liên kết.
-/// - ARCHIVE: treeId. EVENT: treeId và eventId.
-/// - PROFILE: personId (hồ sơ người chưa map, người quản lý nhánh tải lên) hoặc ownerUserId
-///   (trang cá nhân của tài khoản). Không gắn với gia phả nào: hiện ở mọi gia phả chứa người đó,
-///   hoặc mọi gia phả tài khoản đó đã liên kết hồ sơ (không tính khách), khi isVisible.
 model Asset {
   id           String          @id @default(cuid())
   kind         AssetKind
@@ -337,24 +274,17 @@ model Asset {
   uploadedById String?
   title        String?
   description  String?
-  /// Liên kết gốc với LINK. File riêng tư thì là URL không có chữ ký, phải tải qua API.
   url          String
-  /// Null với liên kết.
   publicId     String?         @unique
-  /// image | video | raw trên Cloudinary, để xóa đúng loại.
   resourceType String?
-  /// File riêng tư (type "private"): chỉ tải được qua API sau khi kiểm tra quyền.
   isPrivate    Boolean         @default(false)
   mimeType     String?
   format       String?
   bytes        Int?
   width        Int?
   height       Int?
-  /// Ngày của tư liệu (ngày chụp, ngày ban hành). Null thì dùng ngày tải lên.
   takenAt      DateTime?
-  /// takenAt hoặc createdAt: sắp xếp và lọc theo ngày.
   sortDate     DateTime        @default(now())
-  /// Chỉ dùng với PROFILE. Ẩn thì chỉ chủ hồ sơ thấy.
   isVisible    Boolean         @default(true)
   sortOrder    Int             @default(0)
   linkSiteName String?
@@ -377,8 +307,6 @@ model Asset {
   @@index([ownerUserId, sortDate])
 }
 
-/// Album thường của kho: chỉ chứa tư liệu tải thẳng vào kho (ARCHIVE). Sự kiện và hồ sơ là
-/// album riêng, tính từ Asset.eventId và Asset.personId/ownerUserId, không lưu ở đây.
 model Album {
   id           String       @id @default(cuid())
   treeId       String
@@ -407,11 +335,6 @@ model AlbumAsset {
   @@index([assetId])
 }
 
-/// Trạng thái một khuôn mặt.
-/// - UNASSIGNED: chưa biết là ai (không đủ giống mẫu nào, hoặc trưởng họ gỡ gợi ý).
-/// - SUGGESTED: có thể là `suggestedPersonId`, chờ trưởng họ xác nhận. Không bao giờ tự gắn.
-/// - CONFIRMED: trưởng họ xác nhận là `personId`. Chỉ mặt này làm mẫu để so khớp.
-/// - IGNORED: trưởng họ bỏ qua (người ngoài, mặt không cần theo dõi), không hiện để duyệt.
 enum FaceStatus {
   UNASSIGNED
   SUGGESTED
@@ -419,32 +342,21 @@ enum FaceStatus {
   IGNORED
 }
 
-/// Một khuôn mặt trong một ảnh, xét trong một gia phả. Ảnh hồ sơ hiện ở nhiều gia phả thì mỗi gia
-/// phả có bản riêng: nhóm (người) và duyệt là việc của từng gia phả. Một mặt thuộc tối đa một người;
-/// trong một ảnh, mỗi người có tối đa một mặt. Embedding đọc/ghi bằng raw SQL (Prisma chưa hỗ trợ
-/// kiểu vector), 512 chiều theo model buffalo_l của InsightFace.
 model FaceDetection {
   id                String                     @id @default(cuid())
   assetId           String
   treeId            String
-  /// Thứ tự mặt trong ảnh, trái sang phải, từ 0.
   faceIndex         Int
-  /// Khung mặt theo tỉ lệ 0..1 của ảnh (đã xoay theo EXIF).
   boxX              Float
   boxY              Float
   boxW              Float
   boxH              Float
-  /// Điểm phát hiện của detector (0..1).
   detScore          Float
-  /// Model tạo embedding, đổi model thì không so với mặt cũ.
   model             String
   embedding         Unsupported("vector(512)")
   status            FaceStatus                 @default(UNASSIGNED)
-  /// Người của mặt này (CONFIRMED). Xóa người khỏi gia phả thì xóa luôn mặt.
   personId          String?
-  /// Người được gợi ý (SUGGESTED). Không có khóa ngoại: người không còn trong gia phả thì bỏ qua.
   suggestedPersonId String?
-  /// Độ giống (cosine) với người gắn hoặc gợi ý.
   score             Float?
   reviewedById      String?
   reviewedAt        DateTime?
@@ -467,15 +379,12 @@ enum FaceJobStatus {
   FAILED
 }
 
-/// Hàng đợi nhận diện: một ảnh cần xử lý trong một gia phả. Worker chạy nền và thử lại khi
-/// face-service lỗi (theo mẫu MailOutbox).
 model FaceJob {
   id            String        @id @default(cuid())
   assetId       String
   treeId        String
   status        FaceJobStatus @default(PENDING)
   attempts      Int           @default(0)
-  /// Lần thử tiếp theo. Khi đang xử lý, đẩy lên trước để worker khác không lấy trùng.
   nextAttemptAt DateTime      @default(now())
   lastError     String?
   createdAt     DateTime      @default(now())
@@ -493,20 +402,14 @@ model FamilyEvent {
   title           String
   category        EventCategory
   description     String?
-  /// Địa điểm dạng chữ.
   location        String?
-  /// Vị trí địa điểm trên bản đồ. Có cả hai hoặc không có cái nào.
   latitude        Float?
   longitude       Float?
   coverUrl        String?
   coverPublicId   String?
   startAt         DateTime
-  /// Bắt buộc với sự kiện tạo hoặc sửa từ nay; sự kiện cũ có thể chưa có.
   endAt           DateTime?
-  /// Null với sự kiện ngày sinh, ngày mất (tự tạo từ hồ sơ, không có người tổ chức).
   createdById     String?
-  /// Sự kiện ngày sinh, ngày mất của người này trong gia phả. Tiêu đề, thời gian, địa điểm luôn
-  /// lấy lại từ hồ sơ (xem events/milestones.ts); các cột ở đây chỉ là bản sao để sắp xếp.
   personId        String?
   milestone       MilestoneKind?
   notifiedAt      DateTime?
@@ -527,13 +430,11 @@ model FamilyEvent {
   @@index([endedNotifiedAt, endAt])
 }
 
-/// Sự kiện tự tạo từ hồ sơ: ngày sinh, ngày mất.
 enum MilestoneKind {
   BIRTH
   DEATH
 }
 
-/// Cảm xúc trên bài sự kiện của dòng thời gian và trên bình luận.
 enum ReactionType {
   LIKE
   LOVE
@@ -543,7 +444,6 @@ enum ReactionType {
   SAD
 }
 
-/// Cảm xúc của một thành viên với một sự kiện: mỗi người một cảm xúc, chọn lại thì đổi loại.
 model EventReaction {
   eventId   String
   userId    String
@@ -556,13 +456,10 @@ model EventReaction {
   @@index([userId])
 }
 
-/// Bình luận trên sự kiện. Người được gắn tên lưu ngay trong nội dung dạng `@[Tên](userId)`.
 model EventComment {
   id          String                   @id @default(cuid())
   eventId     String
-  /// Null khi tài khoản tác giả đã bị xóa.
   authorId    String?
-  /// Bình luận gốc khi đây là trả lời. Chỉ một cấp: trả lời một phản hồi cũng gắn vào bình luận gốc.
   parentId    String?
   content     String
   createdAt   DateTime                 @default(now())
@@ -579,15 +476,12 @@ model EventComment {
   @@index([parentId])
 }
 
-/// Ảnh, video, tệp đính kèm bình luận. File ở Cloudinary (công khai), thư mục
-/// family-tree/{treeId}/events/{eventId}/comments; không phải tư liệu của sự kiện hay kho.
 model EventCommentAttachment {
   id           String       @id @default(cuid())
   commentId    String
   kind         AssetKind
   url          String
   publicId     String       @unique
-  /// image | video | raw trên Cloudinary, để xóa đúng loại.
   resourceType String?
   name         String
   mimeType     String?
@@ -639,8 +533,6 @@ model Notification {
   message    String
   actionUrl  String?
   readAt     DateTime?
-  /// Khóa chống trùng cho thông báo do job tạo (vd. "BIRTHDAY:{personId}:2026-12-02"): job chạy
-  /// lại, khởi động lại hay chạy nhiều instance cũng chỉ có một thông báo cho mỗi người nhận.
   dedupeKey  String?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -655,20 +547,15 @@ enum MailOutboxStatus {
   FAILED
 }
 
-/// Hàng đợi email không khẩn. Ghi cùng giao dịch với thao tác gây ra email; worker gửi và thử lại
-/// khi SMTP lỗi. Lưu thư đã dựng xong. Không dùng cho mã OTP: mã không bao giờ được lưu rõ.
 model MailOutbox {
   id            String           @id @default(cuid())
-  /// Loại email (vd. "EVENT_REMINDER"), để đọc log.
   kind          String
   toEmail       String
   subject       String
   text          String
   html          String
   status        MailOutboxStatus @default(PENDING)
-  /// Số lần đã thử gửi.
   attempts      Int              @default(0)
-  /// Lần thử tiếp theo. Khi đang gửi, đẩy lên trước để worker khác không lấy trùng.
   nextAttemptAt DateTime         @default(now())
   lastError     String?
   createdAt     DateTime         @default(now())
@@ -677,13 +564,9 @@ model MailOutbox {
   @@index([status, nextAttemptAt])
 }
 
-/// Quan hệ của tài khoản với gia phả. Quyền ghi nằm ở TreeGrant, OWNER có mọi quyền.
 enum TreeRole {
-  /// Người tạo gia phả, duy nhất và không đổi
   OWNER
-  /// Tài khoản đã map với một người trong cây (personId bắt buộc)
   MEMBER
-  /// Tài khoản được mời, chưa map với ai
   GUEST
 }
 
@@ -691,16 +574,10 @@ model Membership {
   treeId               String
   userId               String
   role                 TreeRole
-  /// Person của chính user trong gia phả này. MEMBER luôn có, GUEST thì null.
   personId             String?
-  /// Quyền tạo sự kiện. Người tạo toàn quyền với sự kiện của mình.
   canCreateEvent       Boolean     @default(false)
-  /// Quyền tải tư liệu thẳng vào kho lưu trữ. Không có vẫn tải được ảnh hồ sơ, ảnh sự kiện.
   canContributeArchive Boolean     @default(true)
-  /// Quyền xuất dữ liệu: file Excel danh sách thành viên và quan hệ, ảnh sơ đồ cây. Mặc định tắt.
   canExport            Boolean     @default(false)
-  /// Mọi thay đổi của tài khoản này phải được trưởng họ duyệt: sửa gia phả, giao hoặc thu hồi
-  /// nhánh, mời liên kết. Tự sửa hồ sơ của chính mình không cần duyệt. OWNER không bao giờ bị bật.
   requiresApproval     Boolean     @default(false)
   joinedAt             DateTime    @default(now())
   tree                 FamilyTree  @relation(fields: [treeId], references: [id], onDelete: Cascade)
@@ -714,10 +591,6 @@ model Membership {
   @@index([personId])
 }
 
-/// Quyền quản lý nhánh của `personId`: người đó, con cháu và vợ/chồng của họ (cấu trúc và hồ sơ
-/// chưa map). OWNER cấp được mọi nhánh; người quản lý nhánh cấp tiếp được nhánh con trong phạm vi
-/// của mình (grantedById), và quyền đã cấp mất theo khi người cấp mất phạm vi.
-/// Liên kết tài khoản với hồ sơ không tự tạo quyền nào: mọi quyền đều do người khác giao.
 model TreeGrant {
   id          String           @id @default(cuid())
   treeId      String
@@ -742,20 +615,14 @@ enum InvitationStatus {
   CANCELLED
 }
 
-/// Lời mời đích danh qua email. Link trong email chỉ là địa chỉ trang, không chứa bí mật:
-/// người nhận phải đăng nhập bằng đúng email đã xác thực rồi bấm chấp nhận.
 model Invitation {
   id                   String           @id @default(cuid())
   treeId               String
   email                String
-  /// Map tài khoản người nhận vào Person này khi chấp nhận. Null: mời làm người xem/cộng tác viên.
   personId             String?
   status               InvitationStatus @default(PENDING)
-  /// Nhánh được giao quản lý khi chấp nhận (trong phạm vi của người mời)
   branchGrantIds       String[]         @default([])
-  /// Quyền tạo sự kiện, chỉ OWNER cấp
   canCreateEvent       Boolean          @default(false)
-  /// Quyền đóng góp kho lưu trữ, chỉ OWNER tắt được
   canContributeArchive Boolean          @default(true)
   inviteeUserId        String?
   respondedAt          DateTime?
@@ -771,10 +638,6 @@ model Invitation {
   @@index([email, status])
 }
 
-/// Nhật ký thay đổi quyền, map, gỡ liên kết, xóa. Không lưu giá trị của trường đang ẩn.
-/// treeId null: nhật ký cấp hệ thống (hành động của quản trị viên, action có tiền tố ADMIN_).
-/// Hành động của quản trị viên trên một gia phả lưu treeId null và entityId là id gia phả,
-/// để nhật ký còn lại khi gia phả bị xóa.
 model AuditLog {
   id           String      @id @default(cuid())
   treeId       String?
@@ -792,28 +655,21 @@ model AuditLog {
   @@index([createdAt])
 }
 
-/// Lịch sử thay đổi nội dung gia phả (người, quan hệ, hồ sơ chưa liên kết, liên kết tài khoản),
-/// mọi thành viên xem được. Lịch sử phân quyền nằm ở AuditLog. Tên người làm và nhãn đối tượng
-/// lưu sẵn vì tài khoản hay người có thể bị xóa sau này. Không lưu giá trị trường Riêng tư.
 model TreeChange {
   id             String     @id @default(cuid())
   treeId         String
-  /// Các thay đổi ghi cùng một lần (một lần xuất bản, một lần duyệt) có cùng batchId.
   batchId        String
   seq            Int
   actorId        String?
   actorName      String
-  /// Vai trò lúc làm: OWNER, MEMBER, GUEST.
   actorRole      String
   approvedById   String?
   approvedByName String?
-  /// DIRECT, PUBLISHED (tự xuất bản bản nháp), APPROVED (trưởng họ duyệt), AI_IMPORT, ACCOUNT.
   source         String
   kind           String
   entityType     String
   entityId       String
   entityLabel    String
-  /// Người liên quan (để lọc lịch sử theo người).
   personIds      String[]
   before         Json?
   after          Json?
@@ -829,19 +685,13 @@ model TreeChange {
   @@index([personIds], type: Gin)
 }
 
-/// Việc phân quyền hoặc mời của tài khoản đang bị bật chế độ duyệt: chờ trưởng họ duyệt rồi mới
-/// thực hiện (chưa gửi email, chưa đổi quyền). Duyệt thì chạy đúng như người gửi tự làm.
 model AccessRequest {
   id           String     @id @default(cuid())
   treeId       String
   requesterId  String
-  /// ACCESS_CHANGE (giao/thu hồi nhánh, bật/tắt chế độ duyệt của người khác) hoặc INVITATION.
   kind         String
   targetUserId String?
-  /// ACCESS_CHANGE: { addBranchIds, removeGrantIds, requiresApproval? }.
-  /// INVITATION: { email, personId, branchGrantIds, expiresInDays }.
   payload      Json
-  /// PENDING, APPROVED, REJECTED, CANCELLED.
   status       String     @default("PENDING")
   decidedById  String?
   decidedAt    DateTime?
@@ -855,26 +705,18 @@ model AccessRequest {
 }
 
 enum ChangeSetStatus {
-  /// Đang soạn: tác giả thêm, sửa, bỏ thao tác được.
   DRAFT
-  /// Đã gửi trưởng họ duyệt, khóa soạn. Rút lại hoặc bị từ chối thì về DRAFT.
   PENDING
-  /// Đã ghi vào cây (tự xuất bản hoặc trưởng họ duyệt).
   APPLIED
 }
 
-/// Bản nháp chỉnh sửa gia phả của một tài khoản: danh sách thao tác chưa ghi vào cây.
-/// Mỗi tài khoản có tối đa một bản nháp mở (DRAFT hoặc PENDING) trên mỗi gia phả (chỉ mục riêng
-/// trong migration). Bản nháp đã ghi giữ lại để lịch sử nối được tới lô thay đổi.
 model ChangeSet {
   id           String          @id @default(cuid())
   treeId       String
   authorId     String
   status       ChangeSetStatus @default(DRAFT)
-  /// Ghi chú của tác giả khi gửi duyệt hoặc xuất bản.
   note         String?
   submittedAt  DateTime?
-  /// Lần từ chối gần nhất (bản nháp về DRAFT kèm lý do), hoặc người duyệt khi đã ghi.
   decidedById  String?
   decidedAt    DateTime?
   decisionNote String?
@@ -890,8 +732,6 @@ model ChangeSet {
   @@index([authorId])
 }
 
-/// Một thao tác trong bản nháp. `payload` theo `kind` (xem change-sets/ops.ts). `base` là giá trị
-/// gốc của các trường bị sửa lúc soạn, để phát hiện người khác đã đổi cùng chỗ.
 model ChangeOp {
   id          String    @id @default(cuid())
   changeSetId String
@@ -907,77 +747,58 @@ model ChangeOp {
 }
 
 model Person {
-  id                   String             @id @default(cuid())
-  fullName             String
-  preferredName        String?
-  /// Bắt buộc, không có giá trị mặc định.
-  gender               Gender
-  /// Ngày sinh tách năm, tháng, ngày: chỉ năm, năm và tháng, hoặc đầy đủ. Có ngày thì có tháng,
-  /// có tháng thì có năm.
-  birthYear            Int?
-  birthMonth           Int?
-  birthDay             Int?
-  birthPlace           String?
-  isDeceased           Boolean            @default(false)
-  /// Thông tin về mất (ngày mất, nơi mất, nơi an táng) chỉ có khi isDeceased.
-  /// Ngày mất lưu theo lịch người dùng nhập (deathCalendar); năm, tháng, ngày tính theo lịch đó.
-  /// Ngày giỗ và ngày dương lịch tương ứng tính ra từ đây.
-  deathCalendar        DeathCalendar?
-  deathYear            Int?
-  deathMonth           Int?
-  deathDay             Int?
-  /// Tháng nhuận, chỉ khi deathCalendar = LUNAR và có tháng.
-  deathLeap            Boolean            @default(false)
-  deathPlace           String?
-  hometown             String?
-  occupation           String?
-  title                String?
-  phone                String?
-  email                String?
-  address              String?
-  /// Vị trí của địa chỉ trên bản đồ: có cả hai tọa độ hoặc không có. Riêng tư cùng "address".
-  addressLatitude      Float?
-  addressLongitude     Float?
-  biography            String?
-  /// Tiểu sử có phần do AI viết, chưa được người sửa hồ sơ xác nhận (LMS-015). Hồ sơ hiện nhãn "AI tạo".
-  biographyAiGenerated Boolean            @default(false)
-  notes                String?
-  burialPlace          String?
-  avatarUrl            String?
-  avatarPublicId       String?
-  /// Khóa các trường hồ sơ Riêng tư. Chỉ người sửa được hồ sơ mới thấy giá trị của chúng.
-  privateFields        String[]           @default([])
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  familyTrees          FamilyTreePerson[]
-  relationshipsFrom    Relationship[]     @relation("RelationshipFrom")
-  relationshipsTo      Relationship[]     @relation("RelationshipTo")
-  assets               Asset[]
-  memberships          Membership[]
-  invitations          Invitation[]
-  embedding            PersonEmbedding?
-  milestoneEvents      FamilyEvent[]
+  id                String             @id @default(cuid())
+  fullName          String
+  preferredName     String?
+  gender            Gender
+  birthYear         Int?
+  birthMonth        Int?
+  birthDay          Int?
+  birthPlace        String?
+  isDeceased        Boolean            @default(false)
+  deathCalendar     DeathCalendar?
+  deathYear         Int?
+  deathMonth        Int?
+  deathDay          Int?
+  deathLeap         Boolean            @default(false)
+  deathPlace        String?
+  hometown          String?
+  occupation        String?
+  title             String?
+  phone             String?
+  email             String?
+  address           String?
+  addressLatitude   Float?
+  addressLongitude  Float?
+  biography         String?
+  notes             String?
+  burialPlace       String?
+  avatarUrl         String?
+  avatarPublicId    String?
+  privateFields     String[]           @default([])
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  familyTrees       FamilyTreePerson[]
+  relationshipsFrom Relationship[]     @relation("RelationshipFrom")
+  relationshipsTo   Relationship[]     @relation("RelationshipTo")
+  assets            Asset[]
+  memberships       Membership[]
+  invitations       Invitation[]
+  embedding         PersonEmbedding?
+  milestoneEvents   FamilyEvent[]
 
   @@index([fullName])
 }
 
-/// Embedding văn bản mô tả một người (tiểu sử, nghề nghiệp, nơi ở) cho tool search_content
-/// của chatbot (LMS-016, ADR-0004). Đọc/ghi bằng raw SQL vì Prisma chưa hỗ trợ kiểu vector.
-/// Số chiều cố định 768 (ADR-0005): đổi số chiều phải có migration mới.
 model PersonEmbedding {
   personId    String                     @id
-  /// "<model>@<số chiều>", đổi model thì embed lại
   model       String
-  /// sha256 của model + văn bản đã embed, văn bản đổi thì embed lại
   contentHash String
   embedding   Unsupported("vector(768)")
   updatedAt   DateTime                   @default(now())
   person      Person                     @relation(fields: [personId], references: [id], onDelete: Cascade)
 }
 
-/// Hồ sơ cá nhân của tài khoản, cùng các trường với Person. Khi tài khoản đã liên kết hồ sơ,
-/// sửa ở đây thì ghi luôn vào các Person đó; gỡ liên kết thì bản này vẫn còn. Liên kết hồ sơ mới
-/// thì giá trị có ở đây ghi đè lên Person. Chỉ tạo khi người dùng lưu lần đầu hoặc khi liên kết.
 model UserProfile {
   userId           String         @id
   fullName         String
@@ -1018,7 +839,6 @@ model FamilyTreePerson {
   personId              String
   joinedAt              DateTime        @default(now())
   createdById           String?
-  /// Mã số cố định, duy nhất trong gia phả (#1, #2, ...), để phân biệt người trùng tên.
   code                  Int
   tree                  FamilyTree      @relation(fields: [treeId], references: [id], onDelete: Cascade)
   person                Person          @relation(fields: [personId], references: [id], onDelete: Restrict)
@@ -1046,11 +866,8 @@ model Relationship {
   fromPersonId   String
   toPersonId     String
   parentKind     ParentKind?
-  /// Thứ tự con trong cặp cha mẹ (1 là con lớn nhất). Con chung có cùng số ở cả hai cạnh cha và
-  /// mẹ. Con chỉ có một cha/mẹ trong cây có dãy số riêng của người đó.
   birthOrder     Int?
   marriageStatus MarriageStatus?
-  /// Đây là cặp thứ mấy của người trong dòng (vợ/chồng thứ mấy).
   marriageOrder  Int?
   createdById    String?
   createdAt      DateTime         @default(now())
@@ -1071,7 +888,6 @@ model Relationship {
 enum VerificationPurpose {
   REGISTER
   PASSWORD_RESET
-  /// Xác nhận xóa tài khoản chưa có mật khẩu (chỉ đăng nhập Google).
   ACCOUNT_DELETE
 }
 

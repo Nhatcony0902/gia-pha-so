@@ -4,7 +4,6 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import { roundPoint } from "./geo";
 
-/** Chưa có vị trí thì mở bản đồ ở giữa Việt Nam. */
 const VIETNAM_CENTER: L.LatLngTuple = [16.2, 106.3];
 const VIETNAM_ZOOM = 5;
 const PLACE_ZOOM = 15;
@@ -18,10 +17,6 @@ const pinIcon = L.divIcon({
 
 const toLatLng = (point: GeoPoint): L.LatLngTuple => [point.latitude, point.longitude];
 
-/**
- * Bản đồ OpenStreetMap có một ghim. `onPick` có giá trị thì bấm vào bản đồ hoặc kéo ghim để
- * chọn vị trí; không có thì chỉ xem.
- */
 export function LocationMap({
   point,
   onPick,
@@ -36,7 +31,6 @@ export function LocationMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
-  /** Điểm vừa chọn ngay trên bản đồ (bấm, kéo ghim): đổi theo điểm này thì không cần dời bản đồ. */
   const pickedRef = useRef<GeoPoint | null>(null);
   const pickRef = useRef(onPick);
   pickRef.current = onPick
@@ -47,7 +41,6 @@ export function LocationMap({
     : undefined;
   const editable = Boolean(onPick);
 
-  // Tạo bản đồ một lần; đổi chế độ xem/sửa thì tạo lại.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -67,7 +60,6 @@ export function LocationMap({
         pickRef.current?.(roundPoint({ latitude: event.latlng.lat, longitude: event.latlng.lng })),
       );
     mapRef.current = map;
-    // Bản đồ trong hộp thoại hoặc khung vừa đổi cỡ: báo Leaflet đo lại để không bị xám một phần.
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(container);
     return () => {
@@ -78,7 +70,6 @@ export function LocationMap({
     };
   }, [editable]);
 
-  // Đặt ghim và đưa bản đồ tới vị trí mỗi khi vị trí đổi.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -102,7 +93,6 @@ export function LocationMap({
       const picked = pickedRef.current;
       const fromMap =
         picked?.latitude === point.latitude && picked.longitude === point.longitude;
-      // Vị trí đổi từ ngoài bản đồ (gợi ý, vị trí hiện tại, dữ liệu mới lưu): đưa bản đồ tới đó.
       if (!fromMap) map.setView(target, Math.max(map.getZoom(), PLACE_ZOOM));
       else if (!map.getBounds().pad(-0.1).contains(target)) map.panTo(target);
     }

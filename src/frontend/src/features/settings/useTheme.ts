@@ -13,10 +13,6 @@ import { applyTheme, cacheTheme } from "./theme";
 const putSettings = (settings: Pick<UserSettings, "theme">) =>
   apiRequest<UserSettings>("/me/settings", { method: "PUT", body: JSON.stringify(settings) });
 
-/**
- * Áp dụng theme của tài khoản đang đăng nhập; khách và lúc đăng xuất dùng theme mặc định.
- * Trong lúc khôi phục phiên thì giữ theme script trong index.html đã đặt, để không nháy màu.
- */
 export function ThemeSync() {
   const { user, isInitializing } = useAuth();
   const theme = user ? normalizeUserSettings(user.settings).theme : null;
@@ -28,7 +24,6 @@ export function ThemeSync() {
   return null;
 }
 
-/** Theme của tài khoản và hàm đổi theme: đổi ngay trên màn hình, lưu lỗi thì quay lại theme cũ. */
 export function useTheme() {
   const { user, updateUser } = useAuth();
   const notice = useNotifications();
@@ -52,7 +47,6 @@ export function useTheme() {
       try {
         await putSettings({ theme: next });
       } catch (error) {
-        // Lần đổi mới hơn đã thay thế lần này thì không hoàn lại.
         if (request !== latestRequest.current) return;
         const now = latestUser.current;
         if (now) updateUser({ ...now, settings: previous });

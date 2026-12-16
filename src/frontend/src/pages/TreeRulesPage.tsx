@@ -43,13 +43,11 @@ import {
 type RuleCode = ConfigurableRuleCode;
 type ParamKey = keyof RuleParams;
 
-/** Bản đang sửa: mức của mọi quy tắc và tham số dạng chuỗi như người dùng gõ. */
 type Draft = { levels: Record<RuleCode, RuleLevel>; params: Record<ParamKey, string> };
 
 const PARAM_KEYS = Object.keys(DEFAULT_RULE_PARAMS) as ParamKey[];
 const LEVELS: RuleLevel[] = ["ENFORCE", "WARN", "OFF"];
 const cardTitleClass = "m-0 flex items-center gap-2 font-display text-xl font-semibold";
-/** Ô số nằm trong câu: chỉ có gạch dưới, cao bằng dòng chữ để không làm dòng cao thêm. */
 const underlineInputClass =
   "h-6 w-14 rounded-none border-0 border-b-2 bg-transparent p-0 text-center text-base leading-6 font-semibold text-ink outline-none transition-colors [appearance:textfield] disabled:cursor-not-allowed disabled:border-dashed disabled:text-neutral-850 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
@@ -86,7 +84,6 @@ const toDraft = (settings: RuleSettings): Draft => {
 
 const defaultDraft = () => toDraft({ levels: {}, params: {} });
 
-/** Cài đặt gửi lên: chỉ phần khác mặc định. Tham số gõ sai để nguyên để máy chủ/biểu mẫu báo lỗi. */
 function fromDraft(draft: Draft): RuleSettings {
   const levels: RuleSettings["levels"] = {};
   for (const code of CONFIGURABLE_RULES)
@@ -101,7 +98,6 @@ function fromDraft(draft: Draft): RuleSettings {
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(fromDraft(a)) === JSON.stringify(fromDraft(b));
 
-/** Lỗi của một ô tham số, hoặc null. */
 function paramError(key: ParamKey, text: string) {
   const meta = RULE_PARAM_META[key];
   const value = Number(text.trim());
@@ -110,7 +106,6 @@ function paramError(key: ParamKey, text: string) {
   return null;
 }
 
-/** Ba nút Áp dụng / Cảnh báo / Tắt của một quy tắc. */
 function LevelPicker({
   value,
   disabled,
@@ -147,7 +142,6 @@ function LevelPicker({
   );
 }
 
-/** Danh sách vi phạm đang chặn việc chuyển quy tắc sang Áp dụng, mỗi dòng dẫn tới hồ sơ liên quan. */
 function ConflictList({ treeId, violations }: { treeId: string; violations: RuleViolationView[] }) {
   return (
     <div className="mt-3 rounded-lg border border-[#d9a49d] bg-[#fff8f6] p-3 text-sm text-[#7d2f26]">
@@ -174,10 +168,6 @@ function ConflictList({ treeId, violations }: { treeId: string; violations: Rule
   );
 }
 
-/**
- * Cài đặt quy tắc gia phả: trưởng họ chọn Áp dụng, Cảnh báo hoặc Tắt cho từng quy tắc và chỉnh
- * các mốc. Thành viên khác chỉ xem. Quy tắc cố định luôn hiện để mọi người biết.
- */
 export function TreeRulesPage() {
   const { treeId = "" } = useParams();
   const client = useQueryClient();
@@ -239,7 +229,6 @@ export function TreeRulesPage() {
     });
   const setLevel = (code: RuleCode, level: RuleLevel) => {
     setDraft((current) => ({ ...current, levels: { ...current.levels, [code]: level } }));
-    // Đổi mức thì danh sách vi phạm cũ không còn đúng.
     clearConflict(code);
   };
   return (

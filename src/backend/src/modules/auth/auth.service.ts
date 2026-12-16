@@ -59,7 +59,6 @@ export class AuthService {
     return toAuthUser(user);
   }
 
-  /** Thông báo chào mừng và email chào mừng (xếp hàng) cho tài khoản vừa tạo, trong cùng giao dịch. */
   private async welcome(tx: Prisma.TransactionClient, user: User) {
     await tx.notification.create({
       data: {
@@ -78,11 +77,6 @@ export class AuthService {
     );
   }
 
-  /**
-   * Gửi mã xác thực. Mail lỗi thì bỏ thời gian chờ gửi lại của challenge vừa tạo (người dùng chưa
-   * nhận được mã nên được thử lại ngay) rồi báo lỗi 503. Mã OTP không được lưu rõ ở đâu cả nên
-   * không thể gửi lại sau, người dùng phải yêu cầu mã mới.
-   */
   private async sendCode(
     challengeId: string,
     input: Parameters<MailService["sendVerificationCode"]>[0],
@@ -292,7 +286,6 @@ export class AuthService {
         message: "Email hoặc mật khẩu không chính xác",
       });
     }
-    // Kiểm tra sau mật khẩu để người ngoài không dò được tài khoản nào đang bị khóa.
     assertAccountActive(user);
     return this.issueSession(user, client);
   }
@@ -479,11 +472,6 @@ export class AuthService {
     return { message: "Mật khẩu đã được cập nhật" };
   }
 
-  /**
-   * Đổi mật khẩu khi đang đăng nhập: kiểm tra mật khẩu hiện tại, đăng xuất mọi thiết bị, rồi cấp
-   * phiên mới cho thiết bị đang dùng (controller đặt lại cookie). Thiết bị khác không làm mới
-   * được phiên, và access token cũ của chúng bị JwtStrategy từ chối ngay.
-   */
   async changePassword(userId: string, dto: ChangePasswordDto, client: ClientInfo) {
     if (dto.newPassword !== dto.passwordConfirmation)
       throw new BadRequestException({
@@ -516,10 +504,6 @@ export class AuthService {
     return this.issueSession(updated, client);
   }
 
-  /**
-   * Ghi mật khẩu mới trong một giao dịch: ghi mốc đổi mật khẩu (chặn access token cũ), hủy mã đặt
-   * lại còn mở, thu hồi mọi phiên làm mới, báo trong ứng dụng và xếp hàng email.
-   */
   private async applyPasswordChange(userId: string, passwordHash: string, via: "reset" | "change") {
     const now = new Date();
     const user = await this.prisma.$transaction(async (tx) => {
@@ -535,7 +519,6 @@ export class AuthService {
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
-      // Báo cả trong ứng dụng lẫn qua email: nếu không phải chủ tài khoản đổi, họ biết để xử lý.
       await tx.notification.create({
         data: {
           userId: user.id,
@@ -552,7 +535,6 @@ export class AuthService {
       );
       return user;
     });
-    // Bỏ trạng thái đã cache để JwtStrategy đọc mốc đổi mật khẩu mới ngay.
     this.accounts.invalidate(userId);
     return user;
   }
@@ -646,10 +628,6 @@ export class AuthService {
     return { message: "Đã đăng xuất" };
   }
 
-  /**
-   * Gửi mã xác nhận xóa tài khoản (cho tài khoản chưa có mật khẩu). Còn mã chưa hết thời gian chờ
-   * thì trả 409 OTP_RESEND_TOO_SOON như các luồng OTP khác.
-   */
   async sendAccountDeletionCode(user: { email: string; name: string }) {
     const { challenge, code } = await this.createChallenge({
       email: user.email,
@@ -668,7 +646,6 @@ export class AuthService {
     };
   }
 
-  /** Kiểm tra mã xác nhận xóa tài khoản. Sai thì ném lỗi OTP_* và tăng số lần thử. */
   verifyAccountDeletionCode(email: string, code: string) {
     return this.verifyChallenge(email, code, VerificationPurpose.ACCOUNT_DELETE);
   }

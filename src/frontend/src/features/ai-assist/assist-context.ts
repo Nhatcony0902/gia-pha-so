@@ -1,13 +1,7 @@
 import type { AiAssistField } from "@family-tree/shared-types";
 
-/**
- * Thông tin trên trang gửi kèm khi bấm ✨ AI viết giúp (Task 15). Chỉ là những gì người dùng đang
- * thấy hoặc đang nhập trong form; máy chủ chỉ nhận các khóa hợp lệ của từng ô.
- */
-
 export const INSTRUCTION_MAX_LENGTH = 300;
 
-/** Tên ô, dùng trong tiêu đề khung AI viết giúp. */
 export const FIELD_LABEL: Record<AiAssistField, string> = {
   biography: "tiểu sử",
   notes: "ghi chú",
@@ -17,7 +11,6 @@ export const FIELD_LABEL: Record<AiAssistField, string> = {
   originStory: "nguồn gốc dòng họ",
 };
 
-/** Bỏ khóa không có giá trị, gộp khoảng trắng. */
 export function cleanContext(
   context: Record<string, string | null | undefined | false>,
 ): Record<string, string> {
@@ -32,7 +25,6 @@ export function cleanContext(
 
 type DateParts = { year: string; month: string; day: string };
 
-/** "15/1/1945", "1/1945", "1945" hoặc rỗng, từ các ô ngày của form. */
 export function datePartsText(value: DateParts) {
   const year = value.year.trim();
   if (!year) return "";
@@ -43,7 +35,6 @@ export function datePartsText(value: DateParts) {
 
 const GENDER_LABEL: Record<string, string> = { MALE: "Nam", FEMALE: "Nữ", OTHER: "Khác" };
 
-/** Các ô của form hồ sơ người (hồ sơ thành viên, thông tin cá nhân) mà AI viết giúp dùng. */
 export type PersonFormFacts = {
   fullName: string;
   preferredName: string;
@@ -80,7 +71,6 @@ export function personContext(form: PersonFormFacts) {
   });
 }
 
-/** Tên những người, sự kiện đã gắn với tư liệu, theo thứ tự đã chọn. */
 export function namesOf<T extends { id: string }>(
   items: readonly T[] | undefined,
   ids: readonly string[],
@@ -94,7 +84,6 @@ export function namesOf<T extends { id: string }>(
     .join(", ");
 }
 
-/** "2026-12-06T09:00" của ô datetime-local → "09:00 ngày 06/12/2026". */
 export function localDateTimeText(value: string | null | undefined) {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(value ?? "");
   if (!match) return "";

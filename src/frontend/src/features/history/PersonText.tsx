@@ -5,13 +5,11 @@ import { Link } from "react-router-dom";
 import { getTreeGraph } from "../family-tree/api";
 import type { TextPart } from "./describe";
 
-/** Người đang có trong gia phả, tra theo id hoặc mã số. */
 export type TreePeople = {
   byId: Map<string, PersonNode>;
   byCode: Map<number, PersonNode>;
 };
 
-/** Danh sách người hiện có trong gia phả (dùng chung cache cây với các trang khác). */
 export function useTreePeople(treeId: string): TreePeople {
   const graph = useQuery({
     queryKey: ["tree-graph", treeId],
@@ -27,17 +25,9 @@ export function useTreePeople(treeId: string): TreePeople {
   }, [graph.data]);
 }
 
-/**
- * Chữ "#mã tên" dẫn tới hồ sơ một người trong nội dung thay đổi và lịch sử: luôn mang màu nhấn
- * (màu khi rê chuột của link tên ở các trang khác) để nổi khỏi câu, rê chuột thì gạch chân.
- */
 export const personLinkClass =
   "font-semibold text-accent-deep no-underline hover:underline";
 
-/**
- * Câu có nhắc tới người ("Thêm #12 Lê Thị Hoa làm con của #3 Lê Đình Thọ"). Người còn trong gia
- * phả thì tên dẫn tới hồ sơ, người đã bị xóa thì chỉ là chữ.
- */
 export function PersonText({
   treeId,
   parts,

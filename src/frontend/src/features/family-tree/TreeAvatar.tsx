@@ -1,6 +1,5 @@
 import type { FamilyTreeSummary } from "@family-tree/shared-types";
 
-/** Ảnh đại diện của gia phả, không có ảnh thì hiện chữ cái đầu của tên. */
 export function TreeAvatar({
   tree,
   className = "size-9 rounded-lg text-sm",

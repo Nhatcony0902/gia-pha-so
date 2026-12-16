@@ -21,25 +21,17 @@ import {
   type DeathCalendar,
 } from "@family-tree/shared-types/person";
 
-/**
- * Bản nháp để xem lại kết quả AI đọc trước khi lưu vào gia phả (Task 22). Hàm thuần để kiểm thử.
- * Ô nhập giữ dạng chữ, chỉ đổi sang số khi kiểm tra và gửi đi.
- */
-
 export type DateDraft = { year: string; month: string; day: string };
 
 export type DraftPerson = {
   ref: string;
-  /** Đọc từ tài liệu, hay người trong cây được chọn khi thêm quan hệ bằng tay. */
   source: "document" | "tree";
   include: boolean;
   mode: "new" | "existing";
-  /** Hồ sơ có sẵn được chọn (mode "existing"). Null: chưa chọn. */
   existingPersonId: string | null;
   fullName: string;
   gender: Gender | "";
   birth: DateDraft;
-  /** Tài liệu ghi ngày sinh âm lịch: đã đổi hoặc chỉ giữ năm. */
   birthNote: string | null;
   deceased: boolean;
   death: DateDraft & { calendar: DeathCalendar };
@@ -59,7 +51,6 @@ export type DraftRelationship = {
   toRef: string;
   parentKind: ParentKind;
   birthOrder: string;
-  /** Null: thêm bằng tay. */
   confidence: AiExtractConfidence | null;
 };
 
@@ -70,7 +61,6 @@ type Edge = Pick<PrimitiveRelationship, "type" | "fromPersonId" | "toPersonId">;
 const text = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
 const EMPTY_DATE: DateDraft = { year: "", month: "", day: "" };
 
-/** Ngày sinh chỉ lưu dương lịch: ngày âm đủ thì đổi, thiếu ngày hoặc tháng thì chỉ giữ năm. */
 export function birthFromExtracted(date: ExtractedDate | null): { birth: DateDraft; birthNote: string | null } {
   if (!date) return { birth: EMPTY_DATE, birthNote: null };
   if (date.calendar === "SOLAR")
@@ -98,7 +88,6 @@ export function draftFromExtraction(result: AiExtractResponse): ImportDraft {
       ref: person.ref,
       source: "document",
       include: true,
-      // Có hồ sơ có thể trùng thì mặc định dùng hồ sơ đó; nhiều hồ sơ thì để người dùng chọn.
       mode: person.matches.length ? "existing" : "new",
       existingPersonId: person.matches.length === 1 ? person.matches[0]!.personId : null,
       fullName: person.fullName,
@@ -135,7 +124,6 @@ export function draftFromExtraction(result: AiExtractResponse): ImportDraft {
   return { persons, relationships };
 }
 
-/** Người trong cây dùng để nối quan hệ thêm bằng tay. */
 export function treePersonDraft(personId: string, fullName: string): DraftPerson {
   return {
     ref: `tree:${personId}`,
@@ -158,7 +146,6 @@ export function treePersonDraft(personId: string, fullName: string): DraftPerson
   };
 }
 
-/** Thêm quan hệ bằng tay; `ref` là người trong bản nháp hoặc `tree:{id}` cho người trong cây. */
 export function addRelationship(
   draft: ImportDraft,
   relationship: Pick<DraftRelationship, "type" | "fromRef" | "toRef">,
@@ -186,7 +173,6 @@ export function addRelationship(
   };
 }
 
-/** Ref của người sẽ thực sự được gửi: người trong cây đã trùng với một người trong tài liệu thì dùng người đó. */
 function refResolver(draft: ImportDraft) {
   const documentRefByExisting = new Map<string, string>();
   for (const person of draft.persons)
@@ -208,9 +194,7 @@ const personIdOf = (draft: ImportDraft, ref: string) => {
 export type RelationshipState =
   | { kind: "ready" }
   | { kind: "unchecked" }
-  /** Một trong hai người không nhập. */
   | { kind: "person-excluded"; name: string }
-  /** Hai hồ sơ có sẵn đã có quan hệ này. */
   | { kind: "exists" };
 
 const sameEdge = (edge: Edge, type: string, from: string, to: string) =>
@@ -248,7 +232,6 @@ function deathDate(value: DraftPerson["death"]): DeathDate | null {
 
 export type DraftProblem = { ref?: string; key?: string; message: string };
 
-/** Lỗi cần sửa trước khi lưu. Rỗng là lưu được. */
 export function draftProblems(draft: ImportDraft, edges: readonly Edge[]): DraftProblem[] {
   const problems: DraftProblem[] = [];
   const chosen = new Map<string, string>();
@@ -314,7 +297,6 @@ function profileOf(person: DraftPerson): ImportPersonProfile {
     hometown: person.hometown,
     occupation: person.occupation,
     title: person.title,
-    // Nơi an táng chỉ có ở người đã mất.
     burialPlace: person.deceased ? person.burialPlace : "",
   };
   for (const [key, value] of Object.entries(fields)) {
@@ -324,7 +306,6 @@ function profileOf(person: DraftPerson): ImportPersonProfile {
   return profile;
 }
 
-/** Yêu cầu gửi lên máy chủ. Gọi sau khi `draftProblems` rỗng. */
 export function buildImportRequest(draft: ImportDraft, edges: readonly Edge[]): TreeImportRequest {
   const resolve = refResolver(draft);
   const relationships: TreeImportRelationship[] = draft.relationships

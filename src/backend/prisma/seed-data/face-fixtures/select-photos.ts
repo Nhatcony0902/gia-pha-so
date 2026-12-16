@@ -1,18 +1,3 @@
-/**
- * Chọn ảnh khuôn mặt cho seed họ Lê Đình từ Wikimedia Commons (chỉ ảnh public domain, CC0, CC BY,
- * CC BY-SA) và ghi `manifest.json`. Chạy một lần khi soạn seed, kết quả được commit:
- *
- *   docker compose up -d face-service
- *   npx tsx prisma/seed-data/face-fixtures/select-photos.ts
- *
- * Mười người thật trên Commons (phi hành gia NASA, ảnh của chính phủ Mỹ nên là public domain) đóng
- * vai mười người trong họ Lê Đình. Seed không ghi tên người thật: tên thật chỉ nằm ở đây và trong
- * manifest để kiểm tra nhãn.
- *
- * Nhãn "ai có trong ảnh" lấy từ thể loại (category) của Commons do người soạn. Ảnh chỉ được chọn
- * khi nhãn khớp với số mặt tìm thấy và với ảnh mẫu của từng người, để đáp án tin cậy. Mọi request
- * tới Wikimedia được giãn cách và lưu cache trong `.cache/face-fixtures`.
- */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -25,7 +10,6 @@ const UA = "GiaPhaSo/0.1 (https://github.com/Nhatcony0902/gia-pha-so; selecting 
 const ALLOWED_LICENSE = /^(public domain|cc0|cc by(-sa)? [0-9.]+( [a-z]+)?)$/i;
 const THUMB_WIDTH = 1024;
 
-/** Người Lê Đình (key trong le-dinh-family.ts) ↔ thể loại Commons của người đóng vai. */
 export const CAST = [
   { person: "tho", category: "Donald Pettit" },
   { person: "hoa", category: "Zena Cardman" },
@@ -38,13 +22,8 @@ export const CAST = [
   { person: "linh", category: "Nichole Stilwell" },
   { person: "phong", category: "Victor J. Glover" },
 ] as const;
-/** Xuất hiện trong ảnh nhóm nhưng không có trong họ: mặt của người này không được tự gắn cho ai. */
 const STRANGERS = ["Gregory R. Wiseman"] as const;
 const CATEGORIES = [...CAST.map((c) => c.category), ...STRANGERS];
-/**
- * Loại sau khi xem ảnh ghép: áp phích, ảnh có chữ tên người thật cỡ lớn, ảnh chụp màn hình chiếu.
- * Ảnh seed không được để lộ tên người đóng vai.
- */
 const EXCLUDE = [/poster/i, /thumbnail/i, /nasdaq/i, /billboard/i, /190409-F-SO188-9002/];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,7 +57,6 @@ async function commons(params: Record<string, string>) {
   throw new Error("Không gọi được API Commons");
 }
 
-/** Ảnh JPEG có giấy phép tự do trong thể loại và các thể loại con một cấp. */
 async function filesOf(category: string): Promise<string[]> {
   return cached(cacheFile("commons", `${hash(category)}.json`), async () => {
     const sub = await commons({
@@ -207,7 +185,6 @@ function unit(vector: number[]) {
   return vector.map((value) => value / norm);
 }
 const faceSide = (face: Face, a: Analysis) => Math.min(face.bbox.w * a.width, face.bbox.h * a.height);
-/** Mặt đủ rõ, đủ lớn: như ngưỡng mặc định của ứng dụng. */
 const usable = (face: Face, a: Analysis) => face.score >= 0.6 && faceSide(face, a) >= 36;
 
 type Candidate = FileInfo & { tags: string[]; analysis: Analysis };
@@ -223,7 +200,6 @@ async function main() {
       tagsOf.get(title)!.add(category);
     }
   }
-  // Ảnh một người: 20 ảnh mỗi người. Ảnh nhiều người: mọi tổ hợp, tối đa 25 ảnh mỗi tổ hợp.
   const chosen: string[] = [];
   const perSolo = new Map<string, number>();
   const perCombo = new Map<string, number>();
@@ -263,14 +239,12 @@ async function main() {
     const vectors = solos.map((c) => c.analysis.faces.find((f) => usable(f, c.analysis))!.embedding);
     if (vectors.length < 3) throw new Error(`${category}: chỉ có ${vectors.length} ảnh một mặt`);
     let mean = unit(vectors[0]!.map((_, i) => vectors.reduce((s, v) => s + v[i]!, 0)));
-    // Bỏ ảnh lạc (gắn nhầm thể loại) rồi tính lại.
     const inliers = vectors.filter((v) => dot(v, mean) >= 0.45);
     mean = unit(inliers[0]!.map((_, i) => inliers.reduce((s, v) => s + v[i]!, 0)));
     reference.set(category, mean);
     console.log(`   ${category}: ${inliers.length}/${vectors.length} ảnh một mặt khớp nhau`);
   }
 
-  /** Gán mặt cho người được gắn thẻ: mỗi người một mặt, đủ giống ảnh mẫu, không mặt nào giống người khác hơn. */
   function label(c: Candidate) {
     const faces = c.analysis.faces.map((f, i) => ({ f, i })).filter(({ f }) => usable(f, c.analysis));
     const pairs = faces
@@ -283,7 +257,6 @@ async function main() {
       byFace.set(pair.i, pair.tag);
       used.add(pair.tag);
     }
-    // Mặt không được gắn mà lại rất giống một người trong vai: nhãn thiếu, bỏ ảnh.
     const suspicious = faces.some(
       ({ f, i }) => !byFace.has(i) && CATEGORIES.some((cat) => dot(f.embedding, reference.get(cat)!) >= 0.4),
     );
@@ -312,8 +285,6 @@ async function main() {
   for (const { category, person } of CAST) {
     const options = solo(category).sort((a, b) => b.similarity - a.similarity);
     if (options.length < 3) throw new Error(`${category}: chỉ có ${options.length} ảnh một mặt dùng được`);
-    // Mẫu: mặt to, giống ảnh mẫu nhất. Các ảnh khác: một ảnh dễ, một ảnh khó (ít giống nhất); người
-    // có nhiều ảnh thì thêm một ảnh hồ sơ ẩn hoặc một ảnh để hỏi chatbot.
     const bootstrap = [...options.slice(0, 4)].sort((a, b) => b.side - a.side)[0]!;
     take({ c: bootstrap.c, role: "profile", people: [person], bootstrap: person });
     const rest = options.filter((o) => !usedTitles.has(o.c.title));
@@ -330,7 +301,6 @@ async function main() {
     if (options[0]) take({ c: options[0].c, role: "archive", people: [] });
     if (options[1]) take({ c: options[1].c, role: "chat", people: [] });
   }
-  // Ảnh nhóm: lần lượt chọn ảnh giúp nhiều người chưa có ảnh nhóm nhất, rồi thêm cho đủ.
   const groups = labelled
     .filter((row) => row.c.tags.length >= 2 && row.usableFaces >= 2 && row.usableFaces <= 8 && !usedTitles.has(row.c.title))
     .map((row) => ({ ...row, people: row.c.tags.map(personOf).filter((p): p is string => Boolean(p)) }))

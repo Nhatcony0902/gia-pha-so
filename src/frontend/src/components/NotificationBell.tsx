@@ -29,10 +29,6 @@ const fullDateTime = (value: string) => {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-/**
- * placement "below": bảng mở xuống dưới (thanh trên). "side": mở sang phải, đáy ngang nút (chân sidebar).
- * variant "icon": nút tròn chỉ có chuông. "item": một mục menu (chuông + "Thông báo") cho sidebar mở rộng.
- */
 export function NotificationBell({
   placement = "below",
   variant = "icon",

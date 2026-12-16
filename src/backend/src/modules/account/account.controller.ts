@@ -20,7 +20,6 @@ import { DeleteAccountDto } from "./account.dto.js";
 
 type AuthenticatedRequest = Request & { user: AuthenticatedUser };
 
-/** Tự xóa tài khoản. Đặt dưới /auth để xóa được cookie phiên (path /api/auth). */
 @Controller("auth/account")
 @UseGuards(JwtAuthGuard)
 export class AccountController {
@@ -44,7 +43,6 @@ export class AccountController {
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async delete(
-    // Chỉ rõ kiểu DTO: chạy bằng tsx không có decorator metadata (xem auth.controller.ts).
     @Body(new ValidationPipe({ expectedType: DeleteAccountDto, whitelist: true, transform: true }))
     dto: DeleteAccountDto,
     @Req() req: AuthenticatedRequest,

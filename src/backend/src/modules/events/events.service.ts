@@ -104,7 +104,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return tree;
   }
 
-  /** Tạo sự kiện: OWNER, hoặc tài khoản được OWNER cấp quyền tạo sự kiện. */
   private async assertCanCreate(treeId: string, userId: string) {
     const tree = await this.treeAccess(treeId, userId);
     if (!treeSummary(tree).canCreateEvent)
@@ -115,7 +114,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return tree;
   }
 
-  /** Người tạo toàn quyền với sự kiện của mình. OWNER quản lý được mọi sự kiện. */
   private async assertManager(treeId: string, eventId: string, userId: string) {
     const tree = await this.treeAccess(treeId, userId);
     const event = await this.prisma.familyEvent.findFirst({
@@ -127,7 +125,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         code: "EVENT_NOT_FOUND",
         message: "Không tìm thấy sự kiện",
       });
-    // Ngày sinh, ngày mất tự tạo từ hồ sơ: không sửa, xóa, mời khách, đổi ảnh bìa ở đây.
     if (event.milestone)
       throw new BadRequestException({
         code: "EVENT_MILESTONE_READONLY",
@@ -176,10 +173,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       });
   }
 
-  /**
-   * Dòng thời gian: thành viên, hoặc người ngoài xem gia phả công khai (chỉ đọc: không có khách
-   * mời, không có tư liệu Riêng tư).
-   */
   async timeline(treeId: string, userId: string | null): Promise<TimelineResponse> {
     const access = await this.access.viewer(treeId, userId);
     const publicView = access.publicView;
@@ -193,7 +186,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         select: milestonePersonSelect,
       }),
     ]);
-    // Ngày sinh, ngày mất theo hồ sơ hiện tại: tạo sự kiện còn thiếu, cập nhật ngày đã đổi.
     await syncMilestones(this.prisma, treeId, people);
     const peopleById = new Map(people.map((person) => [person.id, person]));
     const events = await this.prisma.familyEvent.findMany({
@@ -210,7 +202,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
               user: { select: { id: true, name: true, avatarUrl: true } },
             },
           },
-          // Mọi tư liệu của sự kiện (thường chỉ vài chục): ảnh, video để xem trước, còn lại là tệp.
           media: {
             where: { source: "EVENT", ...(publicView ? { isPrivate: false } : {}) },
             orderBy: { createdAt: "desc" },
@@ -229,7 +220,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           _count: { select: { comments: true } },
         },
       });
-    // Mã số hồ sơ của người tạo sự kiện trong gia phả (khách chưa liên kết thì không có).
     const creatorIds = [...new Set(events.flatMap((event) => event.createdById ?? []))];
     const creatorLinks = await this.prisma.membership.findMany({
       where: { treeId, userId: { in: creatorIds }, personId: { not: null } },
@@ -244,8 +234,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       creatorLinks.map((row) => [row.userId, creatorNames.get(row.personId!)?.code ?? null]),
     );
     const entries: TimelineEntry[] = events.flatMap((event): TimelineEntry[] => {
-      // Sự kiện ngày sinh, ngày mất: nội dung lấy từ hồ sơ; ẩn nếu ngày Riêng tư với người xem
-      // hoặc hồ sơ không còn ngày đầy đủ.
       let own: Pick<
         TimelineEntry,
         | "kind"
@@ -296,7 +284,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           personGender: null,
           personDeceased: false,
         };
-      // Người ngoài không thấy khách mời.
       const guests = publicView ? [] : event.guests;
       const answered = guests.filter((guest) => !guest.declinedAt);
       const accepted = answered.filter((guest) => guest.acceptedAt);
@@ -373,10 +360,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return { id: event.id };
   }
 
-  /**
-   * Sự kiện người xem thấy được. Ghi cần thành viên; `readOnly`: người ngoài xem được sự kiện của
-   * gia phả công khai.
-   */
   private async accessibleEvent(
     treeId: string,
     eventId: string,
@@ -415,7 +398,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         code: "EVENT_NOT_FOUND",
         message: "Không tìm thấy sự kiện",
       });
-    // Ngày sinh, ngày mất Riêng tư: người không được thấy nhận 404 như sự kiện không tồn tại.
     const milestone = await milestoneOf(this.prisma, access, event);
     return { event, membership, milestone, publicView: access.publicView };
   }
@@ -431,12 +413,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       userId,
       true,
     );
-    // Ngày sinh, ngày mất không có người tổ chức: không ai sửa, xóa ở đây (sửa trong hồ sơ).
     const canManage =
       !publicView &&
       !milestone &&
       (membership.role === "OWNER" || (userId !== null && event.createdById === userId));
-    // Người ngoài: không thấy khách mời, email người tổ chức và tư liệu Riêng tư.
     const guests = publicView ? [] : event.guests;
     const media = publicView ? event.media.filter((item) => !item.isPrivate) : event.media;
     const shown = milestone?.shown;
@@ -500,7 +480,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       })),
       canManage,
       canEdit: canManage && event.startAt > new Date(),
-      // Thành viên xem được sự kiện đều góp tư liệu được (xem assertCanUploadMedia). Người ngoài: không.
       canUploadMedia: !publicView,
       myInvitationStatus: (() => {
         const invitation = userId ? guests.find((guest) => guest.userId === userId) : undefined;
@@ -529,7 +508,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     this.assertNotStarted(current.startAt);
     const startAt = body.startAt ? new Date(body.startAt) : current.startAt;
     const endAt = body.endAt ? new Date(body.endAt) : current.endAt;
-    // Sự kiện cũ có thể chưa có giờ kết thúc; sửa thì phải đặt, và không bỏ được.
     if (!endAt || body.endAt === null)
       throw new BadRequestException({
         code: "EVENT_END_REQUIRED",
@@ -580,10 +558,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return this.detail(treeId, eventId, userId);
   }
 
-  /**
-   * Báo khách đã nhận lời khi tiêu đề, thời gian hoặc địa điểm đổi (thông báo và email).
-   * Đổi mô tả, loại sự kiện thì không báo.
-   */
   private async notifyEventUpdated(
     tx: Prisma.TransactionClient,
     before: { title: string; startAt: Date; endAt: Date | null; location: string | null },
@@ -665,7 +639,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         where: { eventId, source: "EVENT" },
         select: { publicId: true, resourceType: true, isPrivate: true, url: true },
       }),
-      // Tệp đính kèm bình luận: xóa theo sự kiện trong DB, file trên Cloudinary dọn ở dưới.
       this.prisma.eventCommentAttachment.findMany({
         where: { comment: { eventId } },
         select: { publicId: true, resourceType: true, url: true },
@@ -678,7 +651,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           startAt: true,
           location: true,
           tree: { select: { name: true } },
-          // Người đã từ chối không cần biết sự kiện bị hủy.
           guests: {
             where: { declinedAt: null },
             select: { email: true, userId: true },
@@ -696,12 +668,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           code: "EVENT_NOT_FOUND",
           message: "Không tìm thấy sự kiện",
         });
-      // Thông báo cũ trỏ tới trang sự kiện đã xóa: không còn việc gì để làm.
       await tx.notification.updateMany({
         where: { actionUrl: path, readAt: null },
         data: { readAt: new Date() },
       });
-      // Sự kiện đã diễn ra thì xóa chỉ là dọn dữ liệu, không báo "hủy".
       if (event.startAt <= new Date()) return;
       const guests = event.guests.filter((guest) => guest.userId !== userId);
       if (!guests.length) return;
@@ -739,7 +709,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         tx,
       );
     });
-    // Dọn file sau khi đã xóa trong DB; lỗi thì chỉ còn sót file trên Cloudinary.
     await destroyStoredFiles(
       [
         ...media,
@@ -829,7 +798,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         ...invitees.map((user) => ({ user, reinvited: false })),
         ...reinvitees.map((user) => ({ user, reinvited: true })),
       ];
-      // Xếp hàng cùng giao dịch: lời mời và email cùng được lưu hoặc cùng không.
       await this.outbox.enqueue(
         recipients.map(({ user, reinvited }) =>
           eventInvitationMail({
@@ -904,7 +872,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           },
           data: { readAt: new Date() },
         }),
-        // Chỉ sự kiện có người tổ chức mới có khách mời.
         ...(guest.event.createdById
           ? [
               this.prisma.notification.create({
@@ -1062,11 +1029,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return event;
   }
 
-  /**
-   * Tải tư liệu lên sự kiện: mọi thành viên của gia phả, không cần được mời hay đã nhận lời,
-   * trước hay sau khi sự kiện diễn ra. Ngày sinh, ngày mất Riêng tư thì chỉ người thấy được sự
-   * kiện (không thấy thì 404). Ảnh bìa vẫn chỉ người quản lý sự kiện đổi được.
-   */
   private async assertCanUploadMedia(treeId: string, eventId: string, userId: string) {
     const [access, event] = await Promise.all([
       this.access.load(treeId, userId).catch(() => null),
@@ -1105,7 +1067,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return { cloudName, apiKey, timestamp, signature, folder };
   }
 
-  /** Tư liệu sự kiện cũng là tư liệu của kho lưu trữ (nguồn EVENT). */
   async addMedia(
     treeId: string,
     eventId: string,
@@ -1114,7 +1075,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   ) {
     await this.assertCanUploadMedia(treeId, eventId, userId);
     const { cloudName } = requireCloudinary();
-    // Chỉ nhận file đã tải vào đúng thư mục của sự kiện bằng chữ ký ở `cloudinarySignature`.
     if (
       !body.url.startsWith(`https://res.cloudinary.com/${cloudName}/`) ||
       !body.publicId.startsWith(`family-tree/${treeId}/events/${eventId}/`)
@@ -1144,7 +1104,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         createdAt: now,
       },
     });
-    // Ảnh mới: xếp hàng nhận diện khuôn mặt nếu gia phả đã bật (chạy nền).
     void this.faces?.enqueueAsset(asset);
     return { id: asset.id };
   }
@@ -1190,7 +1149,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         code: "EVENT_MEDIA_NOT_FOUND",
         message: "Không tìm thấy tư liệu",
       });
-    // Người quản lý sự kiện xóa được mọi tư liệu; người khác chỉ xóa tư liệu mình tải lên.
     if (
       membership.role !== "OWNER" &&
       event.createdById !== userId &&
@@ -1213,7 +1171,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   async processDueEvents() {
     try {
       const now = new Date();
-      // Ngày sinh, ngày mất không có khách mời: không nhắc (nhắc sinh nhật, ngày giỗ ở reminders).
       const due = await this.prisma.familyEvent.findMany({
         where: { notifiedAt: null, startAt: { lte: now }, milestone: null },
         include: {
@@ -1236,8 +1193,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
             ),
           ),
         ];
-        // Đánh dấu đã nhắc, tạo thông báo và xếp hàng email trong một giao dịch: email lỗi thì hàng
-        // đợi gửi lại, không bị mất như khi gửi thẳng sau khi đã đánh dấu.
         await this.prisma.$transaction(async (tx) => {
           const result = await tx.familyEvent.updateMany({
             where: { id: event.id, notifiedAt: null },
@@ -1325,7 +1280,6 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Xóa thông báo đã đọc quá 90 ngày, tối đa mỗi giờ một lần. */
   async cleanupNotifications(now = new Date()) {
     if (now.getTime() - this.lastNotificationCleanup < NOTIFICATION_CLEANUP_EVERY_MS) return 0;
     this.lastNotificationCleanup = now.getTime();

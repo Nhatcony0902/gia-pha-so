@@ -3,15 +3,9 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { normalizeText, type FamilyGraph } from "./family-graph.js";
 import { describeDay, eventLink, vietnamDay } from "./time-tools.js";
 
-/**
- * Ngữ cảnh trang: người dùng bấm "Hỏi AI" trên hồ sơ một người hay trang một sự kiện thì chat
- * biết đang hỏi về ai/sự kiện nào. Chỉ dùng id đã kiểm tra thuộc gia phả đang hỏi; id lạ bị bỏ qua.
- */
-
 export const ABOUT_KINDS: readonly ChatAboutKind[] = ["person", "event"];
 const ID_PATTERN = /^[\w-]{1,64}$/;
 
-/** Đọc `?about=person:{id}` hoặc `event:{id}`. Sai định dạng thì null. */
 export function parseAboutParam(value: unknown): ChatAbout | null {
   if (typeof value !== "string") return null;
   const [kind, id, ...rest] = value.split(":");
@@ -20,11 +14,9 @@ export function parseAboutParam(value: unknown): ChatAbout | null {
   return { kind: kind as ChatAboutKind, id };
 }
 
-/** Thông tin thêm để chọn câu hỏi gợi ý. */
 type AboutFacts = { isMe: boolean; deceased: boolean };
 export type ResolvedAbout = ChatAboutView & AboutFacts & { day?: string };
 
-/** Kiểm tra đối tượng bằng truy vấn nhỏ (màn hình chat lúc mở, chưa tải cả dòng họ). */
 export async function resolveAbout(
   prisma: Pick<PrismaService, "familyTreePerson" | "familyEvent">,
   treeId: string,
@@ -55,7 +47,6 @@ export async function resolveAbout(
     : null;
 }
 
-/** Kiểm tra đối tượng trên ảnh chụp dòng họ đã tải cho câu hỏi. */
 export function aboutFromGraph(graph: FamilyGraph, about: ChatAbout | null | undefined): ResolvedAbout | null {
   if (!about) return null;
   if (about.kind === "person") {
@@ -90,16 +81,11 @@ export const toAboutView = ({ kind, id, label, link }: ResolvedAbout): ChatAbout
   link,
 });
 
-/**
- * Tên cuộc trò chuyện mới hỏi từ trang của một đối tượng: thêm tên đối tượng nếu câu hỏi chưa có
- * ("Người này sinh năm nào?" → "Lê Đình Khang: Người này sinh năm nào?"), để danh sách lịch sử dễ đọc.
- */
 export function aboutTitle(question: string, about: ResolvedAbout | null) {
   if (!about || normalizeText(question).includes(normalizeText(about.label))) return question;
   return `${about.label}: ${question}`;
 }
 
-/** Câu hỏi gợi ý về đối tượng. Câu nào cũng nêu tên, để đọc lại lịch sử vẫn hiểu. */
 export function aboutSuggestions(about: ResolvedAbout, hasMe: boolean) {
   const name = about.label;
   if (about.kind === "event")
@@ -124,10 +110,6 @@ export function aboutSuggestions(about: ResolvedAbout, hasMe: boolean) {
   ];
 }
 
-/**
- * Thêm vào system prompt khi câu hỏi được gửi từ trang của một người hay một sự kiện. Tên do người
- * dùng nhập nên được đặt trong ngoặc kép (JSON) và cắt ngắn, chỉ là dữ liệu.
- */
 export function aboutInstruction(about: ResolvedAbout) {
   const name = JSON.stringify(about.label.slice(0, 120));
   if (about.kind === "person")

@@ -1,9 +1,3 @@
-/**
- * Sự kiện, khách mời, tư liệu (kho lưu trữ, ảnh sự kiện, ảnh hồ sơ), album và cuốn gia phả PDF.
- * Sự kiện, tư liệu của họ Lê Đình ở le-dinh-content.ts (câu hỏi Q44, Q48 của chatbot dựa vào đó).
- * Ảnh, video, PDF công khai dùng file mẫu của Cloudinary `demo`; tài liệu riêng tư và cuốn gia phả
- * PDF có `publicId` giả: hiện trong danh sách nhưng không mở hay tải được.
- */
 import { Prisma } from "@prisma/client";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";
 import {
@@ -75,7 +69,6 @@ function eventSeeds(now: Date): EventSeed[] {
         { email: "diep.pham@example.com", userId: U.phamDiep, status: "ACCEPTED", invitedDaysAgo: 3 },
         { email: "hung.tran@example.com", userId: U.tranHung, status: "PENDING", invitedDaysAgo: 6 },
         { email: "google.matkhau@example.com", userId: U.googlePassword, status: "DECLINED", invitedDaysAgo: 6 },
-        // Email chưa có tài khoản.
         { email: "chau.ngoai@example.com", status: "PENDING", invitedDaysAgo: 2 },
       ],
     },
@@ -126,7 +119,6 @@ function eventSeeds(now: Date): EventSeed[] {
       createdById: U.phamKhanh,
     },
     {
-      // Đang diễn ra (đã nhắc lúc bắt đầu, chưa kết thúc).
       id: EVENTS.phamMeeting,
       treeId: PHAM.id,
       title: "Họp ban liên lạc dòng họ (trực tuyến)",
@@ -139,7 +131,6 @@ function eventSeeds(now: Date): EventSeed[] {
       guests: [{ email: "khanh.pham@example.com", userId: U.phamKhanh, status: "ACCEPTED", invitedDaysAgo: 2 }],
     },
     {
-      // Chỉ có trường bắt buộc.
       id: EVENTS.phamCleanup,
       treeId: PHAM.id,
       title: "Dọn vệ sinh khu mộ tổ",
@@ -190,7 +181,6 @@ function eventSeeds(now: Date): EventSeed[] {
       ],
     },
     {
-      // Cây mẫu A: "có ít nhất 1 sự kiện chưa diễn ra".
       id: EVENTS.aAnniversary,
       treeId: TREE_A.id,
       title: "Giỗ cụ Nguyễn Văn An",
@@ -224,7 +214,6 @@ function eventSeeds(now: Date): EventSeed[] {
   ];
 }
 
-/** Ghi sự kiện và khách mời theo id cố định (chạy lại seed thì ghi đè). */
 export async function writeEvents(env: SeedEnv, events: EventSeed[]) {
   const { prisma, now } = env;
   for (const event of events) {
@@ -245,7 +234,6 @@ export async function writeEvents(env: SeedEnv, events: EventSeed[]) {
       startAt: event.startAt,
       endAt: event.endAt ?? null,
       createdById: event.createdById,
-      // Sự kiện đã bắt đầu / kết thúc coi như đã nhắc (không gửi lại email nhắc khi chạy ứng dụng).
       notifiedAt: started ? event.startAt : null,
       endedNotifiedAt: event.endAt && ended ? event.endAt : null,
       createdAt: new Date(Math.min(event.startAt.getTime(), now.getTime()) - 7 * 86_400_000),
@@ -269,8 +257,6 @@ export async function writeEvents(env: SeedEnv, events: EventSeed[]) {
   }
 }
 
-// ── Tư liệu ─────────────────────────────────────────────────────────────────
-
 export type AssetSeed = {
   id: string;
   kind: "IMAGE" | "VIDEO" | "DOCUMENT" | "LINK";
@@ -283,11 +269,8 @@ export type AssetSeed = {
   title?: string;
   description?: string;
   image?: DemoImage;
-  /** Ảnh ngoài bộ ảnh mẫu Cloudinary (ví dụ ảnh Wikimedia Commons): đường dẫn và kích thước thật. */
   imageFile?: { url: string; format: string; mimeType: string; width: number; height: number; bytes: number };
-  /** Video mẫu. Mặc định "dog". */
   video?: DemoVideo;
-  /** Tài liệu mẫu. Mặc định PDF công khai, hoặc DOCX riêng tư nếu `isPrivate`. */
   document?: DemoDocument;
   url?: string;
   isPrivate?: boolean;
@@ -296,7 +279,6 @@ export type AssetSeed = {
   sortOrder?: number;
   linkSiteName?: string;
   linkImageUrl?: string;
-  /** Ngày tải lên, tính lùi từ lúc chạy seed. Bỏ qua nếu có `createdAt`. */
   createdDaysAgo: number;
   createdAt?: Date;
 };
@@ -476,7 +458,6 @@ function assetSeeds(): AssetSeed[] {
       createdDaysAgo: 150,
     },
     {
-      // Ảnh trong hồ sơ người đã mất (chưa liên kết tài khoản).
       id: ASSETS.phamProfilePortrait,
       kind: "IMAGE",
       source: "PROFILE",
@@ -501,7 +482,6 @@ function assetSeeds(): AssetSeed[] {
       createdDaysAgo: 229,
     },
     {
-      // Trang cá nhân của tài khoản Khánh: hiện ở mọi gia phả Khánh đã liên kết hồ sơ.
       id: ASSETS.khanhPhoto,
       kind: "IMAGE",
       source: "PROFILE",
@@ -579,11 +559,9 @@ function assetData(asset: AssetSeed, now: Date) {
   if (asset.kind === "IMAGE")
     file = { ...(asset.imageFile ?? demoImageInfo(asset.image!)), resourceType: "image" };
   else if (asset.kind === "VIDEO") {
-    // `url` cũ của seed luôn là DEMO_VIDEO_URL (video "dog").
     const { url, format, mimeType, bytes } = demoVideoInfo(asset.video ?? "dog");
     file = { url, resourceType: "video", mimeType, format, bytes };
   } else if (asset.kind === "DOCUMENT") {
-    // Mặc định: PDF công khai; `isPrivate` không chỉ rõ file thì là DOCX riêng tư (file giả).
     const info = demoDocumentInfo(asset.document ?? (asset.isPrivate ? "docx-private" : "pdf"), publicId!);
     file = { ...info, url: info.isPrivate || !asset.url ? info.url : asset.url };
   } else file = { url: asset.url!, resourceType: null };
@@ -626,11 +604,9 @@ function checkAsset(asset: AssetSeed) {
   if (!ok) throw new Error(`Seed: tư liệu ${asset.id} sai nguồn ${asset.source}`);
 }
 
-/** Ghi tư liệu theo id cố định (chạy lại seed thì ghi đè). */
 export async function writeAssets(env: SeedEnv, assets: AssetSeed[]) {
   const { prisma, now } = env;
   assets.forEach(checkAsset);
-  // Ghi theo lô trong một giao dịch: nhanh hơn nhiều khi có hàng nghìn tư liệu.
   const BATCH = 200;
   for (let start = 0; start < assets.length; start += BATCH) {
     const batch = assets.slice(start, start + BATCH);
@@ -645,7 +621,6 @@ export async function writeAssets(env: SeedEnv, assets: AssetSeed[]) {
 
 const BOOK_SECTION_NAMES = ["intro", "charts", "entries", "deaths", "rules", "index"] as const;
 
-/** Một cuốn gia phả PDF đã tạo. File giả: hiện trong danh sách, tải về sẽ báo lỗi. */
 export type BookSeed = {
   id: string;
   treeId: string;
@@ -653,18 +628,14 @@ export type BookSeed = {
   paperSize: "A4" | "A3";
   maxGenerations: number;
   chartDirection: "vertical" | "horizontal";
-  /** Thứ tự trong mảng là thứ tự in. */
   sections: Array<(typeof BOOK_SECTION_NAMES)[number]>;
   includePhotos: boolean;
   pageCount: number;
   bytes: number;
-  /** null: người tạo đã xóa tài khoản. */
   createdById: string | null;
-  /** Tạo cách lúc chạy seed bao nhiêu ngày (được dùng số lẻ). */
   days: number;
 };
 
-/** Ghi cuốn gia phả PDF theo id cố định, kiểm tra đúng ràng buộc như khi tạo trên giao diện. */
 export async function writeBooks(env: SeedEnv, books: BookSeed[]) {
   const { prisma, now } = env;
   for (const book of books) {
@@ -725,7 +696,6 @@ async function seedAssets(env: SeedEnv) {
       });
   }
 
-  // Cuốn gia phả PDF đã tạo (file giả: hiện trong danh sách, tải về sẽ báo lỗi).
   await writeBooks(env, [
     {
       id: "seed-book-pham-day-du",

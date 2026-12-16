@@ -3,10 +3,6 @@ import type { PrismaService } from "../database/prisma.service.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
 
-/**
- * Ghi một dòng nhật ký. Không truyền giá trị của trường hồ sơ đang ẩn vào `details`.
- * `treeId` null: nhật ký cấp hệ thống (hành động của quản trị viên).
- */
 export function audit(
   db: Db,
   entry: {

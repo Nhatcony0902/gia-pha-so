@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Công tắc bật/tắt thay cho checkbox mặc định. */
 export function Switch({
   checked,
   onChange,

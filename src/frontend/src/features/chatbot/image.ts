@@ -1,25 +1,17 @@
 import type { ChatImage } from "@family-tree/shared-types";
 
-/** Ảnh gửi kèm câu hỏi (LMS-019, ADR-0006): nén ở trình duyệt trước khi gửi. */
-
-/** Cạnh dài tối đa khi gửi cho AI. Đủ để đọc chữ trên bia mộ hay trang giấy. */
 export const IMAGE_MAX_SIDE = 1280;
-/** Ảnh nhỏ lưu cùng hội thoại trong sessionStorage. */
 export const THUMBNAIL_MAX_SIDE = 256;
-/** Ảnh gốc lớn hơn mức này thì từ chối luôn, không cố giải mã. */
 export const SOURCE_MAX_BYTES = 25 * 1024 * 1024;
-/** Câu hỏi mặc định khi người dùng chỉ gửi ảnh. */
 export const DEFAULT_IMAGE_QUESTION = "Ảnh này liên quan tới ai trong gia phả?";
 
 export type PreparedImage = ChatImage & {
-  /** Data URL của ảnh nhỏ để hiện trong hội thoại. */
   thumbnail: string;
   bytes: number;
 };
 
 export class ImagePrepareError extends Error {}
 
-/** Kích thước mới giữ tỉ lệ, cạnh dài không vượt `maxSide`, không phóng to. */
 export function fitWithin(width: number, height: number, maxSide: number) {
   const scale = Math.min(1, maxSide / Math.max(width, height));
   return {
@@ -28,13 +20,11 @@ export function fitWithin(width: number, height: number, maxSide: number) {
   };
 }
 
-/** Số byte thật của một chuỗi base64. */
 export function base64Bytes(base64: string) {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   return Math.floor((base64.length * 3) / 4) - padding;
 }
 
-/** Ảnh lấy từ khay nhớ tạm (Ctrl+V), nếu có. */
 export function imageFromClipboard(data: DataTransfer | null): File | null {
   for (const item of Array.from(data?.items ?? []))
     if (item.kind === "file" && item.type.startsWith("image/"))
@@ -42,7 +32,6 @@ export function imageFromClipboard(data: DataTransfer | null): File | null {
   return null;
 }
 
-/** Các mức nén thử lần lượt cho tới khi ảnh nhỏ hơn giới hạn của server. */
 const ATTEMPTS = [
   { side: IMAGE_MAX_SIDE, quality: 0.85 },
   { side: IMAGE_MAX_SIDE, quality: 0.7 },
@@ -50,10 +39,6 @@ const ATTEMPTS = [
   { side: 800, quality: 0.5 },
 ];
 
-/**
- * Nén một ảnh thành JPEG theo các mức thử lần lượt (cạnh dài, chất lượng), lấy mức đầu tiên nhỏ hơn
- * `maxBytes`. Dùng cho ảnh trang gia phả cần nét hơn ảnh hỏi đáp (Task 21).
- */
 export async function compressImage(
   file: Blob,
   maxBytes: number,
@@ -81,10 +66,6 @@ export async function compressImage(
   }
 }
 
-/**
- * Giải mã ảnh, thu nhỏ và nén JPEG. Ảnh PNG có nền trong suốt được phủ nền trắng.
- * Ném `ImagePrepareError` với thông báo cho người dùng nếu không xử lý được.
- */
 export async function prepareChatImage(
   file: Blob,
   maxBytes: number,

@@ -67,10 +67,6 @@ export const invitationStatusMeta: Record<
 export const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
-/**
- * Mời qua email. Người nhận phải đăng nhập đúng email rồi chấp nhận trong ứng dụng.
- * Chọn hồ sơ để map tài khoản của họ với người trong cây. Không chọn: mời làm người xem (chỉ OWNER).
- */
 export function ShareDialog({
   treeId,
   treeName,

@@ -36,7 +36,6 @@ export class CreateBookFileDto {
   maxGenerations!: number;
   @IsIn(BOOK_CHART_DIRECTIONS) chartDirection!: ChartDirection;
   @IsBoolean() includePhotos!: boolean;
-  /** Thứ tự trong mảng là thứ tự in. */
   @IsArray()
   @ArrayUnique()
   @ArrayMaxSize(BOOK_SECTIONS.length)

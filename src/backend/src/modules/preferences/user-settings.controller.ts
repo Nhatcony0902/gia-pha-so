@@ -5,10 +5,6 @@ import { UserSettingsService } from "./user-settings.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/**
- * Cài đặt chung (theme) của tài khoản đang đăng nhập. PUT nhận toàn bộ cài đặt và trả lại bản đã lưu.
- * Nội dung được kiểm tra ở service bằng validateUserSettings (dùng chung với frontend).
- */
 @Controller("me/settings")
 @UseGuards(JwtAuthGuard)
 export class UserSettingsController {

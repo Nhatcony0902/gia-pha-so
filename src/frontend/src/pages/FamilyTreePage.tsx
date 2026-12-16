@@ -73,12 +73,9 @@ export function FamilyTreePage({
   const relationshipKey = searchParams.get("relationship");
   const activeTab = view;
   const [importOpen, setImportOpen] = useState(false);
-  /** Sơ đồ gắn hàm mở hộp xuất ảnh vào đây; nút Xuất ảnh ở thanh trên gọi nó. */
   const exportRef = useRef<(() => void) | null>(null);
-  /** Bảng Thành viên hoặc Quan hệ đang mở gắn hàm tạo sheet Excel (chỉ các cột đang bật) vào đây. */
   const sheetRef = useRef<(() => SheetData) | null>(null);
   const [excelBusy, setExcelBusy] = useState(false);
-  /** Bảng thông tin bên phải của sơ đồ: mỗi lần vào trang đều ẩn, bấm nút ở thanh công cụ để mở. */
   const [panelOpen, setPanelOpen] = useState(false);
   const [relationshipEditor, setRelationshipEditor] = useState<
     PrimitiveRelationship | "new" | null
@@ -87,7 +84,6 @@ export function FamilyTreePage({
   const treeView = graph.view;
   const detail = usePersonDetail(treeId, selectedId);
   const draftChanges = draftChangesOf(graph.data);
-  // Đã có bản nháp mà đang xem Bản gốc: khóa mọi thao tác sửa, chỉ sửa tiếp ở Bản nháp.
   const editLock = useEditLock(treeId);
   const readOnly =
     editLock.locked || Boolean(graph.data && "readOnly" in graph.data && graph.data.readOnly);
@@ -131,7 +127,6 @@ export function FamilyTreePage({
         : undefined,
     [callOf, meId, selfCall, myKinship.linked],
   );
-  /** Đổi người/quan hệ đang chọn, giữ chế độ xem (bản nháp) trên URL. */
   const selectParams = (next: Record<string, string>) =>
     setSearchParams(
       {
@@ -249,8 +244,6 @@ export function FamilyTreePage({
         graph.data?.nodes.find((node) => node.id === personId)?.fullName ??
         "thành viên này",
     });
-  // Trên sơ đồ, bảng thông tin ẩn/hiện như menu: đang ẩn thì bấm vào người chỉ chọn, không mở bảng.
-  // Danh sách thành viên/quan hệ: bấm một dòng là mở bảng như trước.
   const panelToggleable = activeTab === "tree";
   const hasSelection = Boolean(selectedId || selectedRelationship);
   const selectedOpen = panelToggleable ? panelOpen : hasSelection;
@@ -281,7 +274,6 @@ export function FamilyTreePage({
 
   const permissions = graph.data.permissions;
   const canExport = permissions.canExport;
-  /** File có hai sheet: bảng đang mở theo cột đang bật, bảng còn lại theo cột mặc định. */
   const exportExcel = async () => {
     const current = sheetRef.current?.();
     if (!current || !graph.data) return;
@@ -316,7 +308,6 @@ export function FamilyTreePage({
   const isOwner = permissions.isOwner;
   const canAddPerson = !readOnly && (isOwner || sets.addRelative.size > 0);
   const canAddRelationship = !readOnly && (isOwner || sets.structure.size > 0);
-  // Nút ở đầu trang vẫn hiện (bị khóa, có giải thích) khi chỉ vì đang xem Bản gốc mà có bản nháp.
   const graphReadOnly = Boolean("readOnly" in graph.data && graph.data.readOnly);
   const showAddPerson = !graphReadOnly && (isOwner || sets.addRelative.size > 0);
   const showAddRelationship = !graphReadOnly && (isOwner || sets.structure.size > 0);
@@ -348,10 +339,6 @@ export function FamilyTreePage({
           },
         ]}
       >
-        {/*
-          Header luôn một hàng: hẹp thì ẩn số liệu, hẹp nữa thì nút chỉ còn biểu tượng
-          (đo theo bề ngang header, không theo màn hình, vì còn sidebar trái).
-        */}
         <div className="flex shrink-0 items-center gap-4 text-[0.84rem] text-neutral-800">
           <div className="flex items-center gap-x-4 whitespace-nowrap @max-[60rem]:hidden">
             {activeTab !== "relationships" && (
@@ -362,7 +349,6 @@ export function FamilyTreePage({
             )}
           </div>
           <div className="flex items-center gap-2">
-            {/* Người ngoài xem gia phả công khai: chỉ xem, không có bản nháp. */}
             {!graph.data.tree.publicView && (
               <DraftMenu
                 treeId={treeId}
@@ -421,7 +407,6 @@ export function FamilyTreePage({
                 className={compactPrimaryButtonClass}
                 disabled={!canAddPerson}
                 onClick={() =>
-                  // Giữ chế độ xem: đang ở Bản nháp thì trang thêm người cũng ở Bản nháp.
                   canAddPerson && navigate(viewHref(`/trees/${treeId}/persons/new`, treeView))
                 }
               >
@@ -502,7 +487,6 @@ export function FamilyTreePage({
             person={detail.data}
             loading={detail.isLoading}
             onClose={hidePanel}
-            // Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên không cần nút đóng.
             closable={!panelToggleable}
             onSelectPerson={selectPerson}
             kinship={{

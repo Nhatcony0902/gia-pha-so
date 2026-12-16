@@ -9,6 +9,7 @@ import {
 import type { ChatModel } from "../agent.js";
 import {
   EXTRACT_FILE_MAX_BYTES,
+  EXTRACT_MAX_PERSONS,
   cleanDate,
   decodeExtractFile,
   extractUserText,
@@ -17,7 +18,8 @@ import {
   parseModelJson,
 } from "../extract.js";
 import { ExtractService, generateExtraction } from "../extract.service.js";
-import { P, sampleGraph } from "../testing/sample-tree.js";
+import { FamilyGraph } from "../family-graph.js";
+import { P, TREE_ID, TODAY, makePerson, sampleGraph } from "../testing/sample-tree.js";
 
 const pdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n").toString("base64");
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
@@ -135,7 +137,6 @@ describe("đối chiếu với hồ sơ có sẵn", () => {
     const matches = matchExisting(graph, { ...base, fullName: "Le Dinh Phuc", birthDate: { year: 1946, month: null, day: null, calendar: "SOLAR" } });
     assert.deepEqual(matches.map((m) => m.personId), [P.phuc]);
     assert.equal(matchExisting(graph, { ...base, fullName: "Lê Đình Phúc", birthDate: { year: 1990, month: null, day: null, calendar: "SOLAR" } }).length, 0);
-    // Trùng tên hai người (Khang 1920 và 2005): không rõ năm sinh thì gợi ý cả hai.
     assert.equal(matchExisting(graph, { ...base, fullName: "Lê Đình Khang", birthDate: null }).length, 2);
   });
 });
@@ -194,7 +195,6 @@ describe("ExtractService", () => {
     const { service, calls } = serviceWith(() => answering(json));
     const result = await service.extract("u", "t", request);
     assert.equal(result.model, "extract");
-    // Ảnh, PDF đọc để nhập người tính vào lượt ảnh (không phải lượt tệp của chat).
     assert.deepEqual(calls.withImage, ["image"]);
     const params = calls.params[0] as { config: { responseMimeType: string; responseJsonSchema: unknown }; contents: Array<{ parts: Array<Record<string, unknown>> }> };
     assert.equal(params.config.responseMimeType, "application/json");
@@ -255,5 +255,197 @@ describe("ExtractService", () => {
     const { service, calls } = serviceWith(() => answering("không phải JSON"));
     await assert.rejects(service.extract("u", "t", request), BadGatewayException);
     assert.equal(calls.refunded, 1);
+  });
+});
+
+describe("làm sạch từng trường của người", () => {
+  const one = (fields: Record<string, unknown>) =>
+    normalizeExtraction({ summary: "x", persons: [{ ref: "P1", fullName: "Lê Văn Một", confidence: "high", ...fields }] })
+      .persons[0]!;
+
+  it("giới tính chỉ nhận MALE, FEMALE, OTHER; chữ tiếng Việt hay chữ thường thành null", () => {
+    assert.equal(one({ gender: "MALE" }).gender, "MALE");
+    assert.equal(one({ gender: "FEMALE" }).gender, "FEMALE");
+    assert.equal(one({ gender: "OTHER" }).gender, "OTHER");
+    for (const gender of ["Nam", "Nữ", "male", "M", "", 1, null, undefined])
+      assert.equal(one({ gender }).gender, null, String(gender));
+  });
+
+  it("isDeceased chỉ nhận boolean; chuỗi thành null; có ngày mất thì luôn là đã mất", () => {
+    assert.equal(one({ isDeceased: true }).isDeceased, true);
+    assert.equal(one({ isDeceased: false }).isDeceased, false);
+    for (const isDeceased of ["true", "false", "đã mất", 1, 0])
+      assert.equal(one({ isDeceased }).isDeceased, null, String(isDeceased));
+    assert.equal(one({ isDeceased: false, deathDate: { year: 1990 } }).isDeceased, true);
+    assert.equal(one({ isDeceased: "false", burialPlace: "  Nghĩa trang làng " }).isDeceased, true);
+    assert.equal(one({ isDeceased: false, deathDate: { year: "1990" }, burialPlace: "   " }).isDeceased, false);
+  });
+
+  it("đời là số nguyên từ 1 đến 60, ngoài khoảng hoặc không phải số nguyên thành null", () => {
+    assert.equal(one({ generation: 1 }).generation, 1);
+    assert.equal(one({ generation: 60 }).generation, 60);
+    for (const generation of [0, -1, 61, 2.5, "3", null])
+      assert.equal(one({ generation }).generation, null, String(generation));
+  });
+
+  it("độ tin cậy lạ thành low, ref thiếu thì đặt theo vị trí", () => {
+    const result = normalizeExtraction({
+      persons: [
+        { fullName: "A", confidence: "HIGH" },
+        { ref: "   ", fullName: "B", confidence: "medium" },
+      ],
+    });
+    assert.deepEqual(result.persons.map((p) => [p.ref, p.confidence]), [
+      ["P1", "low"],
+      ["P2", "medium"],
+    ]);
+  });
+});
+
+describe("giới hạn số người và số quan hệ", () => {
+  it(`hơn ${EXTRACT_MAX_PERSONS} người thì chỉ lấy ${EXTRACT_MAX_PERSONS} người đầu và báo trong warnings`, () => {
+    const persons = Array.from({ length: EXTRACT_MAX_PERSONS + 5 }, (_, i) => ({
+      ref: `P${i + 1}`,
+      fullName: `Người ${i + 1}`,
+      confidence: "high",
+    }));
+    const result = normalizeExtraction({ summary: "", persons, relationships: [], warnings: [] });
+    assert.equal(result.persons.length, EXTRACT_MAX_PERSONS);
+    assert.equal(result.persons.at(-1)!.ref, `P${EXTRACT_MAX_PERSONS}`);
+    assert.deepEqual(result.warnings, [
+      `Tài liệu có hơn ${EXTRACT_MAX_PERSONS} người, mới lấy ${EXTRACT_MAX_PERSONS} người đầu.`,
+    ]);
+    assert.equal(result.summary, `Đọc được ${EXTRACT_MAX_PERSONS} người.`);
+    const exact = normalizeExtraction({ persons: persons.slice(0, EXTRACT_MAX_PERSONS) });
+    assert.equal(exact.persons.length, EXTRACT_MAX_PERSONS);
+    assert.deepEqual(exact.warnings, []);
+  });
+
+  it("quan hệ tới người bị cắt bớt thì bị bỏ như quan hệ trỏ tới người không có", () => {
+    const persons = Array.from({ length: EXTRACT_MAX_PERSONS + 1 }, (_, i) => ({
+      ref: `P${i + 1}`,
+      fullName: `Người ${i + 1}`,
+      confidence: "high",
+    }));
+    const result = normalizeExtraction({
+      persons,
+      relationships: [
+        { type: "PARENT_CHILD", fromRef: "P1", toRef: "P2", confidence: "high" },
+        { type: "PARENT_CHILD", fromRef: "P1", toRef: `P${EXTRACT_MAX_PERSONS + 1}`, confidence: "high" },
+      ],
+    });
+    assert.equal(result.relationships.length, 1);
+    assert.ok(result.warnings.includes("Bỏ 1 quan hệ trỏ tới người không có trong danh sách."));
+  });
+
+  it("tối đa 600 quan hệ, giữ theo thứ tự model trả về", () => {
+    const persons = Array.from({ length: 40 }, (_, i) => ({ ref: `P${i + 1}`, fullName: `Người ${i + 1}`, confidence: "high" }));
+    const pairs: Array<[string, string]> = [];
+    for (let a = 1; a <= 40; a++) for (let b = a + 1; b <= 40; b++) pairs.push([`P${a}`, `P${b}`]);
+    assert.ok(pairs.length > 600);
+    const result = normalizeExtraction({
+      persons,
+      relationships: pairs.map(([fromRef, toRef]) => ({ type: "SPOUSE", fromRef, toRef, confidence: "low" })),
+    });
+    assert.equal(result.relationships.length, 600);
+    assert.deepEqual(
+      result.relationships.slice(0, 2).map((r) => [r.fromRef, r.toRef]),
+      [pairs[0], pairs[1]],
+    );
+    assert.deepEqual([result.relationships[599]!.fromRef, result.relationships[599]!.toRef], pairs[599]);
+  });
+});
+
+describe("parseModelJson và JSON không đúng dạng", () => {
+  it("có chữ trước hoặc sau JSON thì không đọc được", () => {
+    assert.equal(parseModelJson('Đây là kết quả: {"persons":[]}'), null);
+    assert.equal(parseModelJson('{"persons":[]} Hết.'), null);
+    assert.equal(parseModelJson(""), null);
+  });
+
+  it("khối code không ghi json, có khoảng trắng hai đầu vẫn đọc được", () => {
+    assert.deepEqual(parseModelJson('  ```\n{"summary":"x"}\n```  '), { summary: "x" });
+    assert.deepEqual(parseModelJson('```JSON {"summary":"y"} ```'), { summary: "y" });
+  });
+
+  it("model trả mảng JSON: làm sạch thành kết quả rỗng", () => {
+    const raw = parseModelJson('[{"ref":"P1","fullName":"Lê Văn A","confidence":"high"}]');
+    assert.ok(Array.isArray(raw));
+    assert.deepEqual(normalizeExtraction(raw), {
+      summary: "Không đọc được người nào trong tài liệu.",
+      persons: [],
+      relationships: [],
+      warnings: [],
+    });
+    assert.deepEqual(normalizeExtraction("chuỗi").persons, []);
+    assert.deepEqual(normalizeExtraction({ persons: "không phải mảng", relationships: {} }).relationships, []);
+  });
+});
+
+describe("matchExisting: năm âm lịch và giới hạn số gợi ý", () => {
+  const base = {
+    ref: "P1",
+    gender: "MALE" as const,
+    isDeceased: null,
+    deathDate: null,
+    birthPlace: null,
+    hometown: null,
+    burialPlace: null,
+    occupation: null,
+    title: null,
+    notes: null,
+    generation: null,
+    confidence: "high" as const,
+    sourceText: null,
+  };
+
+  it("năm sinh âm lịch không dùng để lọc (năm âm có thể lệch năm dương)", () => {
+    const graph = sampleGraph();
+    const lunar = matchExisting(graph, {
+      ...base,
+      fullName: "Lê Đình Phúc",
+      birthDate: { year: 1990, month: null, day: null, calendar: "LUNAR" },
+    });
+    assert.deepEqual(lunar.map((m) => m.personId), [P.phuc]);
+    assert.deepEqual(lunar[0], {
+      personId: P.phuc,
+      name: "Lê Đình Phúc",
+      born: "1945",
+      link: `/trees/${TREE_ID}/persons/${P.phuc}`,
+    });
+    const solar = matchExisting(graph, {
+      ...base,
+      fullName: "Lê Đình Phúc",
+      birthDate: { year: 1990, month: null, day: null, calendar: "SOLAR" },
+    });
+    assert.equal(solar.length, 0);
+  });
+
+  it("hồ sơ chưa có năm sinh vẫn được gợi ý; lệch đúng 1 năm vẫn khớp, lệch 2 năm thì không", () => {
+    const graph = sampleGraph();
+    const solar = (year: number) => ({ year, month: null, day: null, calendar: "SOLAR" as const });
+    assert.deepEqual(
+      matchExisting(graph, { ...base, fullName: "Lê Thị Lan", birthDate: solar(1800) }).map((m) => [m.personId, m.born]),
+      [[P.lan, null]],
+    );
+    assert.equal(matchExisting(graph, { ...base, fullName: "Lê Đình Phúc", birthDate: solar(1944) }).length, 1);
+    assert.equal(matchExisting(graph, { ...base, fullName: "Lê Đình Phúc", birthDate: solar(1947) }).length, 0);
+  });
+
+  it("nhiều hồ sơ trùng tên thì chỉ gợi ý 3 hồ sơ đầu", () => {
+    const graph = new FamilyGraph(
+      {
+        treeId: TREE_ID,
+        treeName: "t",
+        persons: Array.from({ length: 5 }, (_, i) =>
+          makePerson(`p-trung-${i + 1}`, i % 2 ? "LÊ VĂN TRÙNG" : "Lê Văn Trùng", "MALE"),
+        ),
+        relationships: [],
+      },
+      { treeId: TREE_ID, userId: "u", mePersonId: null },
+      TODAY,
+    );
+    const matches = matchExisting(graph, { ...base, fullName: "le van trung", birthDate: null });
+    assert.deepEqual(matches.map((m) => m.personId), ["p-trung-1", "p-trung-2", "p-trung-3"]);
   });
 });

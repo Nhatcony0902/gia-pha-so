@@ -9,14 +9,6 @@ import {
 } from "@family-tree/shared-types/rules";
 import { birthDateOf, deathDateOf } from "../profile/profile-data.js";
 
-/**
- * Kiểm tra quy tắc gia phả quanh một thao tác ghi: chụp cây trước, ghi, chụp cây sau, rồi so
- * sánh. Vi phạm mới ở mức Áp dụng thì báo lỗi `RULE_VIOLATION`; chỉ có cảnh báo mới mà người dùng
- * chưa chấp nhận thì báo `RULE_WARNINGS`. Gọi trong giao dịch nên báo lỗi là hủy luôn phần đã ghi.
- * Dùng dữ liệu đầy đủ (kể cả trường Riêng tư); thông báo chỉ nêu tên, không nêu ngày.
- */
-
-/** Ảnh chụp cây cho bộ kiểm tra quy tắc. */
 export async function loadRuleTree(
   db: Prisma.TransactionClient,
   treeId: string,
@@ -76,7 +68,6 @@ export async function loadRuleTree(
   };
 }
 
-/** Cài đặt quy tắc trưởng họ đã lưu cho gia phả (chưa lưu thì dùng mức mặc định). */
 export async function ruleSettingsFor(
   db: Prisma.TransactionClient,
   treeId: string,
@@ -88,7 +79,6 @@ export async function ruleSettingsFor(
   return normalizeRuleSettings(tree?.ruleSettings);
 }
 
-/** Các gia phả chứa một trong những người này (hồ sơ có thể ở nhiều gia phả). */
 export async function treesOfPersons(db: Prisma.TransactionClient, personIds: string[]) {
   const rows = await db.familyTreePerson.findMany({
     where: { personId: { in: personIds } },
@@ -104,10 +94,6 @@ const view = (violation: RuleViolationView): RuleViolationView => ({
   personIds: violation.personIds,
 });
 
-/**
- * Chạy `write` trong giao dịch `tx` và kiểm tra quy tắc trên các gia phả `treeIds` (trước và sau).
- * `acceptWarnings`: người dùng đã xem và chọn "Vẫn lưu".
- */
 export async function guardRules<T>(
   tx: Prisma.TransactionClient,
   treeIds: string[],
@@ -119,7 +105,6 @@ export async function guardRules<T>(
   return result;
 }
 
-/** Chạy `write` và trả về các vi phạm quy tắc mới do nó tạo ra (không báo lỗi). */
 export async function collectRuleViolations<T>(
   tx: Prisma.TransactionClient,
   treeIds: string[],
@@ -137,7 +122,6 @@ export async function collectRuleViolations<T>(
   return { result, violations };
 }
 
-/** Báo lỗi như guardRules: vi phạm mức Áp dụng luôn chặn; Cảnh báo chặn nếu chưa chấp nhận. */
 export function assertRuleViolations(
   violations: RuleViolationView[],
   acceptWarnings: boolean | undefined,

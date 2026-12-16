@@ -12,7 +12,6 @@ export class OverviewController {
     @Inject(OverviewService) private readonly overview: OverviewService,
   ) {}
 
-  /** Thông tin chung, thống kê, ngày giỗ và sự kiện sắp tới của dòng họ. */
   @Get()
   @PublicRead()
   get(@Param("treeId") treeId: string, @Req() request: AuthenticatedRequest) {

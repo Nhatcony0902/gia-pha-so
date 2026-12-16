@@ -1,14 +1,7 @@
-/**
- * Đọc câu trả lời của chatbot thành tiếng bằng Web Speech API (LMS-020, ADR-0006).
- * Phần xử lý văn bản và bộ đọc tách khỏi React và `window` để test được bằng node.
- */
-
-/** Độ dài tối đa một lần đọc. Chrome hay tự ngắt khi một utterance quá dài. */
 export const MAX_UTTERANCE_LENGTH = 180;
 
 const TERMINAL = /[.!?…:;]$/;
 
-/** Chuyển markdown của câu trả lời thành văn bản để đọc: bỏ ký hiệu, link, đọc năm và ngày tự nhiên. */
 export function speechText(markdown: string): string {
   const lines = markdown
     .split(/\r?\n/)
@@ -22,7 +15,6 @@ export function speechText(markdown: string): string {
     .filter(Boolean)
     .map((line) => readInline(line))
     .filter(Boolean)
-    // mỗi dòng (mục danh sách) là một câu, để giọng đọc ngắt nghỉ
     .map((line) => (TERMINAL.test(line) ? line : `${line}.`));
   return lines.join(" ").replace(/\s+/g, " ").trim();
 }
@@ -34,15 +26,12 @@ function readInline(line: string): string {
       .replace(/\*\*([^*\n]+)\*\*/g, "$1")
       .replace(/__([^_\n]+)__/g, "$1")
       .replace(/`([^`\n]+)`/g, "$1")
-      // 12/03/1950 → ngày 12 tháng 3 năm 1950 (không lặp nếu đã có chữ "ngày")
       .replace(
         /(?:ngày\s+)?\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/gi,
         (_, d: string, m: string, y: string) =>
           `ngày ${Number(d)} tháng ${Number(m)} năm ${y}`,
       )
-      // 1905 – 1988, 1950 - nay → 1905 đến 1988
       .replace(/\b(\d{3,4})\s*[–—-]\s*(\d{3,4}|nay)\b/g, "$1 đến $2")
-      // gạch ngang đứng riêng là chỗ ngắt
       .replace(/\s+[–—-]\s+/g, ", ")
       .replace(/[*_#|`~]/g, "")
       .replace(/\(\s*\)/g, "")
@@ -51,7 +40,6 @@ function readInline(line: string): string {
   );
 }
 
-/** Cắt văn bản thành các đoạn ≤ maxLength, ưu tiên cắt ở cuối câu rồi tới dấu phẩy, cuối cùng mới tới khoảng trắng. */
 export function splitSentences(
   text: string,
   maxLength = MAX_UTTERANCE_LENGTH,
@@ -93,7 +81,6 @@ export type VoiceLike = {
   default?: boolean;
 };
 
-/** Chọn giọng tiếng Việt tốt nhất: ưu tiên giọng "Natural"/"Online" (Edge), rồi giọng Google. */
 export function pickVietnameseVoice<V extends VoiceLike>(
   voices: readonly V[],
 ): V | undefined {
@@ -122,13 +109,8 @@ export type SynthLike = {
   cancel(): void;
 };
 
-/**
- * Đọc lần lượt từng đoạn (đọc xong đoạn này mới đưa đoạn sau). Đưa cả hàng đợi một lúc thì
- * Chrome có thể mất `onend` khi utterance bị thu gom rác, và `cancel()` khó dọn sạch.
- */
 export class Speaker {
   private session = 0;
-  /** Giữ tham chiếu để utterance đang đọc không bị thu gom rác (lỗi của Chrome). */
   private current: UtteranceLike | null = null;
 
   constructor(
@@ -136,7 +118,6 @@ export class Speaker {
     private readonly createUtterance: (text: string) => UtteranceLike,
   ) {}
 
-  /** Đọc một câu trả lời. Trả về false nếu không có gì để đọc. */
   speak(
     markdown: string,
     options: { voice?: VoiceLike; rate?: number; onEnd?: () => void } = {},
@@ -160,7 +141,7 @@ export class Speaker {
       utterance.rate = options.rate ?? 1;
       utterance.onend = () => next(index + 1);
       utterance.onerror = () => {
-        if (session !== this.session) return; // bị dừng chủ động
+        if (session !== this.session) return;
         this.synth.cancel();
         finish();
       };

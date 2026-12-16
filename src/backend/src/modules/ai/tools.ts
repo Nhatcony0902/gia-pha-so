@@ -7,11 +7,6 @@ import { comparePartialDates } from "@family-tree/shared-types/person";
 import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
 import { noData, paginate } from "./tool-result.js";
 
-/**
- * Các tool có cấu trúc của chatbot (ADR-0004). Hàm thuần trên FamilyGraph, test được không cần LLM.
- * `search_content` cần embedding nên nằm ở content-search.ts.
- */
-
 const HONORIFICS = new Set([
   "cu",
   "ong",
@@ -31,9 +26,7 @@ const HONORIFICS = new Set([
   "do",
 ]);
 
-/** Số người find_person trả mỗi lần; còn nữa thì model gọi lại với offset. */
 export const FIND_PERSON_LIMIT = 10;
-/** Số người trong một bảng xếp hạng của get_stats. */
 export const RANKING_LIMIT = 5;
 
 export function findPerson(
@@ -43,7 +36,6 @@ export function findPerson(
   const tokens = normalizeText(args.name ?? "")
     .split(" ")
     .filter(Boolean);
-  // "bác Phúc", "cụ Khang" → bỏ từ xưng hô ở đầu, nhưng giữ lại nếu cả câu chỉ có từ xưng hô
   while (tokens.length > 1 && HONORIFICS.has(tokens[0]!)) tokens.shift();
   if (!tokens.length) throw new ToolError("Thiếu tên cần tìm.");
   const query = tokens.join(" ");
@@ -51,7 +43,7 @@ export function findPerson(
   const score = (candidate: string) => {
     const name = normalizeText(candidate);
     if (name === query) return 3;
-    if (name.endsWith(` ${query}`)) return 2; // khớp tên gọi: "Minh" → "Lê Đình Minh"
+    if (name.endsWith(` ${query}`)) return 2;
     return ` ${name} `.includes(` ${query} `) ? 1 : 0;
   };
   const matches = graph.persons
@@ -114,7 +106,6 @@ export function getRelatives(
     throw new ToolError(`relation phải là một trong: ${RELATIONS.join(", ")}`);
   const person = graph.person(args.personId);
   const id = person.id;
-  // Theo ngày sinh, người chưa rõ ngày sinh xếp sau.
   const byBirth = <T extends { personId: string }>(items: T[]) =>
     [...items].sort((a, b) =>
       comparePartialDates(
@@ -164,15 +155,24 @@ export function getRelatives(
           (p) => p.kind === "ADOPTIVE",
         );
         const sharedGender = shared.map((p) => graph.person(p.personId).gender);
+        const bothFull = myParents.length >= 2 && theirParents.length >= 2;
+        const sharedParent = sharedGender.includes("MALE")
+          ? "cha"
+          : sharedGender.includes("FEMALE")
+            ? "mẹ"
+            : null;
+        const otherParent = sharedParent === "cha" ? "mẹ" : sharedParent === "mẹ" ? "cha" : "cha mẹ";
         const type = adopted
           ? "anh chị em nuôi"
           : shared.length >= 2 &&
               myParents.length === shared.length &&
               theirParents.length === shared.length
             ? "anh chị em ruột (cùng cha mẹ)"
-            : sharedGender.includes("MALE")
-              ? "cùng cha khác mẹ"
-              : "cùng mẹ khác cha";
+            : !bothFull
+              ? `anh chị em ${sharedParent ? `cùng ${sharedParent}` : "có chung cha hoặc mẹ"} (gia phả chưa ghi đủ ${otherParent} nên chưa rõ là ruột hay khác ${otherParent})`
+              : sharedParent === "cha"
+                ? "cùng cha khác mẹ"
+                : "cùng mẹ khác cha";
         const older = graph.isOlder(siblingId, id);
         return {
           ...graph.summary(graph.person(siblingId)),
@@ -199,11 +199,6 @@ export function getRelatives(
 
 type Step = { id: string; via: "parent" | "child" | "spouse" };
 
-/**
- * BFS tìm đường ngắn nhất.
- * - bloodOnly: chỉ đi lên tổ tiên rồi xuống (lên* xuống*), tức quan hệ máu mủ/nuôi dưỡng qua tổ tiên chung.
- * - còn lại: đi tự do, kể cả qua hôn nhân (thông gia, dâu rể).
- */
 function shortestPath(
   graph: FamilyGraph,
   from: string,
@@ -264,9 +259,6 @@ function shortestPath(
   return steps;
 }
 
-/**
- * "mẹ", "con trai", "chồng"… theo bộ xưng hô của người hỏi. Cặp chưa kết hôn gọi là "bạn đời".
- */
 const stepLabel = (
   graph: FamilyGraph,
   via: Step["via"],
@@ -391,7 +383,6 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
   const deceasedWithAge = persons
     .filter((p) => p.isDeceased && graph.age(p) !== null)
     .map((p) => ({ person: p, age: graph.age(p)! }));
-  /** Bảng xếp hạng: chỉ trả vài người đầu, kèm tổng số đã xếp hạng để không cắt âm thầm. */
   const ranked = <T, R>(items: T[], view: (item: T) => R) => {
     const page = paginate(items, 0, RANKING_LIMIT);
     return {
@@ -401,7 +392,6 @@ export function getStats(graph: FamilyGraph, args: { metric: Metric }) {
       truncated: page.truncated,
     };
   };
-  /** Người thiếu ngày sinh / ngày mất không xếp hạng được: báo rõ để model nói kết quả chưa đủ. */
   const missing = (count: number, what: string) =>
     count
       ? {

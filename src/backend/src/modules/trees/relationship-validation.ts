@@ -20,7 +20,6 @@ export function validateParentRelationships(edges: ParentRelationshipInput[]) {
   for (const edge of edges) {
     if (edge.fromPersonId === edge.toPersonId)
       throw new Error("A person cannot be their own parent");
-    // Một cặp cha/mẹ - con chỉ có một cạnh: không vừa ruột vừa nuôi (B17).
     const key = `${edge.fromPersonId}:${edge.toPersonId}`;
     if (seen.has(key)) throw new Error("Duplicate parent-child relationship");
     seen.add(key);

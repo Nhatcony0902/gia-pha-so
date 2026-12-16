@@ -4,15 +4,9 @@ import type { PrismaService } from "../database/prisma.service.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
 
-/**
- * Cấp mã số tiếp theo của gia phả. Phải gọi trong giao dịch tạo FamilyTreePerson:
- * UPDATE khóa dòng FamilyTree nên hai người thêm cùng lúc không nhận trùng mã.
- */
-/** "#12 Nguyễn Văn A": mã luôn đứng trước tên. */
 export const personLabel = (person: { fullName: string; code?: number | null }) =>
   person.code ? `#${person.code} ${person.fullName}` : person.fullName;
 
-/** Thêm người vào gia phả nếu chưa có (dùng cho seed): người đã có giữ nguyên mã. */
 export async function ensureTreePerson(
   db: Pick<PrismaService, "$transaction">,
   treeId: string,
@@ -37,7 +31,6 @@ export async function allocatePersonCode(db: Db, treeId: string) {
   return tree.nextPersonCode - 1;
 }
 
-/** Tên kèm mã số của những người trong gia phả, để phân biệt người trùng tên. */
 export async function linkedPersons(
   db: Db,
   treeId: string,
@@ -55,7 +48,6 @@ export async function linkedPersons(
       { id: row.person.id, fullName: row.person.fullName, code: row.code },
     ]),
   );
-  // Người không còn trong gia phả (vd. lời mời cũ): vẫn hiện tên, không có mã.
   const missing = ids.filter((id) => !result.has(id));
   if (missing.length) {
     const persons = await db.person.findMany({
@@ -68,7 +60,6 @@ export async function linkedPersons(
   return result;
 }
 
-/** Như `linkedPersons`, kèm ảnh đại diện và giới tính (ảnh đại diện không phải trường Riêng tư). */
 export async function personBriefs(
   db: Db,
   treeId: string,

@@ -72,9 +72,7 @@ type ResetInput = z.infer<typeof resetSchema>;
 
 const linkButtonClass =
   "cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-accent-deep hover:text-[#70470d] hover:underline underline-offset-4 disabled:cursor-not-allowed disabled:text-ink-subtle disabled:no-underline";
-/** Khoảng cách dọc giữa các ô trong form. */
 const formClass = "grid gap-4";
-/** Cùng kiểu ô nhập (viền, focus) với các form khác của ứng dụng. */
 const inputClass = `${formInputClass} text-[0.95rem]`;
 const submitClass =
   "mt-1 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-accent bg-accent px-4 text-[0.95rem] font-bold text-on-accent transition-colors hover:not-disabled:bg-[#e6bd77] disabled:cursor-not-allowed disabled:opacity-55";
@@ -110,7 +108,6 @@ function Field({
 }: {
   label: string;
   error?: string;
-  /** Nội dung bên phải nhãn, ví dụ "Quên mật khẩu?". */
   aside?: ReactNode;
   children: ReactNode;
 }) {
@@ -132,7 +129,6 @@ function Field({
   );
 }
 
-/** Ô mật khẩu có nút hiện/ẩn. */
 const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function PasswordInput(props, ref) {
     const [visible, setVisible] = useState(false);
@@ -161,7 +157,6 @@ function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }
   );
 }
 
-/** Đăng nhập / Đăng ký. */
 function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
   const items: Array<[Mode, string]> = [
     ["login", "Đăng nhập"],
@@ -189,7 +184,6 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
   );
 }
 
-/** Bốn việc chính của ứng dụng: dựng cây, lưu giữ ngày giỗ và tư liệu, hỏi đáp AI, in cuốn gia phả. */
 const features: Array<[LucideIcon, string, string]> = [
   [
     Network,
@@ -228,11 +222,9 @@ function Brand({ tone = "dark" }: { tone?: "dark" | "light" }) {
   );
 }
 
-/** Nửa bên trái: panel thương hiệu nền xanh đậm, tách hẳn với form nền trắng. Chỉ hiện trên màn hình rộng. */
 function Showcase() {
   return (
     <aside className="relative hidden overflow-hidden bg-ink text-white lg:flex lg:flex-col lg:p-12 xl:px-16">
-      {/* Logo sát phần giới thiệu; dòng bản quyền nằm cuối panel. */}
       <div
         aria-hidden
         className="absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(215,169,93,0.22),transparent_42%),radial-gradient(circle_at_90%_95%,color-mix(in_srgb,var(--color-focus)_55%,transparent),transparent_50%)]"
@@ -282,7 +274,6 @@ export function AuthPage() {
   const notifications = useNotifications();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  /** Vừa đăng nhập xong, đang chọn trang để mở: chưa chuyển trang theo nhánh "đã đăng nhập". */
   const [finishing, setFinishing] = useState(false);
   const [registerEmail, setRegisterEmail] = useState<string | null>(null);
   const [resetEmail, setResetEmail] = useState<string | null>(null);
@@ -318,8 +309,6 @@ export function AuthPage() {
     setFinishing(true);
     acceptSession(result);
     notifications.toast(message, "success");
-    // Có đường dẫn quay lại (link mời, trang đang mở dở) thì về đúng chỗ đó. "/" là trang chủ mặc
-    // định, coi như không có: mở sẵn một gia phả thay vì dừng ở danh sách.
     if (safeReturnTo && safeReturnTo !== "/") {
       navigate(safeReturnTo, { replace: true });
       return;
@@ -330,11 +319,9 @@ export function AuthPage() {
       const tree = pickStartTree(result.user.id, trees);
       if (tree) path = `/trees/${tree.id}/overview`;
     } catch {
-      // Không tải được danh sách gia phả: về trang chủ như trước.
     }
     navigate(path, { replace: true });
   };
-  // Giữ returnTo khi đổi giữa đăng nhập/đăng ký, để người mở link mời quay lại đúng chỗ.
   const switchMode = (next: Mode) => {
     setRegisterEmail(null);
     setResetEmail(null);
@@ -610,11 +597,6 @@ export function AuthPage() {
   return (
     <main className="grid min-h-dvh bg-white text-ink lg:grid-cols-[minmax(0,1.5fr)_minmax(32rem,1fr)]">
       <Showcase />
-      {/*
-        Form neo ở một khoảng cố định tính từ trên (không căn giữa dọc), nên khi đổi giữa đăng nhập
-        và đăng ký (dài hơn), thanh chuyển chế độ vẫn đứng yên. Padding ngang nhỏ để form chiếm gần
-        hết bề ngang trên màn hình hẹp.
-      */}
       <section
         className="flex min-h-dvh flex-col px-5 py-6 sm:px-8 lg:px-10 lg:pt-[clamp(2rem,9vh,5rem)]"
         aria-labelledby="auth-title"

@@ -22,14 +22,9 @@ export const conversationsKey = (treeId: string) =>
 const iconButtonClass =
   "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45";
 
-
 const errorText = (error: unknown, fallback: string) =>
   error instanceof ApiError ? error.message : fallback;
 
-/**
- * Danh sách cuộc trò chuyện của mình trong gia phả (Task 7): mới nhất trước, đổi tên, xóa từng
- * cuộc. Tự tải và cập nhật danh sách; trang chat chỉ lo mở cuộc được chọn.
- */
 export function ConversationList({
   treeId,
   activeId,
@@ -40,11 +35,9 @@ export function ConversationList({
 }: {
   treeId: string;
   activeId: string | null;
-  /** Đang trả lời: không đổi cuộc, không xóa cuộc đang mở. */
   busy: boolean;
   onSelect: (conversationId: string) => void;
   onNew: () => void;
-  /** Cuộc đang mở vừa bị xóa (một mình nó hoặc xóa tất cả). */
   onActiveRemoved: () => void;
 }) {
   const client = useQueryClient();
@@ -139,7 +132,6 @@ export function ConversationList({
             Chưa có cuộc trò chuyện nào. Câu hỏi đầu tiên sẽ tạo một cuộc mới.
           </p>
         ) : (
-          // Một danh sách, mới nhất trước (máy chủ đã xếp); mỗi cuộc ghi đủ giờ và ngày tháng năm.
           <ul className="m-0 grid list-none gap-0.5 p-0">
                 {conversations.map((conversation) => {
                   const active = conversation.id === activeId;

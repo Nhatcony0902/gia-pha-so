@@ -11,11 +11,6 @@ import {
   type ViewerAccess,
 } from "./tree-snapshot.js";
 
-/**
- * Dữ liệu thêm cho tool thông tin dòng họ, kho tư liệu và tài khoản (Task 10), tải mỗi lượt hỏi
- * cùng ảnh chụp. Tư liệu lọc đúng như trang Kho lưu trữ (listedInTree): của kho và sự kiện, tư
- * liệu hồ sơ đang Công khai. Không tải URL hay nội dung file.
- */
 export async function loadTreeExtras(
   prisma: PrismaClient,
   snapshot: TreeSnapshot,
@@ -46,7 +41,6 @@ export async function loadTreeExtras(
     }),
     prisma.membership.count({ where: { treeId } }),
     prisma.asset.findMany({
-      // Cùng quy tắc với trang Kho lưu trữ: tư liệu hồ sơ Riêng tư không hiện.
       where: listedInTree(treeId),
       orderBy: { sortDate: "desc" },
       select: {
@@ -62,7 +56,6 @@ export async function loadTreeExtras(
         event: { select: { title: true } },
         albums: { where: { album: { treeId } }, select: { albumId: true } },
         uploadedBy: { select: { name: true } },
-        // Tư liệu trang cá nhân: hồ sơ của chủ tài khoản trong gia phả này.
         owner: {
           select: {
             memberships: {
@@ -126,10 +119,6 @@ export async function loadTreeExtras(
   };
 }
 
-/**
- * Mọi dữ liệu một lượt hỏi cần: ảnh chụp dòng họ theo quyền người hỏi, thông tin dòng họ, tư liệu
- * và tài khoản. Dùng chung cho máy chủ (ChatService) và ai:chat, ai:eval.
- */
 export async function loadAskData(prisma: PrismaClient, context: AskContext) {
   const snapshot = await loadTreeSnapshot(prisma, context.treeId, context.viewer);
   const extras = await loadTreeExtras(prisma, snapshot, context.userId, context.viewer);

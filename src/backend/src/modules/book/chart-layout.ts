@@ -1,47 +1,18 @@
-/**
- * Sơ đồ gia phả trong file PDF. Mỗi sơ đồ (một "hình") vẽ một người cùng toàn bộ con cháu xuống tối
- * đa N đời, không chia thành nhiều phần (quá lớn thì thu nhỏ cho vừa trang). Sơ đồ đầu tiên bắt đầu
- * từ người đứng đầu; mỗi người ở đời cuối của hình còn con cháu là một nhánh, được vẽ tiếp ở sơ đồ
- * bắt đầu từ chính họ. Với N = 3: đời 1–3, rồi đời 3–5 của từng nhánh ở đời 3, rồi đời 5–7…
- *
- * Hai hướng:
- * - Dọc: các đời xếp từ trên xuống, anh chị em từ trái sang phải, vợ/chồng ở cùng hàng bên phải.
- * - Ngang: các đời xếp từ trái sang phải, anh chị em từ trên xuống, vợ/chồng ở cùng cột bên dưới.
- *
- * Bố cục tính theo hai trục: trục "dọc theo đời" (main: x khi dọc, y khi ngang) và trục "giữa các
- * đời" (cross: y khi dọc, x khi ngang), rồi đổi sang toạ độ trang theo hướng. Có nhiều vợ/chồng thì
- * con của từng người được nối từ ô của người vợ/chồng đó, thành nhánh riêng. Toàn hàm thuần, đơn vị
- * là point của PDF.
- */
-
 import type { ChartDirection } from "@family-tree/shared-types";
 
 export type ChartMetrics = {
   direction: ChartDirection;
-  /** Cỡ ô trên trang, như nhau ở cả hai hướng. */
   boxWidth: number;
   boxHeight: number;
-  /** Khoảng cách giữa một người và vợ/chồng. */
   coupleGap: number;
-  /** Khoảng cách giữa hai gia đình cạnh nhau trong cùng một đời. */
   siblingGap: number;
-  /** Khoảng cách giữa hai đời. */
   generationGap: number;
-  /**
-   * Nhánh còn con cháu ở đời cuối: đường nối về phía đời con dài chừng này tính từ cạnh ô rồi bị
-   * cắt, ghi chú "Xem tiếp ở Hình N" đặt ở đầu đường.
-   */
   continuationStub: number;
-  /**
-   * Chỗ chừa sau đời cuối (dưới khi dọc, bên phải khi ngang) cho đường cắt và ghi chú "Xem tiếp ở
-   * Hình N" của các nhánh còn con cháu.
-   */
   noteSpace: number;
 };
 
 export type ChartArea = { width: number; height: number };
 
-/** Gia đình của một người: vợ/chồng theo thứ tự, các con gom theo người cha/mẹ còn lại. */
 export type ChartFamily = {
   partnerIds: string[];
   groups: Array<{ partnerId: string | null; childIds: string[] }>;
@@ -50,33 +21,22 @@ export type FamilyOf = (id: string) => ChartFamily;
 
 export type ChartPlan = {
   rootId: string;
-  /** Số đời vẽ trong hình, tính cả người đứng đầu. */
   depth: number;
 };
 
-/** Toạ độ trên trang, chưa nhân tỉ lệ. */
 export type ChartPoint = { x: number; y: number };
 export type ChartLine = { from: ChartPoint; to: ChartPoint };
 
 export type PlacedBlock = {
   id: string;
   level: number;
-  /** Góc trên trái của ô người trong họ. */
   x: number;
   y: number;
-  /** Góc trên trái ô của từng vợ/chồng. */
   partners: Array<{ id: string; x: number; y: number }>;
-  /** Ở đời cuối của hình nhưng còn con cháu: vẽ tiếp ở hình khác. */
   continues: boolean;
-  /**
-   * Khi `continues`: đường nối về phía đời con, mỗi nhóm con (theo vợ/chồng) một đường, bắt đầu từ
-   * đúng chỗ các con sẽ được nối (giữa đường vợ chồng) và bị cắt sau `continuationStub`.
-   * `label` là đầu các đường, nơi đặt ghi chú "Xem tiếp ở Hình N".
-   */
   continuation: { lines: ChartLine[]; label: ChartPoint } | null;
 };
 
-/** Đường từ điểm nối của cha mẹ tới các con, gồm các đoạn thẳng. */
 export type ChartLink = {
   parentId: string;
   partnerId: string | null;
@@ -95,7 +55,6 @@ export type ChartLayout = {
 const childrenOf = (family: ChartFamily) =>
   family.groups.flatMap((group) => group.childIds);
 
-/** Đổi toạ độ (dọc theo đời, giữa các đời) sang toạ độ trang. */
 const toPage = (
   direction: ChartDirection,
   main: number,
@@ -103,7 +62,6 @@ const toPage = (
 ): ChartPoint =>
   direction === "vertical" ? { x: main, y: cross } : { x: cross, y: main };
 
-/** Số đời từ một người xuống người con cháu xa nhất, tính cả người đó. */
 export function subtreeDepth(
   id: string,
   familyOf: FamilyOf,
@@ -111,7 +69,7 @@ export function subtreeDepth(
 ): number {
   const cached = memo.get(id);
   if (cached !== undefined) return cached;
-  memo.set(id, 1); // chặn vòng lặp nếu dữ liệu lỗi
+  memo.set(id, 1);
   const children = childrenOf(familyOf(id));
   const value =
     1 +
@@ -124,12 +82,9 @@ export function subtreeDepth(
   return value;
 }
 
-/** Kích thước và vị trí tương đối trong một hình, theo trục main/cross. */
 class Geometry {
   private readonly extents = new Map<string, number>();
-  /** Cỡ ô dọc theo đời. */
   readonly mainBox: number;
-  /** Cỡ ô theo hướng giữa các đời. */
   readonly crossBox: number;
 
   constructor(
@@ -142,13 +97,11 @@ class Geometry {
     this.crossBox = vertical ? m.boxHeight : m.boxWidth;
   }
 
-  /** Bề dài của người cùng các vợ/chồng, dọc theo đời. */
   blockExtent(id: string) {
     const partners = this.familyOf(id).partnerIds.length;
     return this.mainBox + partners * (this.mainBox + this.m.coupleGap);
   }
 
-  /** Các nhóm con được vẽ dưới một người ở đời `level` của hình. */
   groups(id: string, level: number) {
     if (level + 1 >= this.plan.depth) return [];
     return this.familyOf(id).groups.filter(
@@ -156,11 +109,6 @@ class Geometry {
     );
   }
 
-  /**
-   * Điểm nối tới các con, tính từ đầu khối gia đình dọc theo đời. Con chung của một cặp nối từ
-   * giữa đoạn đường hôn nhân dẫn tới ô của người vợ/chồng đó (khe ngay trước ô), như cây trên web.
-   * Con không rõ cha/mẹ còn lại nối từ ô của người trong họ.
-   */
   anchor(id: string, partnerId: string | null) {
     const { mainBox: B } = this;
     const G = this.m.coupleGap;
@@ -169,7 +117,6 @@ class Geometry {
     return B + index * (B + G) + G / 2;
   }
 
-  /** Con chung của một cặp nối từ đường hôn nhân (giữa ô), con không rõ cha/mẹ nối từ cạnh ô. */
   anchorFromMiddle(_id: string, partnerId: string | null) {
     return partnerId !== null;
   }
@@ -181,7 +128,6 @@ class Geometry {
     );
   }
 
-  /** Bề dài cả nhánh của một người (kể cả con cháu trong hình), dọc theo đời. */
   extent(id: string, level: number): number {
     const key = `${id}:${level}`;
     const cached = this.extents.get(key);
@@ -195,7 +141,6 @@ class Geometry {
     return value;
   }
 
-  /** Cỡ hình trên trang, kể cả chỗ cho ghi chú "xem tiếp" sau đời cuối nếu có nhánh vẽ tiếp. */
   size() {
     const main = this.extent(this.plan.rootId, 0);
     const note = continuingBranches(this.plan, this.familyOf).length
@@ -214,7 +159,6 @@ class Geometry {
 const scaleFor = (size: { width: number; height: number }, area: ChartArea) =>
   Math.min(1, area.width / size.width, area.height / size.height);
 
-/** Những người ở đời cuối của hình, theo thứ tự anh trước em sau. */
 export function bottomRow(plan: ChartPlan, familyOf: FamilyOf) {
   let row = [plan.rootId];
   for (let level = 1; level < plan.depth; level++)
@@ -222,19 +166,12 @@ export function bottomRow(plan: ChartPlan, familyOf: FamilyOf) {
   return plan.depth > 1 ? row : [];
 }
 
-/** Người ở đời cuối của hình còn con cháu: mỗi người là một nhánh được vẽ tiếp ở hình riêng. */
 export function continuingBranches(plan: ChartPlan, familyOf: FamilyOf) {
   return bottomRow(plan, familyOf).filter(
     (id) => childrenOf(familyOf(id)).length > 0,
   );
 }
 
-/**
- * Toàn bộ hình của cuốn sách. Hình đầu vẽ đầy đủ từ người đứng đầu xuống tối đa N đời; mỗi nhánh ở
- * đời cuối (người còn con cháu) có hình riêng bắt đầu từ chính người đó, theo thứ tự anh trước em
- * sau. Với N = 3: đời 1–3, rồi đời 3–5 của nhánh thứ nhất, đời 3–5 của nhánh thứ hai…, rồi các
- * hình đời 5–7.
- */
 export function planCharts(
   rootId: string,
   familyOf: FamilyOf,
@@ -257,7 +194,6 @@ export function planCharts(
   return plans;
 }
 
-/** Toạ độ từng ô trong một hình. Mỗi gia đình nằm giữa các con của mình (phía trên hoặc bên trái). */
 export function layoutChart(
   plan: ChartPlan,
   familyOf: FamilyOf,
@@ -281,7 +217,6 @@ export function layoutChart(
   const clamp = (value: number, min: number, max: number) =>
     Math.min(Math.max(value, min), Math.max(min, max));
 
-  /** Đặt gia đình của `id` trong khoảng bắt đầu từ `start`, trả về vị trí ô của người đó. */
   const place = (id: string, level: number, start: number): number => {
     const family = familyOf(id);
     const extent = g.extent(id, level);
@@ -320,7 +255,6 @@ export function layoutChart(
         const middle = g.anchorFromMiddle(id, group.partnerId);
         const anchorMain = blockStart + g.anchor(id, group.partnerId);
         const anchorCross = cross + (middle ? crossBox / 2 : crossBox);
-        // So le các thanh nối để nhánh của từng vợ/chồng không chồng lên nhau.
         const barCross =
           cross +
           crossBox +

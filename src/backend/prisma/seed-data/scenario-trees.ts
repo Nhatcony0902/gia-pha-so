@@ -1,12 +1,3 @@
-/**
- * Các gia phả theo kịch bản test. Không cây nào do admin@example.com làm chủ (admin chỉ là trưởng
- * họ Hoàng gia Anh).
- * - Họ Trần – Kim Sơn: đủ vai trò và quyền, lời mời, yêu cầu duyệt, bản nháp, lịch sử (workflows.ts).
- * - Họ Phạm – Đông Ngạc: gia phả công khai, hồ sơ đầy đủ, sự kiện, tư liệu, album, sách (content.ts).
- * - Họ Vũ: gia phả bị quản trị viên khóa (đang ở chế độ công khai).
- * - Họ Đặng: quy tắc gia phả khác mặc định, dữ liệu khó (sinh đôi, giới tính khác, thiếu năm sinh,
- *   trùng tên với cây khác, tên có ký tự đặc biệt, hồ sơ không có quan hệ, mọi trường Riêng tư).
- */
 import { PRIVACY_FIELDS } from "@family-tree/shared-types/person";
 import { ruleSettingsError } from "@family-tree/shared-types/rules";
 import {
@@ -35,8 +26,6 @@ export type ScenarioTree = {
   parents: ParentLink[];
   spouses: SpouseLink[];
 };
-
-// ── Họ Trần – Kim Sơn ───────────────────────────────────────────────────────
 
 export const T = {
   luc: "seed-t-luc",
@@ -159,8 +148,6 @@ export const TRAN: ScenarioTree = {
   ],
 };
 
-// ── Họ Phạm – Đông Ngạc (công khai) ─────────────────────────────────────────
-
 export const P = {
   tien: "seed-p-tien",
   duyen: "seed-p-duyen",
@@ -210,7 +197,6 @@ export const PHAM: ScenarioTree = {
       birth: "1914-06",
       birthPlace: "Làng Thụy Phương, Từ Liêm",
       occupation: "Nội trợ",
-      // Năm 1990 âm lịch có tháng 5 nhuận.
       death: { date: "1990-05-10", calendar: "LUNAR", leap: true, place: "Tại nhà, làng Đông Ngạc", burialPlace: "Nghĩa trang làng Đông Ngạc" },
       biography: "Mất vào tháng 5 nhuận năm Canh Ngọ. Con cháu làm giỗ vào tháng 5 thường.",
       avatarUrl: portraitUrl("women", 90),
@@ -320,8 +306,6 @@ export const PHAM: ScenarioTree = {
   ],
 };
 
-// ── Họ Vũ (bị khóa) ─────────────────────────────────────────────────────────
-
 export const V = {
   bay: "seed-v-bay",
   tam: "seed-v-tam",
@@ -347,8 +331,6 @@ export const VU: ScenarioTree = {
   spouses: [{ a: V.bay, b: V.tam }],
 };
 
-// ── Họ Đặng (quy tắc tùy chỉnh, dữ liệu đặc biệt) ───────────────────────────
-
 export const D = {
   cu: "seed-d-cu",
   ba: "seed-d-ba",
@@ -368,7 +350,6 @@ export const D = {
   unknown: "seed-d-chua-ro",
 } as const;
 
-/** Quy tắc khác mặc định. Chỉ lưu phần khác mặc định (như trang Cài đặt quy tắc). */
 export const DANG_RULES = {
   levels: { SIBLING_BIRTH_GAP: "OFF", PARENT_AGE_AT_BIRTH: "WARN", CONCURRENT_MARRIAGE: "WARN" },
   params: { maxLifespan: 110, minParentAge: 16, maxParentAge: 65 },
@@ -378,9 +359,7 @@ export const DANG: ScenarioTree = {
   id: "seed-tree-dang-quy-tac",
   key: "dang",
   people: [
-    // Thọ 105 tuổi (dưới tuổi thọ tối đa 110 của cây này). Ngày mất âm lịch chỉ có năm.
     { id: D.cu, name: "Đặng Văn Cự", gender: "MALE", birth: "1890", hometown: "Thanh Liêm, Hà Nam", occupation: "Lý trưởng", death: { date: "1995", calendar: "LUNAR" } },
-    // Đã mất, không rõ ngày.
     { id: D.ba, name: "Lương Thị Ba", gender: "FEMALE", birth: "1895", death: {} },
     {
       id: D.nhat,
@@ -391,14 +370,11 @@ export const DANG: ScenarioTree = {
       occupation: "Nông dân",
       notes: "Hai vợ cùng còn sống (quy tắc kết hôn nhiều người cùng lúc ở mức Cảnh báo). Có con năm 67 tuổi.",
     },
-    // Chỉ có trường bắt buộc (họ tên, giới tính): con thứ hai của cụ Cự, gia đình không nhớ gì thêm.
     { id: D.unknown, name: "Đặng Văn Hai", gender: "MALE" },
     { id: D.mot, name: "Hà Thị Một", gender: "FEMALE", birth: "1928", occupation: "Nông dân" },
     { id: D.hai, name: "Quách Thị Hai", gender: "FEMALE", birth: "1940-04-04", occupation: "Buôn bán" },
-    // Sinh đôi cùng ngày.
     { id: D.songHy, name: "Đặng Thị Song Hỷ", gender: "FEMALE", birth: "1950-06-15", birthPlace: "Thanh Liêm, Hà Nam" },
     { id: D.songPhuc, name: "Đặng Văn Song Phúc", gender: "MALE", birth: "1950-06-15", birthPlace: "Thanh Liêm, Hà Nam", occupation: "Thợ may" },
-    // Sinh sau cặp sinh đôi 7 tháng: vi phạm "khoảng cách tối thiểu giữa anh/chị và em" nếu bật lại.
     {
       id: D.bay,
       name: "Đặng Văn Bảy Tháng",
@@ -406,12 +382,9 @@ export const DANG: ScenarioTree = {
       birth: "1951-01-20",
       notes: "Giấy khai sinh khai lại năm 1960 nên ngày sinh không chính xác.",
     },
-    // Không có năm sinh.
     { id: D.tu, name: "Đặng Thị Tư", gender: "FEMALE", occupation: "Nội trợ" },
-    // Bố sinh con năm 67 tuổi: quy tắc tuổi tối đa của bố/mẹ (65) ở mức Cảnh báo.
     { id: D.ut, name: "Đặng Văn Út", gender: "MALE", birth: "1992-03-03", occupation: "Lái xe công nghệ" },
     { id: D.le, name: "Tống Thị Lệ", gender: "FEMALE", birth: "1952", occupation: "Thợ may" },
-    // Giới tính khác, mọi trường hồ sơ đều có giá trị và đều Riêng tư.
     {
       id: D.khue,
       name: "Đặng Minh Khuê",
@@ -430,9 +403,7 @@ export const DANG: ScenarioTree = {
       avatarUrl: portraitUrl("women", 70),
       privateFields: [...PRIVACY_FIELDS],
     },
-    // Tên có ký tự đặc biệt / thẻ HTML: phải hiện đúng dạng chữ, không chạy mã.
     { id: D.dam, name: "Đặng Văn <b>Đậm</b> & \"Nháy\" 'Đơn'", gender: "MALE", birth: "1988", occupation: "Lập trình viên" },
-    // Trùng tên với người ở gia phả khác, không có quan hệ nào trong cây này.
     {
       id: D.khang,
       name: "Lê Đình Khang",
@@ -532,28 +503,21 @@ export async function seedScenarioTrees(env: SeedEnv) {
 
   for (const tree of SCENARIO_TREES) await writeTree(env, tree);
 
-  // ── Thành viên họ Trần ──
   const tran = TRAN.id;
   await upsertMembership(prisma, { treeId: tran, userId: U.tranOwner, role: "OWNER", personId: T.hieu, joinedAt: ago(150) });
   await upsertMembership(prisma, { treeId: tran, userId: U.tranHung, role: "MEMBER", personId: T.hung, canCreateEvent: true, joinedAt: ago(130) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranHung, personId: T.hung, grantedById: U.tranOwner, createdAt: ago(130) });
-  // Nhánh lồng nhau: anh Hưng giao tiếp nhánh của con trai Đức cho Đức.
   await upsertMembership(prisma, { treeId: tran, userId: U.tranDuc, role: "MEMBER", personId: T.duc, joinedAt: ago(24) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranDuc, personId: T.duc, grantedById: U.tranHung, createdAt: ago(23) });
   await upsertMembership(prisma, { treeId: tran, userId: U.tranHong, role: "MEMBER", personId: T.hong, requiresApproval: true, joinedAt: ago(118) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranHong, personId: T.hong, grantedById: U.tranOwner, createdAt: ago(118) });
-  // Đã liên kết hồ sơ nhưng không được giao nhánh nào, không được đóng góp kho.
   await upsertMembership(prisma, { treeId: tran, userId: U.tranToan, role: "MEMBER", personId: T.toan, canContributeArchive: false, joinedAt: ago(17) });
   await upsertMembership(prisma, { treeId: tran, userId: U.tranMy, role: "MEMBER", personId: T.my, canExport: true, joinedAt: ago(8) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranMy, personId: T.my, grantedById: U.tranOwner, createdAt: ago(8) });
-  // Cộng tác viên (khách) quản lý nhánh ông Nghĩa, mọi thay đổi cần trưởng họ duyệt.
   await upsertMembership(prisma, { treeId: tran, userId: U.tranCollaborator, role: "GUEST", requiresApproval: true, joinedAt: ago(95) });
   await upsertGrant(prisma, { treeId: tran, userId: U.tranCollaborator, personId: T.nghia, grantedById: U.tranOwner, createdAt: ago(95) });
-  // Cộng tác viên giao tiếp nhánh bé Bảo An (trong nhánh ông Nghĩa) cho Mỹ, qua yêu cầu trưởng họ đã
-  // duyệt (workflows.ts). Các yêu cầu thu hồi nhánh này, bật chế độ duyệt cho Mỹ dựa vào quyền này.
   await upsertGrant(prisma, { treeId: tran, userId: U.tranMy, personId: T.an, grantedById: U.tranCollaborator, createdAt: ago(29) });
   await upsertMembership(prisma, { treeId: tran, userId: U.tranViewer, role: "GUEST", joinedAt: ago(20) });
-  // Tài khoản đang bị khóa vẫn còn là khách của gia phả.
   await upsertMembership(prisma, { treeId: tran, userId: U.suspended, role: "GUEST", joinedAt: ago(40) });
   for (const [userId, personId] of [
     [U.tranOwner, T.hieu],
@@ -565,13 +529,11 @@ export async function seedScenarioTrees(env: SeedEnv) {
   ] as const)
     await mirrorProfileOf(prisma, userId, personId);
 
-  // ── Thành viên họ Phạm ──
   const pham = PHAM.id;
   await upsertMembership(prisma, { treeId: pham, userId: U.phamOwner, role: "OWNER", personId: P.huy, joinedAt: ago(300) });
   await upsertMembership(prisma, { treeId: pham, userId: U.phamKhanh, role: "MEMBER", personId: P.khanh, canCreateEvent: true, canExport: true, joinedAt: ago(270) });
   await upsertGrant(prisma, { treeId: pham, userId: U.phamKhanh, personId: P.khanh, grantedById: U.phamOwner, createdAt: ago(270) });
   await upsertMembership(prisma, { treeId: pham, userId: U.phamDiep, role: "MEMBER", personId: P.diep, joinedAt: ago(4) });
-  // Thành viên họ Trần, là khách ở họ Phạm.
   await upsertMembership(prisma, { treeId: pham, userId: U.tranHung, role: "GUEST", joinedAt: ago(60) });
   await upsertMembership(prisma, { treeId: pham, userId: U.googlePassword, role: "GUEST", joinedAt: ago(14) });
   for (const [userId, personId] of [
@@ -581,14 +543,12 @@ export async function seedScenarioTrees(env: SeedEnv) {
   ] as const)
     await mirrorProfileOf(prisma, userId, personId);
 
-  // ── Họ Vũ ──
   await upsertMembership(prisma, { treeId: VU.id, userId: U.vuOwner, role: "OWNER", personId: V.thang, joinedAt: ago(90) });
   await upsertMembership(prisma, { treeId: VU.id, userId: U.vuMember, role: "MEMBER", personId: V.hai, joinedAt: ago(80) });
   await upsertGrant(prisma, { treeId: VU.id, userId: U.vuMember, personId: V.hai, grantedById: U.vuOwner, createdAt: ago(80) });
   await mirrorProfileOf(prisma, U.vuOwner, V.thang);
   await mirrorProfileOf(prisma, U.vuMember, V.hai);
 
-  // ── Họ Đặng: trưởng họ không liên kết hồ sơ nào ──
   await upsertMembership(prisma, { treeId: DANG.id, userId: U.dangOwner, role: "OWNER", joinedAt: ago(110) });
   await upsertMembership(prisma, { treeId: DANG.id, userId: U.restored, role: "GUEST", joinedAt: ago(60) });
 }

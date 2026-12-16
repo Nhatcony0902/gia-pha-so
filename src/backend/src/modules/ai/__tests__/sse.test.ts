@@ -5,10 +5,11 @@ import type { AgentResult } from "../agent.js";
 import { describeChatError } from "../chat.service.js";
 import { streamAgentAnswer } from "../sse.js";
 
-/** Response giả: gom các khung SSE đã ghi. */
 function fakeResponse() {
   const frames: string[] = [];
+  const handlers = new Map<string, () => void>();
   let ended = false;
+  let endCalls = 0;
   const res = {
     status: () => res,
     setHeader: () => res,
@@ -19,19 +20,28 @@ function fakeResponse() {
     },
     end: () => {
       ended = true;
+      endCalls++;
       return res;
     },
-    on: () => res,
+    on: (event: string, handler: () => void) => {
+      handlers.set(event, handler);
+      return res;
+    },
     get writableEnded() {
       return ended;
     },
     destroyed: false,
   };
-  const events = () =>
-    frames
-      .filter((f) => f.startsWith("data: "))
-      .map((f) => JSON.parse(f.slice(6)) as ChatStreamEvent);
-  return { res: res as never, events };
+  const dataFrames = () => frames.filter((f) => f !== ": ping\n\n");
+  const events = () => {
+    for (const frame of dataFrames()) assert.match(frame, /^data: .*\n\n$/s);
+    return dataFrames().map((f) => JSON.parse(f.slice(6)) as ChatStreamEvent);
+  };
+  const close = () => {
+    res.destroyed = true;
+    handlers.get("close")?.();
+  };
+  return { res: res as never, events, close, endCalls: () => endCalls };
 }
 
 const result = (extra: Partial<AgentResult> = {}): AgentResult => ({
@@ -59,7 +69,6 @@ describe("streamAgentAnswer", () => {
       describeChatError,
     );
     const done = events().at(-1)!;
-    assert.equal(done.type, "done");
     assert.ok(done.type === "done");
     assert.deepEqual(done.choices, choices);
     assert.equal(done.answer, "Bạn hỏi ai?");
@@ -83,5 +92,61 @@ describe("streamAgentAnswer", () => {
     const done = events().at(-1)!;
     assert.ok(done.type === "done");
     assert.equal("choices" in done, false);
+  });
+
+  it("mỗi sự kiện là một khung data kết thúc bằng dòng trống, kết thúc phản hồi một lần", async () => {
+    const fake = fakeResponse();
+    await streamAgentAnswer(
+      fake.res,
+      async (emit) => {
+        emit({ type: "delta", text: "Ông\nKhang" });
+        return result();
+      },
+      describeChatError,
+    );
+    assert.deepEqual(
+      fake.events().map((e) => e.type),
+      ["delta", "done"],
+    );
+    assert.equal(fake.endCalls(), 1);
+  });
+
+  it("người dùng đóng kết nối: hủy lượt chạy, không gửi sự kiện lỗi", async () => {
+    const fake = fakeResponse();
+    let signal: AbortSignal | undefined;
+    const streaming = streamAgentAnswer(
+      fake.res,
+      (emit, runSignal) =>
+        new Promise<AgentResult>((_, reject) => {
+          signal = runSignal;
+          emit({ type: "delta", text: "Ông nội" });
+          runSignal.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
+        }),
+      describeChatError,
+    );
+    fake.close();
+    await streaming;
+    assert.equal(signal!.aborted, true);
+    assert.deepEqual(
+      fake.events().map((e) => e.type),
+      ["delta"],
+    );
+  });
+
+  it("lượt chạy lỗi: gửi một sự kiện error theo describeError rồi kết thúc phản hồi một lần", async () => {
+    const fake = fakeResponse();
+    const error = Object.assign(new Error("The model is overloaded"), { status: 503 });
+    await streamAgentAnswer(
+      fake.res,
+      async () => {
+        throw error;
+      },
+      describeChatError,
+    );
+    const { code, message } = describeChatError(error);
+    assert.deepEqual(fake.events(), [{ type: "error", code, message }]);
+    assert.equal(fake.endCalls(), 1);
   });
 });

@@ -12,12 +12,6 @@ import { describeDay, eventLink, vietnamDay } from "./time-tools.js";
 import { noData, paginate, readOffset } from "./tool-result.js";
 import type { SnapshotAsset, SnapshotPerson } from "./tree-snapshot.js";
 
-/**
- * Tool thông tin dòng họ, kho tư liệu, tài khoản người hỏi và chất lượng dữ liệu (Task 10).
- * Hàm thuần trên FamilyGraph: tư liệu đã lọc theo quyền xem lúc tải (loadTreeExtras), dòng họ khác
- * chỉ có tên và vai trò.
- */
-
 export const TREE_TEXT_CHUNK = 2500;
 export const ARCHIVE_LIMIT = 20;
 export const QUALITY_LIMIT = 20;
@@ -25,12 +19,9 @@ const QUALITY_PREVIEW = 5;
 
 const ROLE_LABEL = { OWNER: "chủ dòng họ", MEMBER: "thành viên", GUEST: "khách" } as const;
 
-// ── get_tree_info ─────────────────────────────────────────────────────────
-
 const TEXT_PARTS = { originStory: "nguồn gốc dòng họ", clanRules: "tộc ước, quy ước dòng họ" } as const;
 type TextPart = keyof typeof TEXT_PARTS;
 
-/** Một đoạn của văn bản dài, cắt ở cuối câu/đoạn gần nhất, kèm còn nữa hay không. */
 function chunk(text: string | null, offset: number) {
   const value = text?.trim() ?? "";
   if (!value) return null;
@@ -82,13 +73,10 @@ export function getTreeInfo(graph: FamilyGraph, args: Record<string, unknown>) {
   };
 }
 
-// ── search_archive ────────────────────────────────────────────────────────
-
 const KIND_LABEL = { IMAGE: "ảnh", VIDEO: "video", DOCUMENT: "tài liệu", LINK: "liên kết" } as const;
 const SOURCE_LABEL = { ARCHIVE: "kho lưu trữ", EVENT: "sự kiện", PROFILE: "hồ sơ" } as const;
 const KINDS = Object.keys(KIND_LABEL) as Array<keyof typeof KIND_LABEL>;
 
-/** Trang mở được tư liệu: hồ sơ người, sự kiện, hoặc kho lọc theo tên. */
 function assetLink(graph: FamilyGraph, asset: SnapshotAsset) {
   if (asset.source === "PROFILE" && asset.profilePersonId) return graph.link(asset.profilePersonId);
   if (asset.source === "EVENT" && asset.eventId) return eventLink(graph, asset.eventId);
@@ -173,8 +161,6 @@ export function searchArchive(graph: FamilyGraph, args: Record<string, unknown>)
   };
 }
 
-// ── get_my_info, list_my_trees ────────────────────────────────────────────
-
 export function getMyInfo(graph: FamilyGraph) {
   const viewer = graph.context.viewer;
   const me = graph.context.mePersonId ? graph.summary(graph.person("me")) : null;
@@ -214,8 +200,6 @@ export function listMyTrees(graph: FamilyGraph) {
   };
 }
 
-// ── check_data_quality ────────────────────────────────────────────────────
-
 const CHECKS = {
   missing_birth: "chưa có ngày sinh",
   missing_death_date: "đã mất nhưng chưa có ngày mất",
@@ -233,29 +217,17 @@ const brief = (graph: FamilyGraph, person: SnapshotPerson) => ({
   link: graph.link(person.id),
 });
 
-/** Các tiếng của tên đã bỏ dấu: "Lê Đình  Khang" → ["le", "dinh", "khang"]. */
 const nameParts = (name: string) => normalizeText(name).split(" ").filter(Boolean);
 
 export type DuplicateCandidate = {
   a: SnapshotPerson;
   b: SnapshotPerson;
-  /** "cao": gần như chắc là một người nhập hai lần. "cần xem lại": giống nhiều nhưng chưa chắc. */
   confidence: "cao" | "cần xem lại";
   reasons: string[];
 };
 
-/**
- * Hai hồ sơ có thể là một người (Task 20). Cùng giới tính, không là cha mẹ – con hay vợ chồng của
- * nhau, năm sinh cách nhau không quá 1 (hoặc chưa rõ), và một trong các dấu hiệu:
- * - cùng họ tên (không phân biệt dấu, hoa thường, khoảng trắng);
- * - cùng họ và tên gọi, khác hoặc thiếu tên đệm ("Lê Văn Minh" – "Lê Minh"), khi cả hai có năm sinh
- *   giống nhau hoặc cùng cha mẹ;
- * - cùng cha mẹ và cùng tên gọi (thường là một người con nhập hai lần, gõ sai tên đệm).
- * Thêm điểm khi cùng cha mẹ, cùng năm sinh, hoặc có vợ/chồng cùng tên.
- */
 export function duplicateCandidates(graph: FamilyGraph, people: SnapshotPerson[]): DuplicateCandidate[] {
   const scope = new Set(people.map((p) => p.id));
-  // So trong từng nhóm cùng tên gọi (tiếng cuối) để không phải so mọi cặp.
   const byGiven = new Map<string, SnapshotPerson[]>();
   for (const person of graph.persons) {
     const given = nameParts(person.fullName).at(-1);
@@ -313,7 +285,6 @@ export function duplicateCandidates(graph: FamilyGraph, people: SnapshotPerson[]
   return found.sort((x, y) => Number(y.confidence === "cao") - Number(x.confidence === "cao"));
 }
 
-/** Ảnh chụp dòng họ thành dữ liệu cho bộ kiểm tra Quy tắc gia phả (dùng chung với lúc lưu). */
 export function ruleTreeOf(graph: FamilyGraph): RuleTree {
   return {
     persons: graph.persons.map((p) => ({
@@ -335,12 +306,6 @@ export function ruleTreeOf(graph: FamilyGraph): RuleTree {
   };
 }
 
-/**
- * Dữ liệu mâu thuẫn theo đúng Quy tắc gia phả của dòng họ (cùng bộ kiểm tra lúc lưu): con sinh
- * trước bố mẹ đủ tuổi, mất trước khi sinh, quá tuổi thọ, ngày ở tương lai, anh chị em sinh quá
- * gần nhau, kết hôn giữa người trực hệ… Quy tắc đang Tắt thì bỏ qua. Dùng ảnh chụp đã lọc theo
- * quyền xem, nên ngày tháng Riêng tư người hỏi không được xem không được kiểm và không lộ ra.
- */
 export function contradictions(graph: FamilyGraph, people: SnapshotPerson[]) {
   const scope = new Set(people.map((p) => p.id));
   const settings = normalizeRuleSettings(graph.snapshot.tree?.ruleSettings);
@@ -356,10 +321,6 @@ export function contradictions(graph: FamilyGraph, people: SnapshotPerson[]) {
     }));
 }
 
-/**
- * Hồ sơ còn thiếu hoặc nghi trùng, chỉ trong các hồ sơ người hỏi sửa được (chủ dòng họ: cả cây
- * trừ hồ sơ đã liên kết tài khoản người khác; người quản lý nhánh: nhánh của mình).
- */
 export function checkDataQuality(graph: FamilyGraph, args: Record<string, unknown>) {
   const viewer = graph.context.viewer;
   const people = viewer ? graph.persons.filter((p) => viewer.canSeePrivate(p.id)) : [];

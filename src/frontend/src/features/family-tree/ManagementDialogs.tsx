@@ -7,6 +7,7 @@ import type {
   RelationshipInput,
 } from "@family-tree/shared-types";
 import {
+  marriageAnchor,
   maxBirthOrder,
   nextBirthOrder,
   nextMarriageOrder,
@@ -51,7 +52,6 @@ import {
 const fieldClass = formFieldClass;
 const labelClass = formLabelClass;
 
-/** Ô số thứ tự (từ 1), kèm nút dùng số gợi ý tiếp theo. */
 export function OrderInput({
   value,
   suggestion,
@@ -97,9 +97,7 @@ export function DialogShell({
   wide = false,
 }: {
   title: string;
-  /** Dòng mô tả ngắn dưới tiêu đề. */
   description?: React.ReactNode;
-  /** Nút thao tác đặt cùng hàng với tiêu đề, trước nút đóng. */
   actions?: React.ReactNode;
   children: React.ReactNode;
   onClose: () => void;
@@ -228,7 +226,6 @@ export function TreeFormDialog({
               initialQuery={form.originPlace ?? ""}
               mapClassName="h-52"
               onAddressSuggest={(address) =>
-                // Quê gốc luôn theo ghim trên bản đồ; vẫn sửa tay được trước khi lưu.
                 setForm((current) => ({ ...current, originPlace: address.slice(0, 500) }))
               }
             />
@@ -302,11 +299,6 @@ export const marriageStatusOptions = (
   icon: marriageStatusIcons[value],
 }));
 
-/**
- * Thứ tự con và lần kết hôn gợi ý cho quan hệ đang nhập. Con: số tiếp theo trong dãy của tập cha
- * mẹ mới (cha mẹ đang có của người con, thêm người cha/mẹ đang chọn). Vợ chồng: số tiếp theo của
- * người có nhiều cặp hơn.
- */
 function suggestedOrder(
   edges: readonly PrimitiveRelationship[],
   type: PrimitiveRelationship["type"],
@@ -317,10 +309,7 @@ function suggestedOrder(
   if (!fromPersonId || !toPersonId) return null;
   const others = edges.filter((edge) => edge.id !== editingId);
   if (type === "SPOUSE")
-    return Math.max(
-      nextMarriageOrder(others, fromPersonId),
-      nextMarriageOrder(others, toPersonId),
-    );
+    return nextMarriageOrder(others, marriageAnchor(others, fromPersonId, toPersonId));
   const parents = new Set(
     others
       .filter((edge) => edge.type === "PARENT_CHILD" && edge.toPersonId === toPersonId)
@@ -330,7 +319,6 @@ function suggestedOrder(
   return nextBirthOrder(others, parents, toPersonId);
 }
 
-/** Số lớn nhất được chọn cho "con thứ mấy" của người con trong dãy của tập cha mẹ mới. */
 function birthOrderLimit(
   edges: readonly PrimitiveRelationship[],
   fromPersonId: string,
@@ -357,7 +345,6 @@ export function RelationshipFormDialog({
   onSubmit,
 }: {
   persons: PersonNode[];
-  /** Quan hệ đang có trong cây, để gợi ý thứ tự con và lần kết hôn. */
   edges?: readonly PrimitiveRelationship[];
   relationship?: PrimitiveRelationship;
   pending: boolean;
@@ -381,23 +368,15 @@ export function RelationshipFormDialog({
     form.toPersonId,
     relationship?.id,
   );
-  // Con thứ mấy: chỉ chọn được 1..(số con đã có số trong dãy + 1). Quan hệ cũ chưa có số thì giữ
-  // được "Chưa rõ" để sửa thuộc tính khác không tự gán số.
   const maxOrder = birthOrderLimit(
     edges,
     form.fromPersonId,
     form.toPersonId,
     relationship?.id,
   );
-  const allowUnknown = Boolean(relationship) && relationship?.birthOrder == null;
   const birthOrderValue =
-    form.birthOrder && Number(form.birthOrder) <= maxOrder
-      ? form.birthOrder
-      : allowUnknown && !form.birthOrder
-        ? ""
-        : String(maxOrder);
+    form.birthOrder && Number(form.birthOrder) <= maxOrder ? form.birthOrder : String(maxOrder);
   const birthOrderOptions: SelectOption<string>[] = [
-    ...(allowUnknown ? [{ value: "", label: "Chưa rõ" }] : []),
     ...Array.from({ length: maxOrder }, (_, index) => ({
       value: String(index + 1),
       label: `Con thứ ${index + 1}`,

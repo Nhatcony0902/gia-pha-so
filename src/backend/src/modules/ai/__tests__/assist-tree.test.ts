@@ -9,7 +9,6 @@ import {
   parseLocalDay,
   treeFacts,
 } from "../assist-tree.js";
-import { buildAssistPrompt } from "../assist.js";
 import { FamilyGraph } from "../family-graph.js";
 import { E, P, TODAY, TREE_ID, makePerson, sampleGraph, sampleSnapshot } from "../testing/sample-tree.js";
 
@@ -37,6 +36,10 @@ describe("dữ liệu gia phả cho bản nháp tiểu sử", () => {
     const text = joined(P.khang);
     assert.match(text, /Gia phả chưa ghi cha mẹ/);
     assert.match(text, /Sự kiện của dòng họ có người này: Giỗ cụ Lê Đình Khang \(2026-12-05\)/);
+  });
+
+  it("cháu trùng họ tên với cụ: không nhận sự kiện giỗ của cụ", () => {
+    assert.doesNotMatch(joined(P.khangJr), /Sự kiện của dòng họ có người này/);
   });
 
   it("trường Riêng tư đã bị ẩn khi tải thì không có trong dữ liệu (năm sinh của vợ)", () => {
@@ -110,7 +113,6 @@ describe("dữ liệu gia phả cho mô tả sự kiện", () => {
     eventId: null,
     ...extra,
   });
-  /** Cụ mất ngày 10/3 âm lịch năm 1990, có hai con. */
   const anniversaryGraph = () =>
     new FamilyGraph(
       {
@@ -158,9 +160,46 @@ describe("dữ liệu gia phả cho mô tả sự kiện", () => {
   it("giỗ làm sớm hơn đúng ngày: nói rõ đúng ngày giỗ là ngày nào", () => {
     const text = eventFacts(
       anniversaryGraph(),
-      event({ title: "Giỗ cụ Nguyễn Văn Cụ", category: "DEATH_ANNIVERSARY", start: "2026-01-04T09:00" }),
+      event({ title: "Giỗ cụ Nguyễn Văn Cụ", category: "DEATH_ANNIVERSARY", start: "2026-04-24T09:00" }),
     ).join("\n");
-    assert.match(text, /Đúng ngày giỗ năm đó là .*; sự kiện đặt vào ngày khác/);
+    assert.match(text, /Sự kiện này là giỗ lần thứ 36 của Nguyễn Văn Cụ/);
+    assert.match(text, /Đúng ngày giỗ năm đó là Chủ nhật, 26\/04\/2026; sự kiện đặt vào ngày khác/);
+  });
+
+  const tetGraph = () =>
+    new FamilyGraph(
+      {
+        treeId: TREE_ID,
+        treeName: "Họ Nguyễn",
+        persons: [
+          makePerson("cu", "Nguyễn Văn Cụ", "MALE", {
+            isDeceased: true,
+            deathDate: { calendar: "LUNAR", date: { year: 1995, month: 1, day: 5 }, leap: false },
+          }),
+        ],
+        relationships: [],
+      },
+      { treeId: TREE_ID, userId: "u", mePersonId: null },
+      TODAY,
+    );
+
+  it("giỗ mùng 5 tháng Giêng làm sớm trước Tết: lấy đúng ngày giỗ năm mới và giỗ lần thứ mấy", () => {
+    const text = eventFacts(
+      tetGraph(),
+      event({ title: "Giỗ cụ Nguyễn Văn Cụ", category: "DEATH_ANNIVERSARY", start: "2026-02-15T09:00" }),
+    ).join("\n");
+    assert.match(text, /Ngày bắt đầu: Chủ nhật, 15\/02\/2026, tức 28\/12 âm lịch/);
+    assert.match(text, /Sự kiện này là giỗ lần thứ 31 của Nguyễn Văn Cụ/);
+    assert.match(text, /Đúng ngày giỗ năm đó là Thứ Bảy, 21\/02\/2026; sự kiện đặt vào ngày khác/);
+  });
+
+  it("giỗ làm muộn hơn đúng ngày vài hôm: vẫn là lần giỗ của năm đó", () => {
+    const text = eventFacts(
+      tetGraph(),
+      event({ title: "Giỗ cụ Nguyễn Văn Cụ", category: "DEATH_ANNIVERSARY", start: "2026-02-23T09:00" }),
+    ).join("\n");
+    assert.match(text, /Sự kiện này là giỗ lần thứ 31 của Nguyễn Văn Cụ/);
+    assert.match(text, /Đúng ngày giỗ năm đó là Thứ Bảy, 21\/02\/2026; sự kiện đặt vào ngày khác/);
   });
 
   it("trùng tên: liệt kê cả hai người và nói rõ chưa biết là ai", () => {
@@ -184,17 +223,5 @@ describe("dữ liệu gia phả cho mô tả sự kiện", () => {
     assert.deepEqual(parseLocalDay("2026-12-06T09:00"), { year: 2026, month: 12, day: 6 });
     assert.equal(parseLocalDay("06/12/2026"), null);
     assert.equal(parseLocalDay(null), null);
-  });
-});
-
-describe("prompt với dữ liệu gia phả", () => {
-  it("prompt có khối dữ liệu gia phả và quy tắc dùng nó; viết nháp được dù form chưa có gì", () => {
-    const prompt = buildAssistPrompt(
-      { field: "biography", action: "draft", text: "" },
-      biographyFacts(sampleGraph(), P.phuc),
-    );
-    assert.match(prompt.userText, /Dữ liệu gia phả:\n- Thuộc đời thứ 2/);
-    assert.match(prompt.systemInstruction, /"Dữ liệu gia phả" là thông tin chắc chắn/);
-    assert.match(prompt.systemInstruction, /"Thông tin trên trang", "Dữ liệu gia phả"/);
   });
 });

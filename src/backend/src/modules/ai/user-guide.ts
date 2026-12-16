@@ -3,13 +3,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeText, ToolError, type FamilyGraph } from "./family-graph.js";
 import { noData } from "./tool-result.js";
 
-/**
- * Hướng dẫn sử dụng ứng dụng cho tool get_help: các file Markdown trong docs/user-guide, mỗi file
- * một việc, kèm index.md làm mục lục. Tìm theo từ khóa (không dùng embedding): số bài ít, từ khóa
- * do người viết chọn sẵn theo cách người dùng hay hỏi.
- */
-
-export const GUIDE_ROLES = ["OWNER", "MEMBER", "GUEST"] as const;
+export const GUIDE_ROLES = ["OWNER", "MEMBER", "GUEST", "ADMIN"] as const;
 export type GuideRole = (typeof GUIDE_ROLES)[number];
 
 export type GuideArticle = {
@@ -17,9 +11,7 @@ export type GuideArticle = {
   title: string;
   keywords: string[];
   roles: GuideRole[];
-  /** Trang chính của việc này, `{treeId}` thay bằng gia phả đang mở. */
   page: string | null;
-  /** Nhóm trong mục lục (tiêu đề `##` của index.md). */
   group: string;
   summary: string;
   body: string;
@@ -27,9 +19,7 @@ export type GuideArticle = {
 
 export type UserGuide = { articles: GuideArticle[] };
 
-/** Mỗi bài tối đa ngần này ký tự để một lần get_help không quá nặng (khoảng 1.500 token một bài). */
 export const MAX_ARTICLE_CHARS = 4500;
-/** Số bài trả đầy đủ nội dung mỗi lần tìm; các bài khớp sau đó chỉ có tiêu đề. */
 export const HELP_FULL_ARTICLES = 2;
 const HELP_MORE_ARTICLES = 3;
 
@@ -41,15 +31,13 @@ const ROLE_LABEL: Record<GuideRole, string> = {
   OWNER: "trưởng họ (chủ gia phả)",
   MEMBER: "thành viên đã liên kết hồ sơ",
   GUEST: "khách (chưa liên kết hồ sơ)",
+  ADMIN: "quản trị viên hệ thống",
 };
-
-// ── Đọc file ─────────────────────────────────────────────────────────────
 
 type FrontMatter = Record<string, string | string[]>;
 
 const unquote = (value: string) => value.trim().replace(/^"(.*)"$/, "$1").trim();
 
-/** Phần `---` đầu file, chỉ hỗ trợ `key: giá trị` và `key: [a, b]` (đủ cho các bài hướng dẫn). */
 export function parseFrontMatter(text: string): { meta: FrontMatter; body: string } | null {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!match) return null;
@@ -68,7 +56,6 @@ export function parseFrontMatter(text: string): { meta: FrontMatter; body: strin
 
 type IndexEntry = { group: string; title: string; file: string; summary: string };
 
-/** Dòng mục lục: `- [Tiêu đề](file.md): tóm tắt`, nhóm theo tiêu đề `##` gần nhất phía trên. */
 export function parseIndex(text: string): IndexEntry[] {
   const entries: IndexEntry[] = [];
   let group = "";
@@ -88,10 +75,6 @@ export function parseIndex(text: string): IndexEntry[] {
   return entries;
 }
 
-/**
- * Dựng hướng dẫn từ nội dung các file (tên file → nội dung, có cả index.md). Bài sai định dạng
- * bị bỏ qua và ghi vào `problems`; test yêu cầu bộ hướng dẫn thật không có vấn đề nào.
- */
 export function buildGuide(files: Map<string, string>): { guide: UserGuide; problems: string[] } {
   const problems: string[] = [];
   const indexText = files.get("index.md");
@@ -149,13 +132,11 @@ export function buildGuide(files: Map<string, string>): { guide: UserGuide; prob
       body,
     });
   }
-  // Giữ thứ tự của mục lục.
   const order = entries.map((e) => e.file.replace(/\.md$/, ""));
   articles.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return { guide: { articles }, problems };
 }
 
-/** Đọc thư mục hướng dẫn. Không có thư mục thì trả null (chatbot chạy không có get_help). */
 export async function loadUserGuide(
   dir = DEFAULT_GUIDE_DIR,
   warn: (message: string) => void = () => {},
@@ -174,30 +155,20 @@ export async function loadUserGuide(
   return guide.articles.length ? guide : null;
 }
 
-// ── Tìm bài ──────────────────────────────────────────────────────────────
-
-/** Từ hỏi thường gặp, không giúp phân biệt bài nào. */
 const STOP_WORDS = new Set(
   (
     "lam sao the nao cach nhu nao o dau cho minh toi ban co khong duoc gi la va cua de muon " +
     "giup voi mot nhung cac hay can phai nay kia do thi ma neu khi nao ai bang vao ra len " +
     "xuong tren duoi trong ngoai roi nhe a oi u vay sao ha chu da dang se van cung moi rat " +
-    // Có ở gần như mọi bài nên không phân biệt được bài nào ("gia phả", "ứng dụng").
     "gia pha ung dung"
   ).split(" "),
 );
 
 const words = (text: string) => normalizeText(text).split(/[^a-z0-9]+/).filter(Boolean);
-/** Chuỗi có khoảng trắng hai đầu để so khớp nguyên từ ("ten" không khớp "tenh"). */
 const padded = (text: string) => ` ${words(text).join(" ")} `;
 
 type Scored = { article: GuideArticle; score: number };
 
-/**
- * Điểm khớp của một bài: cụm từ khóa nằm trọn trong câu hỏi được nhiều điểm nhất (theo số
- * tiếng của cụm), rồi tới cặp tiếng liền nhau của câu hỏi có trong tiêu đề, từ khóa, nội dung.
- * Tiếng Việt phần lớn là từ hai tiếng nên so theo cặp tiếng chính xác hơn từng tiếng.
- */
 function scoreArticle(article: GuideArticle, query: string[]) {
   const q = ` ${query.join(" ")} `;
   const title = padded(article.title);
@@ -234,15 +205,24 @@ export function searchGuide(guide: UserGuide, query: string): Scored[] {
     .sort((a, b) => b.score - a.score);
 }
 
-// ── Tool get_help ────────────────────────────────────────────────────────
-
 const pageLink = (graph: FamilyGraph, page: string | null) =>
   page ? page.replaceAll("{treeId}", graph.snapshot.treeId) : null;
 
-/** Các trang trong ứng dụng mà câu trả lời được phép link tới (ngoài hồ sơ, sự kiện, kho). */
 export function isAppPageLink(href: string, treeId: string) {
   const path = href.split(/[?#]/)[0]!;
-  if (["/", "/profile", "/settings", "/settings/kinship"].includes(path)) return true;
+  if (
+    [
+      "/",
+      "/profile",
+      "/settings",
+      "/settings/kinship",
+      "/admin",
+      "/admin/users",
+      "/admin/trees",
+      "/admin/audit-logs",
+    ].includes(path)
+  )
+    return true;
   const views =
     "overview|tree|members|relationships|timeline|archive|faces|chat|book|history|change-requests|permissions|rules";
   return new RegExp(`^/trees/${treeId.replace(/[^\w-]/g, "")}/(${views})$`).test(path);
@@ -296,7 +276,6 @@ export function getHelp(guide: UserGuide, graph: FamilyGraph, args: Record<strin
       index: index(guide),
     };
 
-  // Bài khớp kém hơn nhiều so với bài đầu thì chỉ đưa tiêu đề, model cần thì gọi lại theo id.
   const top = found[0]!.score;
   const full = found.filter((s, i) => i < HELP_FULL_ARTICLES && s.score >= top / 2);
   const more = found.slice(full.length, full.length + HELP_MORE_ARTICLES);

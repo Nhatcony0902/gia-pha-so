@@ -1,12 +1,3 @@
-/**
- * Kiểm tra dữ liệu sau khi seed: `npm run db:seed:verify`.
- * - Đếm bản ghi từng bảng (so sánh trước/sau khi chạy lại seed để chắc không tạo trùng).
- * - Mỗi trạng thái, giá trị enum chính có ít nhất một ví dụ; trường hồ sơ tùy chọn có ở nhiều người.
- * - Không gia phả nào vi phạm quy tắc ở mức Áp dụng (theo cài đặt quy tắc của từng cây).
- * - Bản ghi của gia phả seed đều có id `seed-...`.
- * - Họ Lê Đình giữ đúng số liệu mà bộ câu hỏi đánh giá chatbot dựa vào.
- * Có lỗi thì thoát với mã 1.
- */
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import { deathDateFromParts, partialDateFromParts } from "@family-tree/shared-types/person";
@@ -16,6 +7,7 @@ import { ROYAL_TREE_ID } from "./seed-data/british-royal-family.js";
 import { FACE_PHOTOS } from "./seed-data/face-fixtures/manifest.js";
 import { utcDayKey } from "./seed-data/helpers.js";
 import { A, TREE_A } from "./seed-data/sample-trees.js";
+import { normalizeAllTreeOrders } from "../src/modules/trees/normalize-orders.js";
 
 const prisma = new PrismaClient();
 const failures: string[] = [];
@@ -28,7 +20,6 @@ const atLeast = async (label: string, count: Promise<number> | number, min = 1) 
   check(label, value >= min, `${value}`);
 };
 
-/** Trường hồ sơ tùy chọn phải có giá trị ở ít nhất chừng này người. */
 const MIN_FIELD_USAGE = 3;
 const OPTIONAL_FIELDS = [
   "preferredName",
@@ -272,7 +263,6 @@ async function coverage() {
   const due = await prisma.mailOutbox.count({ where: { status: "PENDING", nextAttemptAt: { lte: now } } });
   check("Không có email chờ gửi ngay", due === 0, `${due}`);
   await atLeast("Nhật ký quản trị viên (hơn 20)", prisma.auditLog.count({ where: { action: { startsWith: "ADMIN_" } } }), 21);
-  // Nhật ký hệ thống có đủ mọi loại hành động (bộ lọc của trang Nhật ký không có mục rỗng).
   for (const action of [
     "ADMIN_USER_SUSPEND",
     "ADMIN_USER_RESTORE",
@@ -341,7 +331,6 @@ async function seedIds() {
   const results = await Promise.all([
     prisma.familyTreePerson.count({ where: { ...inTrees, personId: { not: { startsWith: "seed-" } } } }),
     prisma.relationship.count({ where: { ...inTrees, ...notSeed } }),
-    // Ngày sinh, ngày mất tự tạo khi mở dòng thời gian, không phải dữ liệu seed.
     prisma.familyEvent.count({ where: { ...inTrees, ...notSeed, milestone: null } }),
     prisma.asset.count({ where: { ...inTrees, ...notSeed } }),
     prisma.album.count({ where: { ...inTrees, ...notSeed } }),
@@ -437,7 +426,6 @@ async function chatbotEval() {
   }
 }
 
-/** Ảnh khuôn mặt của họ Lê Đình (face-fixtures/manifest.json). Mặt tạo ở bước cuối của `npm run db:seed`. */
 async function faceSeed() {
   console.log("\nẢnh khuôn mặt (họ Lê Đình)");
   const seeded = FACE_PHOTOS.filter((photo) => photo.role !== "chat");
@@ -457,9 +445,29 @@ async function faceSeed() {
   console.log(`  · ${faces} khuôn mặt đã nhận diện${faces ? "" : " (bật face-service rồi chạy lại npm run db:seed)"}`);
 }
 
+async function familyOrders() {
+  console.log("Thứ tự con và lần kết hôn:");
+  check(
+    "Mọi quan hệ bố/mẹ - con đều có thứ tự",
+    (await prisma.relationship.count({ where: { typeCode: "PARENT_CHILD", birthOrder: null } })) === 0,
+  );
+  check(
+    "Mọi quan hệ vợ chồng đều có lần kết hôn",
+    (await prisma.relationship.count({ where: { typeCode: "SPOUSE", marriageOrder: null } })) === 0,
+  );
+  const reports = await normalizeAllTreeOrders(prisma, { apply: false });
+  const broken = reports.filter((report) => report.changed);
+  check(
+    "Mọi dãy anh chị em và dãy lần kết hôn liền số từ 1",
+    broken.length === 0,
+    broken.map((report) => `${report.treeName}: ${report.changed} quan hệ`).join(", "),
+  );
+}
+
 async function main() {
   await counts();
   await coverage();
+  await familyOrders();
   await rules();
   await seedIds();
   await sampleTrees();

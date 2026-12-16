@@ -3,10 +3,6 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import logo from "../../assets/images/logo.svg";
 import { compactPrimaryButtonClass } from "../../lib/ui-classes";
 
-/**
- * Thanh trên đơn giản cho khách chưa đăng nhập (lời mời…). Trang của gia phả công khai dùng khung
- * sidebar như thành viên (xem AppLayout).
- */
 export function GuestTopBar() {
   const { isInitializing } = useAuth();
   return (

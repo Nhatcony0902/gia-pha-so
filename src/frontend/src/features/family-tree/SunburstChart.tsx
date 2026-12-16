@@ -26,7 +26,6 @@ const DEFAULT_LEVELS = 6;
 const MAX_LEVELS = 12;
 const CHAR_WIDTH = 6.1;
 
-/** Đổi độ sâu để nhánh được phóng to thành gốc (độ sâu 0). */
 function rebase(branch: FamilyBranch, depth = 0): FamilyBranch {
   return {
     ...branch,
@@ -40,7 +39,6 @@ function rebase(branch: FamilyBranch, depth = 0): FamilyBranch {
 
 const shortName = (name: string) => name.split(/\s+/).slice(-2).join(" ");
 
-/** Chữ trong cung: chọn hướng nằm ngang theo cung hoặc theo bán kính, cái nào vừa hơn. */
 function ArcLabel({
   arc,
   text,
@@ -60,7 +58,6 @@ function ArcLabel({
   const thickness = arc.outer - arc.inner;
   const width = (value: string) => value.length * CHAR_WIDTH * (fontSize / 11);
   if (arc.inner <= 0) {
-    // Tâm hình tròn: xuống dòng để họ tên dài vẫn nằm gọn trong vòng.
     const lines = text.split("\n");
     const lineHeight = fontSize + 3;
     return (
@@ -85,7 +82,6 @@ function ArcLabel({
   let value = text;
   let rotation: number;
   if (width(value) + 8 <= arcLength && thickness >= fontSize + 4) {
-    // Theo chiều cung: xoay vuông góc với bán kính, lật ở nửa dưới để không bị ngược chữ.
     rotation = (middle * 180) / Math.PI + 90;
     if (Math.sin(middle) > 0) rotation += 180;
   } else if (arcLength >= fontSize + 2) {
@@ -110,7 +106,6 @@ function ArcLabel({
   );
 }
 
-/** Vòng hậu duệ có vợ/chồng: màu theo đời, giới tính bằng dải mảnh và ký hiệu. */
 export function SunburstChart({
   model,
   preferences,
@@ -127,7 +122,6 @@ export function SunburstChart({
   exportMode,
 }: ChartProps) {
   const colors = preferences.colors;
-  // Vòng hậu duệ luôn vẽ cả cây (không theo thu gọn); muốn xem gọn thì phóng vào một nhánh.
   const forest = useMemo(() => buildDescendantForest(model), [model]);
   const [rootId, setRootId] = useState<string | null>(
     () => exportMode?.sunburst?.rootId ?? null,
@@ -143,7 +137,6 @@ export function SunburstChart({
     [shownForest, levels, virtualCenter],
   );
 
-  // Đường từ gốc cả cây tới nhánh đang phóng, để quay lại từng bước.
   const parentBranchOf = useMemo(() => {
     const parents = new Map<string, string>();
     eachBranch(forest, (branch) => {
@@ -175,7 +168,6 @@ export function SunburstChart({
     if (!centerRequest || handled.current === centerRequest.nonce) return;
     const arc = layout.arcs.find((item) => item.id === centerRequest.personId);
     if (!arc) {
-      // Người nằm ngoài phần đang vẽ: phóng vào nhánh của người đó (hoặc của vợ/chồng họ).
       const target = findBranch(forest, centerRequest.personId)
         ? centerRequest.personId
         : hostOfPartner.get(centerRequest.personId);
@@ -276,7 +268,6 @@ export function SunburstChart({
         const selected = arc.id === selectedId;
         const matched = highlight.matched.has(arc.id);
         const isMe = showKinship && arc.id === meId;
-        // callOf của chính mình trả từ SELF của bộ xưng hô.
         const call = showKinship && !partner ? callOf(arc.id) : null;
         const name = `${genderSymbol[person.gender]} ${arc.inner <= 0 ? person.fullName : shortName(person.fullName)}${deceased ? ` ${DECEASED_MARK}` : ""}`;
         const stripe = partner ? 3 : 4;

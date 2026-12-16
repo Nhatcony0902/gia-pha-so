@@ -1,16 +1,9 @@
 import type { GeoPoint } from "@family-tree/shared-types";
 
-/**
- * Tìm địa điểm và liên kết bản đồ (vị trí dòng họ, địa chỉ trong hồ sơ). Gợi ý theo từng chữ gõ
- * dùng Photon (komoot, dữ liệu OpenStreetMap), dịch vụ miễn phí làm riêng cho tìm-khi-gõ.
- * Nominatim của OpenStreetMap cấm tự gợi ý theo phím gõ nên chỉ dùng khi người dùng bấm Enter.
- */
-
 export type PlaceResult = { label: string; point: GeoPoint };
 
 const NOMINATIM = "https://nominatim.openstreetmap.org";
 const PHOTON = "https://photon.komoot.io/api/";
-/** Ưu tiên kết quả quanh Việt Nam (vẫn tìm được nơi khác). */
 const BIAS = { lat: "16.2", lon: "106.3", zoom: "5" };
 
 type PhotonFeature = {
@@ -18,7 +11,6 @@ type PhotonFeature = {
   properties?: Record<string, string | undefined>;
 };
 
-/** "Tên, số nhà đường, phường, quận, tỉnh, nước", bỏ phần trống và phần trùng. */
 function photonLabel(properties: Record<string, string | undefined>) {
   const street = [properties.housenumber, properties.street].filter(Boolean).join(" ");
   const parts = [
@@ -34,10 +26,6 @@ function photonLabel(properties: Record<string, string | undefined>) {
   return parts.filter((part, index) => parts.indexOf(part) === index).join(", ");
 }
 
-/**
- * Tìm hẳn (người dùng bấm Enter): Nominatim, khớp địa chỉ tiếng Việt đầy đủ tốt hơn. Chỉ gửi
- * khi người dùng chủ động tìm, đúng quy định sử dụng của Nominatim.
- */
 export async function searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceResult[]> {
   const params = new URLSearchParams({
     q: query,
@@ -60,11 +48,6 @@ export async function searchPlaces(query: string, signal?: AbortSignal): Promise
   });
 }
 
-/**
- * Tra ngược địa chỉ dạng chữ của một điểm (bấm bản đồ, kéo ghim, vị trí hiện tại): Nominatim.
- * Chỉ gọi khi người dùng chủ động đặt ghim, đúng quy định sử dụng của Nominatim. Bỏ mã bưu chính
- * cho gọn. Null khi điểm không có địa chỉ (giữa biển...).
- */
 export async function reversePlace(point: GeoPoint, signal?: AbortSignal): Promise<string | null> {
   const params = new URLSearchParams({
     lat: String(point.latitude),
@@ -88,7 +71,6 @@ export async function reversePlace(point: GeoPoint, signal?: AbortSignal): Promi
   return label || null;
 }
 
-/** Gợi ý trong lúc gõ: Photon. */
 export async function suggestPlaces(query: string, signal?: AbortSignal): Promise<PlaceResult[]> {
   const params = new URLSearchParams({ q: query, limit: "6", ...BIAS });
   const response = await fetch(`${PHOTON}?${params}`, {
@@ -106,7 +88,6 @@ export async function suggestPlaces(query: string, signal?: AbortSignal): Promis
   });
 }
 
-/** Làm tròn 6 chữ số thập phân (khoảng 10 cm), đủ chính xác và gọn khi lưu. */
 export const roundPoint = (point: GeoPoint): GeoPoint => ({
   latitude: Math.round(point.latitude * 1e6) / 1e6,
   longitude: Math.round(((((point.longitude + 180) % 360) + 360) % 360 - 180) * 1e6) / 1e6,
@@ -121,6 +102,5 @@ export const googleMapsUrl = (point: GeoPoint) =>
 export const directionsUrl = (point: GeoPoint) =>
   `https://www.google.com/maps/dir/?api=1&destination=${point.latitude},${point.longitude}`;
 
-/** Tìm một địa chỉ dạng chữ trên Google Maps (địa chỉ chưa ghim tọa độ). */
 export const googleMapsSearchUrl = (address: string) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;

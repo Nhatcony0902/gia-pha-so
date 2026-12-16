@@ -18,11 +18,6 @@ type State =
   | { kind: "result"; text: string }
   | { kind: "error"; message: string };
 
-/**
- * Nút "Tóm tắt nhánh" trên hồ sơ một người có con cháu (Task 17): AI viết một đoạn giới thiệu nhánh
- * do người đó đứng đầu, từ số liệu gia phả mà bạn được xem (con cháu theo đời, các nhánh con…), để
- * đọc trong buổi họp họ hay chép vào gia phả. Chỉ để đọc và chép, không lưu.
- */
 export function BranchSummaryButton({
   treeId,
   personId,
@@ -115,7 +110,6 @@ function BranchSummaryDialog({
       await navigator.clipboard.writeText(state.text);
       setCopied(true);
     } catch {
-      // trình duyệt chặn clipboard: người dùng tự bôi đen để chép
     }
   };
 

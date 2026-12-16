@@ -34,7 +34,6 @@ const extracted = (ref: string, fullName: string, extra: Partial<ExtractedPerson
 
 const match = (personId: string, name: string) => ({ personId, name, born: null, link: `/trees/t/persons/${personId}` });
 
-/** Trang gia phả: ông Thọ (đã có trong cây), vợ Lan, con Hưng và Hoa. */
 const result: AiExtractResponse = {
   summary: "",
   persons: [
@@ -181,9 +180,7 @@ describe("bản nháp lưu người đọc được", () => {
   it("thêm quan hệ bằng tay với người trong cây; trùng người trong tài liệu thì gộp", () => {
     const names = new Map([["khang", "Lê Đình Khang"], ["tho", "Lê Đình Thọ"]]);
     let draft = ready(draftFromExtraction(result));
-    // Cụ Khang là bố của ông Thọ đã có; thêm cụ Khang là bố của Hưng (ví dụ con nuôi).
     draft = addRelationship(draft, { type: "PARENT_CHILD", fromRef: "tree:khang", toRef: "P3" }, names);
-    // Ông Thọ trong cây cũng là P1 trong tài liệu: quan hệ gửi đi dùng P1.
     draft = addRelationship(draft, { type: "PARENT_CHILD", fromRef: "tree:tho", toRef: "P4" }, names);
     const request = buildImportRequest(draft, edges);
     assert.ok(request.persons.some((person) => person.ref === "tree:khang" && person.existingPersonId === "khang"));
@@ -201,5 +198,95 @@ describe("bản nháp lưu người đọc được", () => {
     const draft = ready(draftFromExtraction(result));
     draft.relationships[1] = { ...draft.relationships[1]!, birthOrder: "0" };
     assert.match(draftProblems(draft, edges)[0]!.message, /Thứ tự con/);
+  });
+});
+
+describe("bản nháp: kiểm tra trước khi lưu", () => {
+  const edit = (draft: ImportDraft, ref: string, change: Partial<ImportDraft["persons"][number]>): ImportDraft => ({
+    ...draft,
+    persons: draft.persons.map((person) => (person.ref === ref ? { ...person, ...change } : person)),
+  });
+
+  it("hai người trong tài liệu cùng chọn một hồ sơ có sẵn thì báo", () => {
+    const draft = draftFromExtraction({
+      ...result,
+      persons: [
+        extracted("A", "Lê Đình Thọ", { matches: [match("tho", "Lê Đình Thọ")] }),
+        extracted("B", "Lê Văn Thọ", { matches: [match("tho", "Lê Đình Thọ")] }),
+      ],
+      relationships: [],
+    });
+    assert.deepEqual(draftProblems(draft, []), [
+      { ref: "B", message: "Lê Văn Thọ và Lê Đình Thọ cùng chọn một hồ sơ có sẵn" },
+    ]);
+  });
+
+  it("người mới thiếu họ tên thì báo theo ref", () => {
+    const draft = edit(ready(draftFromExtraction(result)), "P3", { fullName: "   " });
+    const problems = draftProblems(draft, edges).filter((problem) => problem.ref === "P3");
+    assert.deepEqual(problems, [{ ref: "P3", message: "P3: thiếu họ tên" }]);
+  });
+
+  it("ngày sinh không có thật thì báo kèm tên", () => {
+    const draft = edit(ready(draftFromExtraction(result)), "P3", { birth: { year: "2023", month: "2", day: "30" } });
+    assert.deepEqual(draftProblems(draft, edges), [
+      { ref: "P3", message: "Lê Đình Hưng: Ngày của ngày sinh không có trong tháng 2/2023" },
+    ]);
+    const noYear = edit(ready(draftFromExtraction(result)), "P3", { birth: { year: "", month: "5", day: "" } });
+    assert.deepEqual(draftProblems(noYear, edges), [{ ref: "P3", message: "Lê Đình Hưng: Ngày sinh cần có năm" }]);
+  });
+
+  it("quan hệ vợ chồng đã có theo chiều ngược lại vẫn tính là đã có", () => {
+    const spouseEdge: PrimitiveRelationship = {
+      id: "s1",
+      type: "SPOUSE",
+      fromPersonId: "lan",
+      toPersonId: "tho",
+      parentKind: null,
+      birthOrder: null,
+      marriageStatus: "MARRIED",
+      marriageOrder: null,
+    };
+    const draft = draftFromExtraction({
+      ...result,
+      persons: [
+        extracted("A", "Lê Đình Thọ", { matches: [match("tho", "Lê Đình Thọ")] }),
+        extracted("B", "Nguyễn Thị Lan", { gender: "FEMALE", matches: [match("lan", "Nguyễn Thị Lan")] }),
+      ],
+      relationships: [
+        { type: "SPOUSE", fromRef: "A", toRef: "B", parentKind: null, birthOrder: null, confidence: "high" },
+      ],
+    });
+    assert.equal(relationshipState(draft, draft.relationships[0]!, [spouseEdge]).kind, "exists");
+    assert.equal(buildImportRequest(draft, [spouseEdge]).relationships.length, 0);
+    const reversedParent = { ...spouseEdge, type: "PARENT_CHILD" as const };
+    const parentDraft = {
+      ...draft,
+      relationships: [{ ...draft.relationships[0]!, type: "PARENT_CHILD" as const }],
+    };
+    assert.equal(relationshipState(parentDraft, parentDraft.relationships[0]!, [reversedParent]).kind, "ready");
+  });
+
+  it("quan hệ tự nối vào chính mình sau khi đổi ref người trong cây thì bị bỏ khỏi yêu cầu", () => {
+    const names = new Map([["tho", "Lê Đình Thọ"]]);
+    const draft = addRelationship(
+      ready(draftFromExtraction(result)),
+      { type: "SPOUSE", fromRef: "tree:tho", toRef: "P1" },
+      names,
+    );
+    const request = buildImportRequest(draft, edges);
+    assert.ok(!request.relationships.some((relationship) => relationship.fromRef === relationship.toRef));
+    assert.equal(request.relationships.length, 4);
+    assert.ok(!request.persons.some((person) => person.ref === "tree:tho"));
+  });
+
+  it("người không đánh dấu đã mất thì không gửi nơi an táng và ngày mất", () => {
+    const draft = edit(ready(draftFromExtraction(result)), "P4", { deceased: false });
+    const hoa = buildImportRequest(draft, edges).persons.find((person) => person.ref === "P4")!;
+    const profile = hoa.profile;
+    assert.ok(profile);
+    assert.equal(profile.isDeceased, false);
+    assert.equal(profile.deathDate, null);
+    assert.equal("burialPlace" in profile, false);
   });
 });

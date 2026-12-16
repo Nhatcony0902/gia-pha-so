@@ -33,10 +33,6 @@ const statusChanged = () =>
     message: "Yêu cầu vừa thay đổi trạng thái. Hãy tải lại trang",
   });
 
-/**
- * Yêu cầu phân quyền và lời mời của tài khoản đang bị bật chế độ duyệt. Trưởng họ duyệt (thực
- * hiện như người gửi tự làm) hoặc từ chối; người gửi rút lại được khi còn chờ.
- */
 @Injectable()
 export class AccessRequestsService {
   constructor(
@@ -46,7 +42,6 @@ export class AccessRequestsService {
     @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
-  /** Trưởng họ thấy mọi yêu cầu, người khác thấy yêu cầu của mình. */
   async list(treeId: string, userId: string): Promise<AccessRequestListResponse> {
     const me = await this.access.membership(treeId, userId);
     const mine = me.role === "OWNER" ? {} : { requesterId: userId };
@@ -68,14 +63,9 @@ export class AccessRequestsService {
     };
   }
 
-  /**
-   * Duyệt: chạy lại đúng việc người gửi đã xin, với quyền hiện tại của người gửi. Không còn hợp
-   * lệ (vd. người gửi đã mất nhánh) thì báo lỗi và yêu cầu vẫn chờ, trưởng họ có thể từ chối.
-   */
   async approve(treeId: string, requestId: string, userId: string) {
     await this.access.owner(treeId, userId);
     const row = await this.pendingRow(treeId, requestId);
-    // Giữ yêu cầu trước để hai lần bấm duyệt không gửi hai lời mời.
     const claimed = await this.prisma.accessRequest.updateMany({
       where: { id: row.id, status: "PENDING" },
       data: { status: "APPROVED", decidedById: userId, decidedAt: new Date() },
@@ -88,7 +78,6 @@ export class AccessRequestsService {
         await this.memberships.createInvitation(treeId, row.requesterId, payload, approval);
       } else {
         const payload = accessChangePayload(row);
-        // Quyền đã bị thu hồi bằng cách khác thì coi như xong phần thu hồi.
         const existing = await this.prisma.treeGrant.findMany({
           where: { id: { in: payload.removeGrants.map((grant) => grant.id) } },
           select: { id: true },
@@ -161,7 +150,6 @@ export class AccessRequestsService {
     return { success: true };
   }
 
-  /** Người gửi rút lại yêu cầu đang chờ. */
   async cancel(treeId: string, requestId: string, userId: string) {
     await this.access.membership(treeId, userId);
     const row = await this.pendingRow(treeId, requestId);
@@ -187,7 +175,6 @@ export class AccessRequestsService {
       return result.count;
     });
     if (!updated) throw statusChanged();
-    // Thông báo "cần duyệt" của trưởng họ không còn việc để làm.
     await this.prisma.notification.updateMany({
       where: { actionUrl: { contains: row.id }, readAt: null },
       data: { readAt: new Date() },
@@ -213,7 +200,6 @@ export class AccessRequestsService {
     return row;
   }
 
-  /** Báo người gửi kết quả: trong ứng dụng và qua email (xếp hàng). */
   private async notifyRequester(
     row: AccessRequest,
     ownerId: string,

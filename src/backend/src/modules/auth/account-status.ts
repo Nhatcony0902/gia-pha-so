@@ -11,7 +11,6 @@ export const accountSuspended = () =>
     message: ACCOUNT_SUSPENDED_MESSAGE,
   });
 
-/** Đăng nhập, làm mới phiên: tài khoản bị khóa thì trả 401 ACCOUNT_SUSPENDED. */
 export function assertAccountActive(user: { status: AccountStatus }) {
   if (user.status === "SUSPENDED") throw accountSuspended();
 }
@@ -19,18 +18,12 @@ export function assertAccountActive(user: { status: AccountStatus }) {
 export type AccountState = {
   status: AccountStatus;
   systemRole: SystemRole;
-  /** Lần đổi/đặt lại mật khẩu gần nhất: access token cấp trước đó bị từ chối. */
   passwordChangedAt?: Date | null;
 };
 
-/** Thời gian giữ trạng thái tài khoản trong bộ nhớ. Khóa trong cùng tiến trình thì xóa ngay. */
 export const ACCOUNT_CACHE_TTL_MS = 30_000;
 const MAX_ENTRIES = 10_000;
 
-/**
- * Bộ nhớ đệm ngắn cho trạng thái và vai trò hệ thống của tài khoản. JwtStrategy đọc ở mọi request,
- * nên cache để không truy vấn DB mỗi lần. Tài khoản không còn trong DB thì lưu `null`.
- */
 export class AccountStateCache {
   private readonly entries = new Map<
     string,
@@ -74,7 +67,6 @@ export class AccountStatusService {
     return this.cache.get(userId);
   }
 
-  /** Gọi sau khi khóa, mở khóa tài khoản hoặc đổi mật khẩu để có hiệu lực ngay. */
   invalidate(userId: string) {
     this.cache.invalidate(userId);
   }

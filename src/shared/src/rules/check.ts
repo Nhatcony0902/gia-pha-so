@@ -18,16 +18,8 @@ import {
   type RuleSettings,
 } from "./definitions.js";
 
-/**
- * Kiểm tra quy tắc trên cả một cây gia phả (hàm thuần). Ngày được đổi thành khoảng (sớm nhất,
- * muộn nhất): chỉ coi là vi phạm khi mâu thuẫn chắc chắn, hai khoảng chồng nhau thì bỏ qua.
- * Thao tác ghi so sánh vi phạm trước và sau khi ghi: chỉ vi phạm mới phát sinh mới bị chặn hoặc
- * cảnh báo, nên dữ liệu cũ đang vi phạm vẫn sửa được.
- */
-
 export interface RulePerson {
   id: string;
-  /** Tên hiển thị trong thông báo, ví dụ "Lê Văn A (#12)". */
   name: string;
   gender: "MALE" | "FEMALE" | "OTHER";
   isDeceased: boolean;
@@ -52,7 +44,6 @@ export interface RuleTree {
 export interface RuleViolation {
   rule: RuleCode;
   level: Exclude<RuleLevel, "OFF">;
-  /** Khóa ổn định (quy tắc + người liên quan) để so sánh trước và sau khi ghi. */
   key: string;
   personIds: string[];
   message: string;
@@ -67,7 +58,6 @@ const shift = (ms: number, years: number, months = 0) => {
   return date.getTime();
 };
 
-/** Đồ thị tra nhanh cho các quy tắc. */
 function index(tree: RuleTree) {
   const persons = new Map(tree.persons.map((person) => [person.id, person]));
   const parents = new Map<string, RuleEdge[]>();
@@ -182,8 +172,6 @@ function checkers(graph: Index, params: RuleParams, today: number) {
           },
         ];
       }),
-    // Mẹ ruột: quy tắc cố định. Cha ruột: được mất trước khi con ra đời tối đa số tháng đã đặt.
-    // Giới tính Khác thì xét như cha (dễ hơn), để không chặn nhầm.
     MOTHER_ALIVE_AT_BIRTH: () =>
       [...graph.parents.values()].flat().flatMap((edge) => {
         if (edge.parentKind !== "BIOLOGICAL" || !isMother(edge.fromPersonId)) return [];
@@ -215,10 +203,8 @@ function checkers(graph: Index, params: RuleParams, today: number) {
           },
         ];
       }),
-    // Quy tắc chuyển trạng thái, kiểm tra trong `newViolations`.
     IN_LAW_NO_ANCESTORS: () => [],
     SIBLING_BIRTH_GAP: () => {
-      // Anh chị em ruột: cùng cặp cha mẹ, mọi quan hệ cha mẹ đều là ruột.
       const families = new Map<string, string[]>();
       for (const [childId, edges] of graph.parents) {
         if (!edges.every((edge) => edge.parentKind === "BIOLOGICAL")) continue;
@@ -240,11 +226,9 @@ function checkers(graph: Index, params: RuleParams, today: number) {
             const birthA = graph.birth(elder);
             const birthB = graph.birth(younger);
             if (!birthA || !birthB) continue;
-            // Hai ngày sinh có thể trùng nhau (sinh đôi, sinh ba): bỏ qua.
             if (!(birthA.end < birthB.start) && !(birthB.end < birthA.start)) continue;
             const orderA = orderOf(elder);
             const orderB = orderOf(younger);
-            // Anh/chị theo thứ tự con; thiếu thứ tự thì theo ngày sinh.
             const isElder =
               orderA !== null && orderB !== null ? orderA < orderB : birthA.end < birthB.start;
             if (!isElder || !(birthB.end < shift(birthA.start, 0, months))) continue;
@@ -339,10 +323,6 @@ const toViolation = (found: Found, level: Exclude<RuleLevel, "OFF">): RuleViolat
   personIds: found.personIds.filter((id) => id !== "death"),
 });
 
-/**
- * Mọi vi phạm hiện có trong cây (quy tắc đang Tắt thì bỏ qua; quy tắc cố định luôn chạy).
- * `only`: chỉ chạy các quy tắc này.
- */
 export function checkTree(
   tree: RuleTree,
   settings: RuleSettings,
@@ -360,10 +340,6 @@ export function checkTree(
   });
 }
 
-/**
- * Vi phạm mới phát sinh khi cây đổi từ `before` sang `after`. Gồm các vi phạm có trong `after`
- * mà chưa có trong `before`, và quy tắc chuyển trạng thái "không thêm tổ tiên cho dâu/rể".
- */
 export function newViolations(
   before: RuleTree,
   after: RuleTree,

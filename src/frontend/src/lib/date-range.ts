@@ -1,4 +1,3 @@
-/** Bộ lọc theo ngày dùng chung cho các trang lịch sử. */
 export type RangePreset = "ALL" | "TODAY" | "7D" | "30D" | "CUSTOM";
 
 export const startOfDay = (date: Date) =>
@@ -10,7 +9,6 @@ export const addDays = (date: Date, days: number) => {
   return next;
 };
 
-/** Mốc thời gian theo giờ địa phương, gửi lên dạng ISO. Mốc cuối là đầu ngày hôm sau. */
 export function rangeOf(preset: RangePreset, from: string, to: string, now = new Date()) {
   const today = startOfDay(now);
   if (preset === "TODAY") return { from: today.toISOString() };
@@ -24,7 +22,6 @@ export function rangeOf(preset: RangePreset, from: string, to: string, now = new
   return {};
 }
 
-/** "Hôm nay", "Hôm qua" hoặc "thứ hai, 01/12/2026". */
 export const dayLabel = (date: Date, now = new Date()) => {
   const yesterday = addDays(now, -1);
   if (date.toDateString() === now.toDateString()) return "Hôm nay";

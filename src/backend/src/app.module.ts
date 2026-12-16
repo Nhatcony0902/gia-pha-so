@@ -55,7 +55,6 @@ import { FacesModule } from "./modules/faces/faces.module.js";
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    // Gia phả bị quản trị viên khóa: chặn mọi route có :treeId.
     { provide: APP_GUARD, useClass: TreeStatusGuard },
   ],
 })

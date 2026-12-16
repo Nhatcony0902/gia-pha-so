@@ -3,16 +3,11 @@ import type {
   AiAssistField,
   AiAssistRequest,
   AiQuotaResponse,
-  BiographyDraftWarning,
-  BiographyStyle,
 } from "@family-tree/shared-types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  BookOpenText,
   Check,
-  ShieldCheck,
-  TriangleAlert,
   LoaderCircle,
   PenLine,
   RotateCcw,
@@ -46,47 +41,26 @@ const POPOVER_WIDTH = 352;
 const GAP = 6;
 const SCREEN_EDGE = 8;
 
-/** Một lần nhờ AI: thao tác và (chỉ ô tiểu sử) kiểu viết. */
-type Run = { action: AiAssistAction; style?: BiographyStyle };
-
 type Phase =
   | { kind: "menu" }
-  | ({ kind: "loading" } & Run)
-  | ({
-      kind: "result";
-      text: string;
-      /** Năm, tên riêng không có trong dữ liệu đã gửi cho AI (ô tiểu sử, LMS-015). */
-      warnings: BiographyDraftWarning[];
-      detailsHidden: boolean;
-    } & Run)
-  | ({ kind: "error"; message: string } & Run);
+  | { kind: "loading"; action: AiAssistAction }
+  | { kind: "result"; action: AiAssistAction; text: string }
+  | { kind: "error"; action: AiAssistAction; message: string };
 
-/** Thông tin kèm khi dùng bản AI viết, để trang biết có cần gắn nhãn "AI tạo" không (LMS-015). */
-export type AiApplyMeta = { action: AiAssistAction; style?: BiographyStyle };
-
-/** Nút "Quay lại" chỉ có biểu tượng ở đầu khung: không khung, nền nhạt khi rê chuột. */
 const iconButtonClass =
   "grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent transition-colors hover:bg-surface-hover";
 
-/** Nút nhỏ dưới kết quả AI: cùng màu với nút compact nhưng thấp và chữ nhỏ hơn để vừa khung bật lên. */
 const smallButtonBaseClass =
   "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-55";
 const smallSecondaryButtonClass = `${smallButtonBaseClass} border-outline bg-transparent text-ink-soft hover:not-disabled:bg-surface-hover`;
 const smallPrimaryButtonClass = `${smallButtonBaseClass} border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77]`;
 
-/** Nút gửi chỉ có biểu tượng, không khung, không nền; nằm trong khung ô yêu cầu. */
 const sendButtonClass =
   "inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-1 text-accent-deep transition-colors hover:not-disabled:text-[#70470d] disabled:cursor-not-allowed disabled:text-ink-muted disabled:opacity-60";
 
 const actionItemClass =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm font-semibold text-ink-soft hover:not-disabled:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50";
 
-/**
- * Nút ✨ AI viết giúp cạnh một ô văn bản dài (Task 15): viết nháp từ thông tin trên trang, viết
- * lại, rút gọn, sửa chính tả, hoặc làm theo yêu cầu riêng (tối đa 300 ký tự). Kết quả hiện để xem
- * lại; bấm "Dùng bản này" mới thay nội dung ô, và người dùng vẫn phải bấm Lưu của trang.
- * Khung bật lên nằm ngoài form (portal) để không bị hộp thoại cắt mất và không bấm nhầm vào ô nhập.
- */
 export function AiAssistButton({
   field,
   value,
@@ -97,26 +71,12 @@ export function AiAssistButton({
   event,
   disabled = false,
 }: {
-  /**
-   * Ô tiểu sử trên hồ sơ thành viên (Task 16): máy chủ đọc thêm dữ liệu gia phả của người này
-   * (cha mẹ, anh chị em, vợ chồng, con cháu, sự kiện) để soạn nháp.
-   */
   person?: { treeId: string; personId: string };
-  /**
-   * Ô giới thiệu, nguồn gốc ở trang Tổng quan (Task 17): máy chủ đọc thêm số liệu cả dòng họ
-   * (tổ tiên đời đầu, số đời, các nhánh chính…). Chỉ trưởng họ.
-   */
   tree?: { treeId: string };
-  /**
-   * Ô mô tả sự kiện (Task 18): máy chủ đọc thêm thứ, ngày âm của ngày bắt đầu, người được nêu đủ
-   * họ tên trong tên sự kiện (người được giỗ: ngày giỗ, giỗ lần thứ mấy, con cháu), khách đã mời.
-   */
   event?: AiAssistRequest["event"];
   field: AiAssistField;
-  /** Nội dung hiện có của ô. */
   value: string;
-  onApply: (text: string, meta: AiApplyMeta) => void;
-  /** Thông tin đang thấy trên trang (tên người, tên và ngày sự kiện…). */
+  onApply: (text: string) => void;
   context?: Record<string, string | null | undefined | false>;
   disabled?: boolean;
 }) {
@@ -124,7 +84,6 @@ export function AiAssistButton({
   const [phase, setPhase] = useState<Phase>({ kind: "menu" });
   const [instruction, setInstruction] = useState("");
   const queryClient = useQueryClient();
-  // Mở khung là hiện ngay số lượt còn lại; mỗi lần AI trả lời thì cập nhật lại cache này.
   const { data: quota } = useQuery({
     queryKey: aiQuotaQueryKey,
     queryFn: getAiQuota,
@@ -153,7 +112,6 @@ export function AiAssistButton({
     buttonRef.current?.focus();
   }, [stopVoice]);
 
-  // Đặt khung ngay dưới nút (không đủ chỗ thì phía trên), canh mép phải, luôn trong màn hình.
   const place = useCallback(() => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -188,7 +146,6 @@ export function AiAssistButton({
       const target = event.target as Node;
       if (!popoverRef.current?.contains(target) && !buttonRef.current?.contains(target)) close();
     };
-    // Bắt Escape trước hộp thoại bên ngoài: chỉ đóng khung này.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -204,22 +161,20 @@ export function AiAssistButton({
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  const run = async ({ action, style }: Run) => {
+  const run = async (action: AiAssistAction) => {
     voice.stop();
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    setPhase({ kind: "loading", action, style });
+    setPhase({ kind: "loading", action });
     try {
       const response = await aiAssist(
         {
           field,
           action,
-          ...(style && field === "biography" ? { style } : {}),
           text: value,
           ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
           context: cleanContext(context),
-          // Dữ liệu gia phả chỉ cần khi viết nháp; viết lại, rút gọn… chỉ dựa trên chữ đang có.
           ...(person && (action === "draft" || action === "custom") ? { person } : {}),
           ...(tree && (action === "draft" || action === "custom") ? { tree } : {}),
           ...(event && (action === "draft" || action === "custom") ? { event } : {}),
@@ -232,22 +187,13 @@ export function AiAssistButton({
         dailyQuestions: response.dailyQuestions,
         resetsAt: response.resetsAt,
       });
-      setPhase({
-        kind: "result",
-        action,
-        style,
-        text: response.text,
-        warnings: response.warnings ?? [],
-        detailsHidden: Boolean(response.detailsHidden),
-      });
+      setPhase({ kind: "result", action, text: response.text });
     } catch (error) {
       if (controller.signal.aborted) return;
-      // Lỗi thì máy chủ đã trả lại lượt (hoặc đã hết lượt): đọc lại số lượt cho đúng.
       void queryClient.invalidateQueries({ queryKey: aiQuotaQueryKey });
       setPhase({
         kind: "error",
         action,
-        style,
         message:
           error instanceof ApiError
             ? error.message
@@ -273,27 +219,14 @@ export function AiAssistButton({
         : hasText
         ? "Viết nháp mới từ thông tin trên trang"
         : "Viết nháp từ thông tin trên trang";
-  // Ô tiểu sử trên hồ sơ thành viên: thêm kiểu phả ký theo lối gia phả truyền thống (LMS-015).
-  const phaKy: Array<Run & { label: string; Icon: LucideIcon }> =
-    field === "biography" && person
-      ? [
-          {
-            action: "draft",
-            style: "PHA_KY",
-            label: hasText ? "Soạn lại thành mục phả ký" : "Soạn mục phả ký (lối gia phả)",
-            Icon: BookOpenText,
-          },
-        ]
-      : [];
-  const actions: Array<Run & { label: string; Icon: LucideIcon }> = hasText
+  const actions: Array<{ action: AiAssistAction; label: string; Icon: LucideIcon }> = hasText
     ? [
         { action: "improve", label: "Viết lại cho hay hơn", Icon: WandSparkles },
         { action: "shorten", label: "Rút gọn", Icon: Scissors },
         { action: "proofread", label: "Sửa chính tả", Icon: SpellCheck },
         { action: "draft", label: draftLabel, Icon: PenLine },
-        ...phaKy,
       ]
-    : [{ action: "draft", label: draftLabel, Icon: PenLine }, ...phaKy];
+    : [{ action: "draft", label: draftLabel, Icon: PenLine }];
 
   if (disabled) return null;
   return (
@@ -302,7 +235,6 @@ export function AiAssistButton({
         ref={buttonRef}
         type="button"
         onClick={(event) => {
-          // Nút nằm trong <label> của ô: không để bấm nút lan sang ô nhập.
           event.preventDefault();
           if (open) close();
           else setOpen(true);
@@ -371,12 +303,12 @@ export function AiAssistButton({
                   </p>
                 )}
                 <div className="grid gap-0.5">
-                  {actions.map(({ action, style, label, Icon }) => (
+                  {actions.map(({ action, label, Icon }) => (
                     <button
-                      key={`${action}-${style ?? ""}`}
+                      key={action}
                       type="button"
                       className={actionItemClass}
-                      onClick={() => void run({ action, style })}
+                      onClick={() => void run(action)}
                     >
                       <Icon size={16} className="shrink-0 text-accent-deep" /> {label}
                     </button>
@@ -385,7 +317,6 @@ export function AiAssistButton({
                 <div className="grid gap-1.5 border-t border-border-default pt-3">
                   <div className="grid gap-1 text-xs font-bold text-ink-label">
                     <label htmlFor={instructionId}>Yêu cầu</label>
-                    {/* Khung trông như một ô nhập: chữ ở trên, micro, số ký tự và nút gửi ở dưới. */}
                     <div className="grid rounded-lg border border-border-control bg-white focus-within:border-focus">
                       <textarea
                         id={instructionId}
@@ -415,7 +346,7 @@ export function AiAssistButton({
                           type="button"
                           className={sendButtonClass}
                           disabled={!instruction.trim()}
-                          onClick={() => void run({ action: "custom" })}
+                          onClick={() => void run("custom")}
                           aria-label="Viết theo yêu cầu"
                           title="Viết theo yêu cầu"
                         >
@@ -456,33 +387,11 @@ export function AiAssistButton({
                 <div className="max-h-64 overflow-y-auto rounded-lg border border-border-default bg-surface-soft p-3 leading-6 whitespace-pre-wrap">
                   {phase.text}
                 </div>
-                {phase.warnings.length > 0 && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-[#e2c58f] bg-[#fdf6e8] px-3 py-2 text-xs text-[#6d4c17]"
-                  >
-                    <TriangleAlert size={14} className="mt-0.5 shrink-0" />
-                    <span>
-                      Cần kiểm tra:{" "}
-                      {phase.warnings
-                        .map((warning) => (warning.kind === "YEAR" ? `năm ${warning.text}` : warning.text))
-                        .join(", ")}{" "}
-                      không có trong dữ liệu gửi cho AI. Sửa hoặc xóa nếu không đúng.
-                    </span>
-                  </div>
-                )}
-                {phase.detailsHidden && (
-                  <p className="m-0 inline-flex items-start gap-1.5 text-xs text-ink-muted">
-                    <ShieldCheck size={13} className="mt-0.5 shrink-0" />
-                    Người này còn sống và dòng họ không chia sẻ chi tiết với AI, nên bản viết chỉ dựa
-                    trên tên, năm sinh, quê quán và quan hệ.
-                  </p>
-                )}
                 <div className="flex justify-end gap-1.5">
                   <button
                     type="button"
                     className={smallSecondaryButtonClass}
-                    onClick={() => void run({ action: phase.action, style: phase.style })}
+                    onClick={() => void run(phase.action)}
                   >
                     <RotateCcw size={13} /> Thử lại
                   </button>
@@ -490,7 +399,7 @@ export function AiAssistButton({
                     type="button"
                     className={smallPrimaryButtonClass}
                     onClick={() => {
-                      onApply(phase.text, { action: phase.action, style: phase.style });
+                      onApply(phase.text);
                       close();
                     }}
                   >
@@ -512,7 +421,7 @@ export function AiAssistButton({
                   <button
                     type="button"
                     className={smallSecondaryButtonClass}
-                    onClick={() => void run({ action: phase.action, style: phase.style })}
+                    onClick={() => void run(phase.action)}
                   >
                     <RotateCcw size={13} /> Thử lại
                   </button>

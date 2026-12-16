@@ -23,7 +23,6 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isInitializing: boolean;
   acceptSession: (result: AuthResponse) => void;
-  /** Cập nhật tên, ảnh của tài khoản đang đăng nhập (sau khi lưu trang cá nhân). */
   updateUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
 };
@@ -35,12 +34,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const notifications = useNotifications();
   const client = useQueryClient();
   const currentUserId = useRef<string | null>(null);
-  /**
-   * Đổi phiên (đăng nhập, đăng xuất, hết phiên). Đổi người dùng thì dữ liệu đã tải theo người cũ
-   * không còn đúng (vd. đang xem gia phả công khai với tư cách khách rồi đăng nhập): làm mới ngay
-   * tại đây, trước khi nơi gọi tải dữ liệu của người mới (trang đăng nhập tải danh sách gia phả
-   * để mở sẵn một gia phả, làm mới sau đó sẽ hủy lần tải này).
-   */
   const switchSession = useCallback(
     (token: string | null, next: AuthUser | null) => {
       setAccessToken(token);

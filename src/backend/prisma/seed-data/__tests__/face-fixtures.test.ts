@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { FACE_PHOTOS } from "../face-fixtures/manifest.js";
-import { leDinhAccounts, leDinhPeople } from "../le-dinh-family.js";
+import { leDinhAccounts, leDinhPeople, leDinhPersonData } from "../le-dinh-family.js";
 
 const LICENSE = /^(public domain|cc0|cc by(-sa)? [0-9.]+( [a-z]+)?)$/i;
 const CAST = ["tho", "hoa", "hung", "minh", "thuy", "huong", "nam", "anh", "linh", "phong"];
@@ -27,11 +27,16 @@ describe("Bộ ảnh khuôn mặt của seed họ Lê Đình", () => {
   });
 
   it("người trong ảnh có trong họ Lê Đình, còn sống và có tài khoản (ảnh hồ sơ cần tài khoản)", () => {
-    const keys = new Set(leDinhPeople.map((p) => p.key));
+    const byKey = new Map(leDinhPeople.map((p) => [p.key, p]));
     const accounts = new Set(leDinhAccounts.map((a) => a.person));
     for (const photo of FACE_PHOTOS)
       for (const person of photo.people) {
-        assert.ok(keys.has(person), `${photo.id}: không có ${person}`);
+        const seed = byKey.get(person);
+        assert.ok(seed, `${photo.id}: không có ${person}`);
+        assert.equal(seed.death, undefined, `${photo.id}: ${person} có ngày mất`);
+        const data = leDinhPersonData(seed);
+        assert.equal(data.isDeceased, false, `${photo.id}: ${person} đã mất`);
+        assert.equal(data.deathYear ?? null, null, `${photo.id}: ${person} có năm mất`);
         assert.ok(accounts.has(person), `${photo.id}: ${person} không có tài khoản`);
       }
   });

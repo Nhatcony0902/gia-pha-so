@@ -1,31 +1,12 @@
-/**
- * Quyết định một khuôn mặt có thể là ai, từ độ giống (cosine) với các mặt đã xác nhận. Hàm thuần,
- * không cần DB hay face-service.
- *
- * Không tự gắn người: từ ngưỡng `suggest` trở lên thì gợi ý (SUGGESTED) chờ trưởng họ xác nhận,
- * thấp hơn là chưa xác định (UNASSIGNED). `confident` chỉ để chatbot nói "là" thay cho "có thể là".
- * Trong một ảnh, mỗi người chỉ được gợi ý cho một mặt (mặt giống nhất).
- */
-
 export type FaceThresholds = {
-  /** Từ đây trở lên thì gợi ý người. */
   suggest: number;
-  /** Từ đây trở lên (và hơn hẳn người thứ hai) thì chatbot nói chắc chắn. */
   confident: number;
-  /** Người đứng đầu phải hơn người thứ hai ít nhất chừng này mới coi là chắc chắn. */
   margin: number;
-  /** Hai mặt chưa xác nhận giống nhau từ đây thì vào cùng một nhóm. */
   cluster: number;
-  /** Bỏ mặt có điểm phát hiện thấp hơn (thường là mờ, bị che, không phải mặt). */
   minDetScore: number;
-  /** Bỏ mặt có cạnh ngắn hơn chừng này pixel: quá nhỏ để nhận diện tin cậy. */
   minFacePx: number;
 };
 
-/**
- * Chỉnh bằng `npm run faces:eval` trên bộ ảnh seed (81 ảnh, 10 người có mẫu): gợi ý từ 0,35 không
- * gợi ý sai lần nào, tìm được 48/50 người; mặt người lạ giống mẫu nhất chỉ đạt 0,29.
- */
 export const DEFAULT_THRESHOLDS: FaceThresholds = {
   suggest: 0.35,
   confident: 0.5,
@@ -44,7 +25,6 @@ const ENV_KEYS: Record<keyof FaceThresholds, string> = {
   minFacePx: "FACE_MIN_FACE_PX",
 };
 
-/** Ngưỡng từ biến môi trường; giá trị sai thì báo lỗi rõ ràng thay vì chạy với ngưỡng lạ. */
 export function thresholdsFromEnv(env: NodeJS.ProcessEnv = process.env): FaceThresholds {
   const result = { ...DEFAULT_THRESHOLDS };
   for (const key of Object.keys(ENV_KEYS) as Array<keyof FaceThresholds>) {
@@ -72,7 +52,6 @@ export function validThresholds(t: FaceThresholds): FaceThresholds {
 
 export type FaceBox = { x: number; y: number; w: number; h: number };
 
-/** Mặt đủ rõ và đủ lớn để lưu và nhận diện. `width`, `height` là kích thước ảnh theo pixel. */
 export function usableFace(
   face: { bbox: FaceBox; score: number },
   image: { width: number; height: number },
@@ -89,7 +68,6 @@ export type FaceDecision =
   | { status: "SUGGESTED"; suggestedPersonId: string; score: number; confident: boolean }
   | { status: "UNASSIGNED" };
 
-/** Mỗi người một lần, điểm cao nhất, xếp giảm dần. */
 function bestPerPerson(matches: PersonMatch[]) {
   const best = new Map<string, number>();
   for (const match of matches)
@@ -98,11 +76,6 @@ function bestPerPerson(matches: PersonMatch[]) {
   return [...best].map(([personId, score]) => ({ personId, score })).sort((a, b) => b.score - a.score);
 }
 
-/**
- * Gợi ý cho mọi mặt trong một ảnh. `matches[i]` là độ giống của mặt thứ i với từng người
- * (thường là điểm cao nhất với các mặt đã xác nhận của người đó). `taken` là những người đã được
- * xác nhận trong ảnh này, không gợi ý thêm cho mặt khác.
- */
 export function classifyFaces(
   matches: PersonMatch[][],
   t: FaceThresholds,
@@ -115,7 +88,6 @@ export function classifyFaces(
         .filter((c) => c.score >= t.suggest && !taken.has(c.personId))
         .map((c) => ({ face, ...c })),
     )
-    // Điểm cao trước; bằng điểm thì mặt bên trái trước, để kết quả ổn định.
     .sort((a, b) => b.score - a.score || a.face - b.face || a.personId.localeCompare(b.personId));
   const decisions: FaceDecision[] = matches.map(() => ({ status: "UNASSIGNED" }));
   const decided = new Set<number>();
@@ -124,7 +96,6 @@ export function classifyFaces(
     if (decided.has(pair.face) || used.has(pair.personId)) continue;
     decided.add(pair.face);
     used.add(pair.personId);
-    // Người thứ hai của chính mặt này (kể cả người đã dùng cho mặt khác): sát điểm thì chưa chắc.
     const runnerUp = ranked[pair.face]!.find((c) => c.personId !== pair.personId)?.score ?? -Infinity;
     decisions[pair.face] = {
       status: "SUGGESTED",
@@ -136,10 +107,6 @@ export function classifyFaces(
   return decisions;
 }
 
-/**
- * Gom các mặt thành nhóm từ các cặp nối nhau (giống nhau, hoặc cùng được gợi ý một người). Trả về
- * các nhóm lớn trước; mặt lẻ là nhóm 1 mặt ở cuối. Thứ tự trong nhóm giữ như `ids`.
- */
 export function clusterFaces(ids: string[], pairs: Array<[string, string]>): string[][] {
   const parent = new Map(ids.map((id) => [id, id]));
   const find = (id: string): string => {
@@ -169,10 +136,6 @@ export function clusterFaces(ids: string[], pairs: Array<[string, string]>): str
   return [...groups.values()].sort((a, b) => b.length - a.length);
 }
 
-/**
- * Người gợi ý cho cả nhóm: người được gợi ý cho nhiều mặt nhất, bằng nhau thì người có điểm cao
- * nhất. Không mặt nào có gợi ý thì null.
- */
 export function groupSuggestion(faces: Array<{ suggestedPersonId: string | null; score: number | null }>) {
   const votes = new Map<string, { count: number; best: number }>();
   for (const face of faces) {

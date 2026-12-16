@@ -1,10 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-/**
- * Hiển thị câu trả lời của chatbot: đoạn văn, danh sách, **đậm** và link hồ sơ `[Tên](/trees/…)`.
- * Tự viết vì chỉ cần vài cú pháp. Không render HTML thô, link ngoài trang chỉ hiện chữ.
- */
 const INLINE = /\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 const LIST_ITEM = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/;
 

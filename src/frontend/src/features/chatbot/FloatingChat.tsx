@@ -40,18 +40,12 @@ const headerButtonClass =
 
 const viewport = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
 
-/** Giá trị của mục "Cuộc hội thoại mới" trong ô chọn (id cuộc trò chuyện không bao giờ trùng). */
 const NEW_CONVERSATION = "__new__";
 
-/**
- * Bong bóng Hỏi đáp AI nổi trên mọi trang của gia phả (trừ chính trang Hỏi đáp AI). Kéo thả tự do,
- * nhớ vị trí; bấm để mở khung chat cạnh bong bóng. Khung chat dùng chung phiên với trang Hỏi đáp AI.
- */
 export function FloatingChat() {
   const session = useChatSession();
   const onTree = useMatch("/trees/:treeId/*");
   const onChatPage = useMatch("/trees/:treeId/chat");
-  // Gia phả công khai mà mình không phải thành viên: không có Hỏi đáp AI.
   const { tree } = useActiveTree();
   if (!session || !onTree || onChatPage || !tree) return null;
   return <FloatingChatView session={session} />;
@@ -61,7 +55,6 @@ function FloatingChatView({ session }: { session: ChatSession }) {
   const { chat, panelOpen, setPanelOpen, speech } = session;
   const [ratio, setRatio] = useState(loadRatio);
   const [size, setSize] = useState(viewport);
-  /** Vị trí đang kéo (px); null là theo vị trí đã lưu. */
   const [dragPoint, setDragPoint] = useState<Point | null>(null);
   const drag = useRef<{ pointer: Point; origin: Point; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
@@ -76,7 +69,6 @@ function FloatingChatView({ session }: { session: ChatSession }) {
 
   const point = dragPoint ?? toPoint(ratio, size);
 
-  // Câu trả lời xong trong lúc khung chat đóng: chấm báo trên bong bóng.
   const last = chat.messages.at(-1);
   const lastDone = last?.role === "assistant" && last.status !== "streaming" ? last.id : null;
   const seenDone = useRef(lastDone);
@@ -89,7 +81,6 @@ function FloatingChatView({ session }: { session: ChatSession }) {
     if (panelOpen) setUnread(false);
   }, [panelOpen]);
 
-  // Đang ở trang hồ sơ một người: mở bong bóng là hỏi về người đó.
   const onPerson = useMatch("/trees/:treeId/persons/:personId");
   const pagePersonId = onPerson?.params.personId;
   const open = useCallback(() => {
@@ -102,7 +93,6 @@ function FloatingChatView({ session }: { session: ChatSession }) {
   const close = useCallback(() => {
     speech.stop();
     setPanelOpen(false);
-    // Trả focus về bong bóng cho người dùng bàn phím.
     requestAnimationFrame(() => bubbleRef.current?.focus());
   }, [setPanelOpen, speech]);
 
@@ -133,7 +123,6 @@ function FloatingChatView({ session }: { session: ChatSession }) {
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
     if (!state?.moved) return;
-    // Vừa kéo xong thì không tính là bấm (trình duyệt vẫn phát click sau pointerup).
     suppressClick.current = true;
     const next = toRatio(dragPoint ?? point, size);
     setRatio(next);
@@ -212,7 +201,6 @@ function ChatPanel({
     queryFn: () => listConversations(treeId),
   });
   const listed = conversations.data?.conversations;
-  // Câu đầu của cuộc mới vừa được lưu: tải lại danh sách để cuộc đó có trong ô chọn.
   useEffect(() => {
     if (chat.conversationId && listed && !listed.some((c) => c.id === chat.conversationId))
       void client.invalidateQueries({ queryKey: conversationsKey(treeId) });
@@ -225,7 +213,6 @@ function ChatPanel({
       label: c.title,
       description: conversationTime(c.updatedAt),
     })),
-    // Cuộc đang mở chưa kịp có trong danh sách: vẫn hiện đúng là đang ở cuộc này.
     ...(chat.conversationId && !listed?.some((c) => c.id === chat.conversationId)
       ? [{ value: chat.conversationId, label: "Cuộc trò chuyện hiện tại" }]
       : []),
@@ -238,8 +225,6 @@ function ChatPanel({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
-  // Bấm ra ngoài khung thì đóng. Bỏ qua hộp thoại khác đang mở từ khung chat (chụp ảnh, xác nhận…)
-  // vì chúng nằm ngoài khung (portal) nhưng vẫn là một phần của thao tác chat.
   useEffect(() => {
     const onPointerDown = (event: globalThis.PointerEvent) => {
       const target = event.target;
@@ -251,13 +236,10 @@ function ChatPanel({
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [onClose]);
-  // Mở khung thì đưa con trỏ vào ô hỏi, trừ trên điện thoại (sẽ bật bàn phím che mất khung).
   const ready = Boolean(context.data);
   useLayoutEffect(() => {
     if (!ready || box.fullscreen) return;
     panelRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
-    // Chỉ lần khung vừa có nội dung, không giành focus mỗi lần đổi cỡ cửa sổ.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
   return (
@@ -266,12 +248,10 @@ function ChatPanel({
       role="dialog"
       aria-label="Hỏi đáp AI"
       style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
-      // grid-cols-[minmax(0,1fr)]: cột mặc định (auto) nở theo nội dung dài, đẩy nút Đóng ra ngoài khung.
       className={`fixed z-40 grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden border border-border-default bg-surface-page text-ink shadow-[0_16px_48px_rgba(4,15,13,0.28)] ${box.fullscreen ? "" : "rounded-2xl"}`}
     >
       <header className="relative z-10 flex items-center gap-1 border-b border-border-default bg-surface-soft py-1.5 pr-1.5 pl-3">
         <Sparkles size={16} className="mr-1.5 shrink-0 text-accent-deep" />
-        {/* inline: danh sách nằm trong khung, bấm chọn không bị tính là bấm ra ngoài (đóng khung). */}
         <Select
           inline
           size="sm"

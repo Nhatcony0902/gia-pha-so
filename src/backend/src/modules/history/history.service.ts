@@ -29,7 +29,6 @@ const MAX_LIMIT = 200;
 export type TreeChangeQuery = {
   personId?: string;
   actorId?: string;
-  /** Một hoặc nhiều loại, cách nhau bởi dấu phẩy. */
   kind?: string;
   from?: string;
   to?: string;
@@ -50,7 +49,6 @@ function decodeCursor(cursor: string) {
   return { createdAt, id };
 }
 
-/** Lịch sử thay đổi nội dung gia phả: mọi thành viên của gia phả xem được. */
 @Injectable()
 export class HistoryService {
   constructor(
@@ -96,7 +94,6 @@ export class HistoryService {
     });
     const page = rows.slice(0, limit);
 
-    // Trường đang Riêng tư của những người còn trong gia phả: ẩn với người không sửa được hồ sơ.
     const personIds = [
       ...new Set(page.filter((row) => row.entityType === "PERSON").map((row) => row.entityId)),
     ].filter((id) => access.inTree(id));
@@ -109,7 +106,6 @@ export class HistoryService {
       ).map((person) => [person.id, new Set<string>(normalizePrivateFields(person.privateFields))]),
     );
 
-    // Mã số hồ sơ của người làm và người duyệt (tài khoản đang liên kết trong gia phả này).
     const userIds = [
       ...new Set(page.flatMap((row) => [row.actorId, row.approvedById].filter((id): id is string => Boolean(id)))),
     ];

@@ -45,10 +45,8 @@ import {
   PdfWriter,
 } from "./writer.js";
 
-/** Thông tin chung của dòng họ (trang tổng quan gia phả). */
 export type BookTreeInfo = {
   name: string;
-  /** Lời giới thiệu. */
   description: string | null;
   originPlace: string | null;
   originStory: string | null;
@@ -60,24 +58,15 @@ export type BookRenderInput = {
   tree: BookTreeInfo;
   paperSize: BookPaperSize;
   maxGenerations: number;
-  /** Dọc: trang sơ đồ khổ ngang. Ngang: trang sơ đồ khổ dọc. */
   chartDirection: ChartDirection;
-  /** Các phần cần in, theo đúng thứ tự in. */
   sections: BookSection[];
-  /** Ảnh đã tải sẵn (JPEG/PNG): theo personId, và "cover" cho ảnh bìa. */
   images: Map<string, Buffer>;
   exportedAt: Date;
-  /**
-   * Bộ xưng hô của người tạo sách. Sách là của chung dòng họ nên không có "tôi":
-   * chỉ đổi từ chỉ quan hệ trực tiếp (vợ/chồng, con trai/con gái). Không có thì dùng chuẩn.
-   */
   kinship?: KinshipOverrides;
 };
 
-/** Nhánh còn con cháu ở đời cuối: đường bị cắt dài `stub` sau cạnh ô, rồi ghi chú "Xem tiếp ở Hình N". */
 const NOTE = { stub: 14, width: 84, fontSize: 7 };
 
-/** Cỡ ô và khoảng cách của sơ đồ. Ô như nhau ở hai hướng, chỉ khoảng cách khác. */
 const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
   vertical: {
     direction: "vertical",
@@ -101,9 +90,7 @@ const CHART_BY_DIRECTION: Record<ChartDirection, ChartMetrics> = {
   },
 };
 const CHART = CHART_BY_DIRECTION.vertical;
-/** Chỗ cho dòng chú thích "Hình 1. …" dưới mỗi sơ đồ. */
 const CAPTION = 24;
-/** Chỗ cho đề mục ở đầu mỗi trang sơ đồ. */
 const FIGURE_HEADING = 36;
 const PHOTO = { width: 58, height: 72, gap: 14 };
 
@@ -111,12 +98,10 @@ type Figure = {
   number: number;
   plan: ChartPlan;
   layout: ChartLayout;
-  /** Đề mục ở đầu trang, có trong mục lục. */
   heading: string;
   caption: string;
 };
 
-/** Ngày giờ xuất theo giờ Việt Nam, dạng hh:mm dd/mm/yyyy: "14:05 26/11/2026". */
 export function exportedLabel(date: Date) {
   const parts = new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -142,13 +127,9 @@ class BookRenderer {
   private readonly model: BookModel;
   private readonly families = new Map<string, ChartFamily>();
   private readonly figures: Figure[];
-  /** Các hình có mặt từng người (cả người trong họ lẫn vợ/chồng). */
   private readonly figuresOf = new Map<string, number[]>();
-  /** Hình đầu tiên vẽ các con của một người. */
   private readonly expandedIn = new Map<string, number>();
-  /** Trang hồ sơ của từng thành viên. */
   readonly entryPage = new Map<string, number>();
-  /** Số trang mà bảng tra tên đã in, để biết có cần vẽ lại khi bảng tra tên đứng trước hồ sơ. */
   readonly usedEntryPage = new Map<string, number | undefined>();
 
   constructor(
@@ -190,7 +171,6 @@ class BookRenderer {
     return this.model.isLiving(person);
   }
 
-  /** Mã trong sách, của người trong họ ("2.1") hoặc dâu/rể ("2.1-1"). */
   private code(id: string) {
     return this.model.codeOf(id);
   }
@@ -212,10 +192,6 @@ class BookRenderer {
     return this.input.kinship ?? {};
   }
 
-  /**
-   * "Chồng", "Vợ" (hoặc từ của bộ xưng hô người tạo sách). Cặp chưa kết hôn: "Bạn đời".
-   * Ly hôn, ly thân ghi riêng ở phần chú thích nên không thêm vào đây.
-   */
   private partnerWord(
     person: BookPerson,
     status: SnapshotRelationship["marriageStatus"] = null,
@@ -229,7 +205,6 @@ class BookRenderer {
     );
   }
 
-  /** "vợ/chồng" */
   private get spousesWord() {
     return directRoleTerm(this.kinship, "SPOUSE", "UNKNOWN");
   }
@@ -237,7 +212,6 @@ class BookRenderer {
   private years(person: BookPerson) {
     const birth = person.birthDate?.year;
     if (this.living(person)) return birth ? `Sinh ${birth}` : "";
-    // Năm dương lịch, để khớp với năm sinh.
     const death = deathDateSolar(person.deathDate)?.year;
     if (!birth && !death) return "";
     return `${birth ?? "?"} – ${death ?? "?"}`;
@@ -259,8 +233,6 @@ class BookRenderer {
     this.w.decoratePages(this.bookTitle, `Ngày xuất: ${this.exported}`);
     return this.w;
   }
-
-  // ── Trang bìa và mục lục ────────────────────────────────────────────────
 
   private cover() {
     this.w.portraitPage();
@@ -311,7 +283,6 @@ class BookRenderer {
         });
         y += boxHeight + 34;
       } catch {
-        // Ảnh hỏng thì bỏ qua, bìa vẫn in được.
       }
     } else y += 40;
     doc
@@ -332,7 +303,6 @@ class BookRenderer {
     });
   }
 
-  /** Chừa trang cho mục lục; nội dung điền sau khi biết số trang của từng mục. */
   private reserveToc() {
     const generations = this.input.sections.includes("entries")
       ? new Set(this.model.members.map((m) => m.generation)).size
@@ -344,8 +314,6 @@ class BookRenderer {
     for (let i = 0; i < pages; i++) this.w.portraitPage();
     return pages;
   }
-
-  // ── Lời giới thiệu ──────────────────────────────────────────────────────
 
   private intro() {
     const { tree } = this.input;
@@ -376,8 +344,6 @@ class BookRenderer {
     );
   }
 
-  // ── Sơ đồ gia phả ───────────────────────────────────────────────────────
-
   private get horizontalCharts() {
     return this.input.chartDirection === "horizontal";
   }
@@ -386,16 +352,11 @@ class BookRenderer {
     return CHART_BY_DIRECTION[this.input.chartDirection];
   }
 
-  /**
-   * Trang sơ đồ: sơ đồ dọc (dài theo bề ngang) in khổ ngang, sơ đồ ngang (dài theo bề dọc) in
-   * khổ dọc.
-   */
   private chartPage() {
     if (this.horizontalCharts) this.w.portraitPage();
     else this.w.landscapePage();
   }
 
-  /** Vùng vẽ của một trang sơ đồ, đã trừ chỗ cho đề mục và chú thích. */
   private chartArea(): ChartArea {
     const [short, long] = [...PAPER_SIZES[this.input.paperSize]].sort(
       (a, b) => a - b,
@@ -441,7 +402,6 @@ class BookRenderer {
     });
   }
 
-  /** Trang mở đầu có chú giải, sau đó mỗi sơ đồ một trang, nằm giữa trang. */
   private charts() {
     this.w.sectionTitle("Sơ đồ gia phả", {
       landscape: !this.horizontalCharts,
@@ -527,8 +487,6 @@ class BookRenderer {
     for (const link of layout.links)
       for (const { from, to } of link.lines)
         doc.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke();
-    // Đường hôn nhân: từ người trong họ tới lần lượt từng vợ/chồng (sang phải khi dọc,
-    // xuống dưới khi ngang).
     const horizontal = layout.direction === "horizontal";
     doc.lineWidth(1.1).strokeColor(COLORS.accentDeep);
     for (const block of layout.blocks) {
@@ -631,11 +589,6 @@ class BookRenderer {
     );
   }
 
-  /**
-   * Nhánh còn con cháu ở đời cuối: đường nối về phía đời con (từ giữa đường vợ chồng, như khi có
-   * con) dừng giữa chừng, ghi chú "Xem tiếp ở Hình N" ở đầu đường: bên dưới khi dọc, bên phải
-   * khi ngang.
-   */
   private continuation(
     continuation: NonNullable<PlacedBlock["continuation"]>,
     figureNumber: number,
@@ -650,7 +603,6 @@ class BookRenderer {
     const { x, y } = continuation.label;
     const note = `Xem tiếp ở Hình ${figureNumber}`;
     doc.font(FONT.bold).fontSize(NOTE.fontSize).fillColor(COLORS.accentDeep);
-    // Có `height` để PDFKit không tự sang trang khi toạ độ (chưa thu nhỏ) vượt cỡ trang.
     if (horizontal)
       doc.text(note, x + 3, y - NOTE.fontSize * 0.7, {
         width: NOTE.width,
@@ -674,7 +626,6 @@ class BookRenderer {
     y: number,
   ) {
     const { person, status } = partner;
-    // Cùng màu nền với người trong họ; chỉ vạch màu bên trái theo giới tính.
     this.box(person, x, y, COLORS.surface);
     const word =
       status === "CO_PARENT"
@@ -697,8 +648,6 @@ class BookRenderer {
       y,
     );
   }
-
-  // ── Hồ sơ từng người ────────────────────────────────────────────────────
 
   private entries() {
     this.w.sectionTitle("Hồ sơ từng người");
@@ -731,7 +680,6 @@ class BookRenderer {
     const main =
       parents.find(({ person: p }) => this.model.memberById.has(p.id)) ??
       parents[0]!;
-    // Thứ tự con tính trong cùng cặp cha mẹ (con với mỗi vợ/chồng đánh số từ 1).
     const parentsKey = (id: string) =>
       parentSetKey(this.model.graph.parentsOf(id).map((edge) => edge.personId));
     const ownKey = parentsKey(person.id);
@@ -744,7 +692,6 @@ class BookRenderer {
     else if (main.edge.birthOrder !== null)
       ordinal = ordinalWord(main.edge.birthOrder);
     else if (
-      // Chỉ suy ra thứ tự từ ngày sinh khi chắc chắn ai sinh trước ai ("1978" và "05/1978" thì chưa rõ).
       siblings.every(
         ({ person: s }, index) =>
           s.birthDate &&
@@ -770,7 +717,6 @@ class BookRenderer {
 
   private dateLine(person: BookPerson, kind: "birth" | "death") {
     const place = kind === "birth" ? person.birthPlace : person.deathPlace;
-    // "12/03/1905", "03/1905" hoặc "1905", theo phần đã biết. Ngày mất âm lịch: "12/02/1988 âm lịch".
     const text =
       kind === "birth"
         ? formatPartialDate(person.birthDate)
@@ -845,7 +791,6 @@ class BookRenderer {
           valign: "center",
         });
       } catch {
-        // Ảnh hỏng thì in hồ sơ không kèm ảnh.
       } finally {
         doc.restore();
       }
@@ -935,8 +880,6 @@ class BookRenderer {
     this.w.rule();
     doc.y += 8;
   }
-
-  // ── Ngày mất ────────────────────────────────────────────────────────────
 
   private deaths() {
     const rows = this.model.deathRows();
@@ -1042,8 +985,6 @@ class BookRenderer {
     this.w.paragraphs(this.input.tree.clanRules!);
   }
 
-  // ── Bảng tra tên ────────────────────────────────────────────────────────
-
   private index() {
     this.w.sectionTitle("Bảng tra tên");
     const withEntries = this.input.sections.includes("entries");
@@ -1118,10 +1059,6 @@ class BookRenderer {
   }
 }
 
-/**
- * Vẽ cả cuốn gia phả, trả về file PDF và số trang. Bảng tra tên đứng trước phần hồ sơ thì chưa biết
- * số trang của hồ sơ, nên vẽ lại với số trang của lần trước cho tới khi khớp (tối đa ba lần).
- */
 export async function renderBook(input: BookRenderInput) {
   let hints = new Map<string, number>();
   let renderer = new BookRenderer(input, hints);

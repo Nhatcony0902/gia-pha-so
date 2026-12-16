@@ -14,7 +14,6 @@ export const updateTreeProfile = (
   body: TreeProfileUpdateInput,
 ) => apiPatch<FamilyTreeSummary>(`/trees/${treeId}`, body);
 
-/** Tải ảnh đại diện của gia phả thẳng lên Cloudinary bằng chữ ký từ máy chủ. */
 export async function uploadTreeCover(treeId: string, file: File) {
   const signed = await apiPost<CloudinarySignature>(
     `/trees/${treeId}/uploads/signature`,

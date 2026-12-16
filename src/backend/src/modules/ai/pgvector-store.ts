@@ -8,7 +8,6 @@ import {
 } from "./content-search.js";
 import { FamilyGraph, ToolError } from "./family-graph.js";
 
-/** Số chiều của cột `PersonEmbedding.embedding` (migration person_embeddings, ADR-0005). */
 export const EMBEDDING_DIMENSIONS = 768;
 const TOP_K = 5;
 
@@ -25,10 +24,6 @@ const vectorLiteral = (vector: number[]) => {
   return `[${vector.join(",")}]`;
 };
 
-/**
- * Việc cần làm để chỉ mục khớp dữ liệu hiện tại: ai cần embed (mới hoặc văn bản/model đổi)
- * và ai cần xóa (không còn văn bản để tìm). Hàm thuần, test được không cần DB.
- */
 export function planSync(
   graph: FamilyGraph,
   modelKey: string,
@@ -49,11 +44,6 @@ export function planSync(
   return { toEmbed, toDelete };
 }
 
-/**
- * Tool `search_content` trên pgvector. Thay cho hook ChangeService (chưa có): trước mỗi lượt hỏi
- * so hash văn bản của từng người với bản đã embed, chỉ embed lại người có thay đổi.
- * Tìm kiếm luôn lọc theo dòng họ đang hỏi (join FamilyTreePerson), nên không lộ dòng họ khác.
- */
 export class PgVectorContentStore {
   constructor(
     private readonly db: SqlClient,
@@ -93,7 +83,6 @@ export class PgVectorContentStore {
     return { embedded: toEmbed.length, deleted: toDelete.length };
   }
 
-  /** Đồng bộ rồi trả về searcher gắn với đúng dòng họ của graph. */
   async forTree(graph: FamilyGraph): Promise<ContentSearcher> {
     await this.sync(graph);
     return { search: (args) => this.search(graph, args) };
@@ -115,7 +104,6 @@ export class PgVectorContentStore {
       ORDER BY e."embedding" <=> ${literal}::vector
       LIMIT ${TOP_K}`;
     const results = rows.flatMap((row) => {
-      // Chỉ trả người có trong snapshot (vừa đọc cùng quyền), văn bản lấy từ dữ liệu hiện tại.
       const person = graph.persons.find((p) => p.id === row.personId);
       const content = person && personDocument(person);
       if (!person || !content) return [];

@@ -1,7 +1,6 @@
 import type { ConfirmLabels } from "../../app/providers/NotificationProvider";
 import { ApiError } from "../../lib/api/client";
 
-/** Người dùng chọn "Quay lại sửa" ở hộp cảnh báo: không lưu, không cần báo lỗi. */
 export class RuleWarningsDeclined extends Error {
   constructor() {
     super("Đã quay lại sửa");
@@ -10,11 +9,6 @@ export class RuleWarningsDeclined extends Error {
 
 type Confirm = (title: string, message: string, labels?: ConfirmLabels) => Promise<boolean>;
 
-/**
- * Gửi thao tác ghi; nếu máy chủ trả cảnh báo quy tắc (RULE_WARNINGS) thì hỏi người dùng
- * "Vẫn lưu" hay "Quay lại sửa". Chọn Vẫn lưu thì gửi lại với `acceptWarnings: true`.
- * Vi phạm mức Áp dụng (RULE_VIOLATION) không hỏi mà báo lỗi như bình thường.
- */
 export async function withRuleWarnings<T>(
   confirm: Confirm,
   run: (acceptWarnings: boolean) => Promise<T>,
@@ -34,7 +28,6 @@ export async function withRuleWarnings<T>(
   }
 }
 
-/** Nội dung lỗi để hiện cho người dùng. Vi phạm quy tắc thì liệt kê từng dòng. */
 export function ruleErrorText(error: unknown) {
   if (error instanceof ApiError && error.code === "RULE_VIOLATION" && error.violations.length)
     return error.violations.map((violation) => `• ${violation.message}`).join("\n");

@@ -17,7 +17,6 @@ import {
   surfaceCardClass,
 } from "../lib/ui-classes";
 
-/** Trang chấp nhận lời mời: chỉ tài khoản đăng nhập đúng email được mời mở được. */
 export function InvitationPage() {
   const { invitationId = "" } = useParams();
   const navigate = useNavigate();

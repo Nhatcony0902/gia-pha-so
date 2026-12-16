@@ -1,10 +1,3 @@
-/**
- * Họ Hoàng – cây lớn 300 người, 7 đời, sinh tự động bằng bộ số ngẫu nhiên cố định (mỗi lần
- * chạy ra đúng cùng dữ liệu). Dùng để test hiệu năng sơ đồ, danh sách, tìm kiếm, phân trang.
- * Dữ liệu tuân thủ quy tắc gia phả mặc định: tuổi thọ dưới 100, bố mẹ 19–45 tuổi khi sinh con,
- * con sinh trước khi bố mẹ mất, anh chị em cách nhau ít nhất 2 năm, mỗi người tối đa một cuộc
- * hôn nhân với người còn sống (tái hôn sau khi vợ mất hoặc ly hôn).
- */
 import { convertDeathDate } from "@family-tree/shared-types/person";
 import type { PersonPrivacyField } from "@family-tree/shared-types/person";
 import {
@@ -29,11 +22,9 @@ import { U } from "./users.js";
 export const HOANG = { id: "seed-tree-hoang-lon", key: "hoang" };
 export const LARGE_TREE_TARGET = 300;
 const RNG_SEED = 20_261_202;
-/** Năm mất muộn nhất (seed không tạo ngày mất trong tương lai). */
 const LAST_DEATH_YEAR = 2025;
 const LAST_BIRTH_YEAR = 2024;
 
-/** Chữ lót theo đời của con trai trong dòng họ (đời 1 đến 8). */
 const GENERATION_MIDDLE = ["Văn", "Đình", "Hữu", "Văn", "Minh", "Quốc", "Gia", "Bảo"];
 const MALE_GIVEN = ["An", "Bình", "Cường", "Dũng", "Đạt", "Giang", "Hải", "Hiếu", "Hòa", "Hùng", "Khang", "Khoa", "Lâm", "Long", "Lực", "Minh", "Nam", "Nghĩa", "Phong", "Phúc", "Quân", "Sơn", "Tài", "Thắng", "Thành", "Thiện", "Toàn", "Trung", "Tuấn", "Việt"];
 const FEMALE_GIVEN = ["Anh", "Bích", "Chi", "Dung", "Duyên", "Giang", "Hà", "Hạnh", "Hằng", "Hoa", "Hồng", "Huệ", "Hương", "Lan", "Liên", "Linh", "Loan", "Mai", "My", "Nga", "Ngọc", "Nhung", "Oanh", "Phương", "Quỳnh", "Tâm", "Thảo", "Thu", "Trang", "Yến"];
@@ -67,9 +58,7 @@ type Draft = {
   spec: PersonSpec;
   generation: number;
   birthYear: number;
-  /** Năm mất (dương lịch), null nếu còn sống. */
   deathYear: number | null;
-  /** Con trong dòng họ (không phải dâu, rể). */
   lineage: boolean;
 };
 
@@ -94,12 +83,10 @@ function deathSpec(rng: Rng, year: number): PersonSpec["death"] {
   const month = rng.int(1, 12);
   const day = rng.int(1, 28);
   if (roll < 0.4) {
-    // Âm lịch đủ ngày, đổi từ một ngày dương lịch nên luôn hợp lệ (có khi rơi vào tháng nhuận).
     const lunar = convertDeathDate(
       { calendar: "SOLAR", date: { year, month, day }, leap: false },
       "LUNAR",
     );
-    // Ngày dương cuối năm có thể là năm âm trước: vẫn sau ngày sinh của con (con sinh trước năm mất).
     return {
       date: `${lunar.date.year}-${pad2(lunar.date.month!)}-${pad2(lunar.date.day!)}`,
       calendar: "LUNAR",
@@ -107,13 +94,11 @@ function deathSpec(rng: Rng, year: number): PersonSpec["death"] {
     };
   }
   if (roll < 0.6) return { date: `${year}-${pad2(month)}-${pad2(day)}`, calendar: "SOLAR" };
-  // Âm lịch chỉ có năm: năm âm có thể kéo sang tháng 1–2 năm dương sau, nên lấy năm trước cho chắc.
   if (roll < 0.8) return { date: String(year - 1), calendar: "LUNAR" };
   if (roll < 0.9) return { date: `${year}-${pad2(month)}`, calendar: "SOLAR" };
   return {};
 }
 
-/** Sinh dữ liệu cây lớn (hàm thuần, không ghi DB). */
 export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
   const rng = createRng(RNG_SEED);
   const drafts: Draft[] = [];
@@ -131,7 +116,6 @@ export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
     counter += 1;
     const id = `seed-h-${String(counter).padStart(3, "0")}`;
     const { birthYear } = input;
-    // Sinh trước 1926 thì chắc chắn đã mất (người còn sống không quá 100 tuổi).
     const deathChance = birthYear < 1926 ? 1 : birthYear < 1960 ? 0.5 : 0.04;
     let deathYear: number | null = null;
     if (rng.chance(deathChance)) {
@@ -181,11 +165,9 @@ export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
   const outsiderName = (gender: "MALE" | "FEMALE") =>
     `${rng.pick(SURNAMES)} ${rng.pick(gender === "MALE" ? MALE_MIDDLE : FEMALE_MIDDLE)} ${rng.pick(gender === "MALE" ? MALE_GIVEN : FEMALE_GIVEN)}`;
 
-  /** Năm cuối cùng một người còn sinh được con (trước năm mất, chưa quá tuổi). */
   const lastChildYear = (person: Draft, maxAge: number) =>
     Math.min(person.birthYear + maxAge, (person.deathYear ?? 9999) - 1, LAST_BIRTH_YEAR);
 
-  /** Sinh con cho một cặp, trả về danh sách con. */
   const addChildren = (father: Draft, mother: Draft, from: number, generation: number) => {
     const last = Math.min(lastChildYear(father, 55), lastChildYear(mother, 42));
     let year = Math.max(from, father.birthYear + 20, mother.birthYear + 19);
@@ -195,7 +177,6 @@ export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
     for (let order = 1; order <= wanted && year <= last && drafts.length < target; order++) {
       const gender = rng.chance(0.5) ? "MALE" : "FEMALE";
       const child = makePerson({ gender, birthYear: year, generation, lineage: true, name: lineageName(gender, generation) });
-      // Con nuôi: chỉ đứa cuối của một vài cặp.
       const kind = adoptive && order === wanted ? "ADOPTIVE" : "BIOLOGICAL";
       parents.push(
         { parent: father.spec.id, child: child.spec.id, order, kind },
@@ -216,7 +197,6 @@ export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
     if (person.generation >= 8) continue;
     const adultAt = person.birthYear + 20;
     if (adultAt > LAST_BIRTH_YEAR - 1 || (person.deathYear !== null && person.deathYear < adultAt + 2)) continue;
-    // Con gái: có chồng nhưng con cái thường không ghi trong gia phả họ nội.
     if (person.spec.gender === "FEMALE") {
       if (person.birthYear < 2000 && rng.chance(0.7)) {
         const husband = makePerson({ gender: "MALE", birthYear: person.birthYear + rng.int(0, 6), generation: person.generation, lineage: false, name: outsiderName("MALE") });
@@ -230,7 +210,6 @@ export function buildLargeTree(target = LARGE_TREE_TARGET): LargeTree {
     spouses.push({ a: person.spec.id, b: wife.spec.id, order: 1, status: divorced ? "DIVORCED" : "MARRIED" });
     const kids = addChildren(person, wife, 0, person.generation + 1);
     queue.push(...kids);
-    // Tái hôn: sau khi ly hôn, hoặc vợ mất sớm khi chồng còn trẻ.
     const endYear = divorced ? person.birthYear + rng.int(30, 40) : wife.deathYear;
     if (
       endYear !== null &&
@@ -270,8 +249,6 @@ export async function seedLargeTree(env: SeedEnv) {
   await upsertParentLinks(prisma, HOANG, tree.parents);
   await upsertSpouseLinks(prisma, HOANG, tree.spouses);
 
-  // Thành viên liên kết một người còn sống ở đời 6 (quản lý nhánh của mình), và một khách
-  // quản lý cả nhánh lớn của người con trưởng đời 3.
   const parentIds = new Set(tree.parents.map((link) => link.parent));
   const member = tree.people.find(
     (person) =>
@@ -284,7 +261,6 @@ export async function seedLargeTree(env: SeedEnv) {
     (person) => tree.generationOf.get(person.id) === 3 && parentIds.has(person.id),
   );
   if (member) {
-    // Tên tài khoản trùng tên hồ sơ đã liên kết.
     await prisma.user.update({ where: { id: U.hoangMember1 }, data: { name: member.name } });
     await upsertMembership(prisma, { treeId: HOANG.id, userId: U.hoangMember1, role: "MEMBER", personId: member.id, joinedAt: addDays(now, -30) });
     await upsertGrant(prisma, { treeId: HOANG.id, userId: U.hoangMember1, personId: member.id, grantedById: U.hoangOwner });

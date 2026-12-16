@@ -3,7 +3,6 @@ import type {
   TreePermissions,
 } from "@family-tree/shared-types";
 
-/** Tập id cho tra cứu nhanh, tính từ quyền server trả kèm cây. */
 export function permissionSets(permissions: TreePermissions) {
   return {
     structure: new Set(permissions.structurePersonIds),
@@ -19,7 +18,6 @@ export function permissionSets(permissions: TreePermissions) {
 
 export type PermissionSets = ReturnType<typeof permissionSets>;
 
-/** Con cháu (theo quan hệ bố/mẹ – con) của từng người, không gồm chính người đó. */
 export function descendantsIndex(edges: PrimitiveRelationship[]) {
   const children = new Map<string, string[]>();
   for (const edge of edges)
@@ -45,7 +43,6 @@ export function descendantsIndex(edges: PrimitiveRelationship[]) {
   };
 }
 
-/** Bố/mẹ - con: xét người con. Vợ chồng: một trong hai người thuộc phạm vi. */
 export function canEditRelationship(
   sets: PermissionSets,
   relationship: Pick<PrimitiveRelationship, "type" | "fromPersonId" | "toPersonId">,

@@ -16,11 +16,6 @@ import type {
 } from "@family-tree/shared-types";
 import { apiDelete, apiGet, apiPatch, apiPost } from "../../lib/api/client";
 
-/**
- * Bản nháp chỉnh sửa gia phả. Mọi thay đổi cây (thêm, sửa, xóa người và quan hệ, nhập từ tài
- * liệu) đi vào bản nháp; xuất bản (hoặc trưởng họ duyệt) mới ghi vào cây.
- */
-
 const base = (treeId: string) => `/trees/${treeId}/draft`;
 const withChangeSet = (path: string, changeSetId?: string | null) =>
   changeSetId ? `${path}?changeSet=${encodeURIComponent(changeSetId)}` : path;
@@ -77,8 +72,6 @@ export const publishDraft = (
 export const submitDraft = (treeId: string, body: { note?: string | null }) =>
   apiPost<DraftResponse>(`${base(treeId)}/submit`, body);
 export const withdrawDraft = (treeId: string) => apiPost<DraftResponse>(`${base(treeId)}/withdraw`);
-
-// ── Trưởng họ duyệt ─────────────────────────────────────────────────────
 
 export const getChangeRequests = (treeId: string) =>
   apiGet<ChangeRequestListResponse>(`/trees/${treeId}/change-requests`);

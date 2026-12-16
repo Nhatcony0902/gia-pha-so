@@ -42,7 +42,6 @@ export class UpdateEventDto {
   @Type(() => GeoPointDto)
   locationPoint?: GeoPointDto | null;
   @IsOptional() @IsISO8601() startAt?: string;
-  /** Không gửi thì giữ nguyên. Không bỏ được thời gian kết thúc (null bị từ chối ở service). */
   @IsOptional() @IsISO8601() endAt?: string | null;
 }
 
@@ -83,10 +82,6 @@ export class CommentAttachmentDto {
 }
 
 export class EventCommentDto {
-  /**
-   * Giới hạn chính xác kiểm ở service, sau khi chuẩn hóa thẻ gắn tên. Để trống được khi có tệp
-   * đính kèm (service kiểm phải có ít nhất một trong hai).
-   */
   @IsString() @MaxLength(4000) content!: string;
   @IsOptional() @IsString() @MaxLength(64) parentId?: string | null;
   @IsOptional()

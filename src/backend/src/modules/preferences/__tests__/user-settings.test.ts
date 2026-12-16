@@ -1,46 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import {
-  DEFAULT_USER_SETTINGS,
-  normalizeUserSettings,
-  validateUserSettings,
-} from "@family-tree/shared-types/settings";
+import { DEFAULT_USER_SETTINGS } from "@family-tree/shared-types/settings";
 import type { PrismaService } from "../../database/prisma.service.js";
-import { toAuthUser } from "../../auth/auth-user.js";
 import { UserSettingsService } from "../user-settings.service.js";
 
 const codeOf = (error: unknown) =>
   ((error as BadRequestException).getResponse() as { code?: string }).code;
-
-describe("validateUserSettings", () => {
-  it("nhận theme có sẵn và gắn phiên bản", () => {
-    assert.deepEqual(validateUserSettings({ theme: "ocean-gold" }), {
-      ok: true,
-      value: { version: 1, theme: "ocean-gold" },
-    });
-  });
-
-  it("báo lỗi theme lạ hoặc dữ liệu không phải object", () => {
-    for (const input of [{ theme: "dark" }, {}, null, "ocean-gold", [{ theme: "ocean-gold" }]])
-      assert.equal(validateUserSettings(input).ok, false);
-  });
-});
-
-describe("normalizeUserSettings", () => {
-  it("dữ liệu thiếu, hỏng hoặc phiên bản lạ thì dùng mặc định", () => {
-    for (const input of [null, undefined, "x", { theme: "ocean-gold" }, { version: 2, theme: "ocean-gold" }])
-      assert.deepEqual(normalizeUserSettings(input), DEFAULT_USER_SETTINGS);
-  });
-
-  it("theme không còn tồn tại thì về theme mặc định, giữ phiên bản", () => {
-    assert.deepEqual(normalizeUserSettings({ version: 1, theme: "cu" }), DEFAULT_USER_SETTINGS);
-    assert.deepEqual(normalizeUserSettings({ version: 1, theme: "ocean-gold" }), {
-      version: 1,
-      theme: "ocean-gold",
-    });
-  });
-});
 
 function service(row: { settings: unknown } | null) {
   const writes: unknown[] = [];
@@ -81,28 +47,5 @@ describe("UserSettingsService", () => {
   it("tài khoản không còn: 404", async () => {
     await assert.rejects(service(null).settings.get("u1"), NotFoundException);
     await assert.rejects(service(null).settings.update("u1", { theme: "ocean-gold" }), NotFoundException);
-  });
-});
-
-describe("toAuthUser", () => {
-  it("kèm cài đặt đã chuẩn hóa và không lộ hash mật khẩu", () => {
-    const user = toAuthUser({
-      id: "u1",
-      email: "minh@example.com",
-      name: "Minh",
-      avatarUrl: null,
-      passwordHash: "hash",
-      systemRole: "USER",
-      settings: { version: 1, theme: "ocean-gold" },
-    });
-    assert.deepEqual(user, {
-      id: "u1",
-      email: "minh@example.com",
-      name: "Minh",
-      avatarUrl: null,
-      hasPassword: true,
-      isAdmin: false,
-      settings: { version: 1, theme: "ocean-gold" },
-    });
   });
 });

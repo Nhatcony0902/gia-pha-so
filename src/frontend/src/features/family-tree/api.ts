@@ -29,7 +29,6 @@ export const getTreePersons = (treeId: string) =>
   apiGet<PersonListResponse>(`/trees/${treeId}/persons`);
 export const createPerson = (treeId: string, body: PersonCreateInput) =>
   apiPost<PersonSidebarDetail>(`/trees/${treeId}/persons`, body);
-/** Lưu người đọc được từ ảnh, PDF: tất cả hoặc không gì. */
 export const importToTree = (treeId: string, body: TreeImportRequest) =>
   apiPost<TreeImportResponse>(`/trees/${treeId}/import`, body);
 export const createRelationship = (treeId: string, body: RelationshipInput) =>
@@ -59,7 +58,6 @@ export const getUploadSignature = (treeId: string, personId: string) =>
   apiPost<CloudinarySignature>(
     `/trees/${treeId}/persons/${personId}/uploads/signature`,
   );
-/** Tải ảnh đại diện của hồ sơ. Ảnh, tài liệu khác của hồ sơ dùng `uploadAssetFile`. */
 export async function uploadPersonImage(
   treeId: string,
   personId: string,

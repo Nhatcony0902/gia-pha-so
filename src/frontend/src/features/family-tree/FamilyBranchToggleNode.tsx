@@ -4,9 +4,7 @@ import { memo } from "react";
 import { useDiagramContext } from "./diagram-context";
 
 export type FamilyBranchToggleData = {
-  /** Nhà (nhóm con chung cha mẹ) mà nút thu gọn/mở. */
   familyKey: string;
-  /** Người giữ nút, dùng cho nhãn. */
   ownerId: string;
   ownerName: string;
   collapsed: boolean;
@@ -15,10 +13,6 @@ export type FamilyBranchToggleData = {
 
 export type FamilyBranchToggleFlowNode = Node<FamilyBranchToggleData, "branch-toggle">;
 
-/**
- * Nút thu gọn/mở con cháu. Nằm trên đường nối xuống các con: giữa hai thẻ vợ chồng nếu các con
- * nối từ đường vợ chồng, dưới thẻ cha/mẹ nếu con chỉ ghi một cha/mẹ.
- */
 function FamilyBranchToggleNodeView({ data }: NodeProps<FamilyBranchToggleFlowNode>) {
   const { onToggleBranch } = useDiagramContext();
   const { collapsed, hiddenCount, ownerName } = data;

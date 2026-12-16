@@ -73,14 +73,12 @@ const defaultOrder: BookSection[] = [
 const hintClass = "m-0 text-sm text-ink-subtle";
 const cardTitleClass =
   "m-0 flex items-center gap-2 font-display text-xl font-semibold";
-/** Nút chỉ có icon: không nền, không viền. */
 const iconButtonClass =
   "grid size-8 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 const rowClass =
   "group flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-border-default bg-surface px-4 py-3 transition-colors hover:bg-surface-hover";
 
 const pad = (value: number) => String(value).padStart(2, "0");
-/** "14:05 26/11/2026", giờ trên máy người xem. */
 const timeAndDate = (iso: string) => {
   const date = new Date(iso);
   return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
@@ -99,7 +97,6 @@ const fileSize = (bytes: number) =>
     ? `${(bytes / 1024 / 1024).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-/** "14:05 26/11/2026 · 24 trang · 1,2 MB · Nguyễn Văn A" */
 const fileMeta = (file: BookFile) =>
   [
     timeAndDate(file.createdAt),
@@ -154,7 +151,6 @@ function ChoiceGroup<T extends string>({
   );
 }
 
-/** Một phần trong danh sách, kéo tay nắm để đổi thứ tự (chuột, cảm ứng hoặc phím cách + mũi tên). */
 function SortableSection({
   section,
   index,
@@ -208,7 +204,6 @@ function SortableSection({
   );
 }
 
-/** Xem PDF ngay trong ứng dụng; file riêng tư nên tải qua API rồi mở bằng URL tạm. */
 function BookViewer({
   treeId,
   file,
@@ -280,7 +275,6 @@ export function BookPage() {
   const [chartDirection, setChartDirection] =
     useState<ChartDirection>("vertical");
   const [order, setOrder] = useState<BookSection[]>(defaultOrder);
-  /** Phần người dùng đã bỏ chọn. Phần không có dữ liệu luôn bị bỏ, không chọn lại được. */
   const [excluded, setExcluded] = useState<BookSection[]>([]);
   const [viewing, setViewing] = useState<BookFile | null>(null);
   const sensors = useSensors(
@@ -368,7 +362,6 @@ export function BookPage() {
     Boolean(data.defaultRoot) &&
     sections.length > 0 &&
     fileName.trim().length > 0;
-  // Chỉ cho chọn tới số đời thực có của gia phả (gia phả 5 đời: 2–5 đời).
   const { minGenerations } = data.limits;
   const maxGenerationOption = Math.max(
     minGenerations,
@@ -407,7 +400,6 @@ export function BookPage() {
       paperSize,
       maxGenerations: generations,
       chartDirection,
-      // Luôn kèm ảnh đại diện của mọi người có ảnh.
       includePhotos: true,
       sections,
     });
@@ -428,8 +420,6 @@ export function BookPage() {
       ) : (
         <ul className="m-0 grid list-none gap-2 p-0">
           {data.files.map((file) => (
-            // Bấm vào bất kỳ chỗ nào của thẻ (kể cả mép) để xem. Nút bên trong để mở bằng bàn phím;
-            // sự kiện click của nó lan lên thẻ.
             <li key={file.id} className={rowClass} onClick={() => setViewing(file)}>
               <button
                 type="button"
@@ -445,7 +435,6 @@ export function BookPage() {
                   <span className="text-ink-subtle">{fileMeta(file)}</span>
                 </span>
               </button>
-              {/* Chỉ hiện khi rê chuột, khi đang chọn bằng bàn phím, hoặc trên màn hình cảm ứng. */}
               <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                 <button
                   type="button"
@@ -514,7 +503,6 @@ export function BookPage() {
                 <FilePlus2 size={20} className="text-accent-deep" /> Tạo bản mới
               </h2>
               <div className="grid items-start gap-5 lg:grid-cols-2 lg:items-stretch">
-                {/* content-start: cột không bị giãn hàng, nhãn luôn thẳng với nhãn cột phải. */}
                 <div className="grid content-start gap-5">
                   <div
                     className={`grid items-end gap-4 ${available.has("charts") ? "sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : ""}`}
@@ -571,10 +559,6 @@ export function BookPage() {
                     ]}
                   />
                 </div>
-                {/*
-                  Cột phải cao bằng cột trái: khoảng cách giữa các phần cố định (6px), các phần
-                  giãn đều để lấp chiều cao còn lại (tối thiểu 36px).
-                */}
                 <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
                   <legend className="mb-1.5 p-0 text-sm font-bold text-ink-label">
                     Các phần cần in

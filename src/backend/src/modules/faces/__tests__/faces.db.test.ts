@@ -9,20 +9,17 @@ import { FaceStore } from "../face-store.js";
 import { FaceWorkerService } from "../face-worker.service.js";
 import { FacesService } from "../faces.service.js";
 
-/** Vector đơn vị 512 chiều gần trục `axis` (nhiễu theo trục 511). cos với vec(axis) = 1/√(1+noise²). */
-function vec(axis: number, noise = 0) {
+function vec(axis: number, noise = 0, noiseAxis = 511) {
   const v = new Array<number>(512).fill(0);
   v[axis] = 1;
-  v[511] = noise;
+  v[noiseAxis] = noise;
   const norm = Math.hypot(1, noise);
   return v.map((x) => x / norm);
 }
-/** cos ≈ 0,40: trên ngưỡng gợi ý, dưới ngưỡng chắc chắn. */
 const WEAK = 2.29;
 const face = (embedding: number[], x = 0.1) => ({ bbox: { x, y: 0.1, w: 0.2, h: 0.3 }, score: 0.95, embedding });
 const ownerOnly = (error: any) => error.response?.code === "TREE_OWNER_REQUIRED";
 
-/** face-service giả: ảnh nào có mặt nào khai báo theo URL. Ảnh thật không được tải. */
 class FakeDetector implements FaceDetector {
   readonly faces = new Map<string, ReturnType<typeof face>[]>();
   calls = 0;
@@ -57,7 +54,6 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
     return person.id;
   };
-  /** Ảnh với các mặt khai báo trước. */
   const image = async (
     f: DbFixture,
     faceList: ReturnType<typeof face>[],
@@ -81,7 +77,6 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
     return asset.id;
   };
-  /** Ảnh đã nhận diện (như sau khi worker chạy). */
   const processed = async (faceList: ReturnType<typeof face>[]) => {
     const id = await image(fx, faceList);
     await processor.processAsset(id, fx.treeId);
@@ -97,7 +92,6 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     ).map((row) => [row.status, row.personId ?? row.suggestedPersonId]);
   const faceIdsOf = async (assetId: string) =>
     (await fx.prisma.faceDetection.findMany({ where: { assetId }, orderBy: { faceIndex: "asc" } })).map((row) => row.id);
-  /** Trưởng họ xác nhận mặt đầu tiên của ảnh là `personId`. */
   const confirmFirst = async (assetId: string, personId: string) => {
     const [first] = await faceIdsOf(assetId);
     await faces.assignMany(fx.treeId, fx.ownerId, [first!], personId);
@@ -133,19 +127,38 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     it("có mẫu đã xác nhận: rất giống cũng chỉ là gợi ý, không tự gắn", async () => {
       const sample = await processed([face(vec(0))]);
       await confirmFirst(sample, persons.a!);
-      const id = await processed([face(vec(0, 0.3)), face(vec(7), 0.5)]);
+      const id = await processed([face(vec(0, 0.3, 300)), face(vec(7), 0.5)]);
       assert.deepEqual(await statusOf(id), [["SUGGESTED", persons.a], ["UNASSIGNED", null]]);
       assert.equal(await fx.prisma.faceDetection.count({ where: { assetId: id, personId: { not: null } } }), 0);
     });
 
     it("dưới ngưỡng gợi ý thì chưa xác định", async () => {
-      const id = await processed([face(vec(0, 3))]);
+      const id = await processed([face(vec(0, 3, 301))]);
       assert.deepEqual(await statusOf(id), [["UNASSIGNED", null]]);
     });
 
     it("chỉ mặt đã xác nhận làm mẫu", async () => {
-      const matches = await new FaceStore(fx.prisma).matchConfirmed(fx.treeId, "buffalo_l", vec(0));
+      const store = new FaceStore(fx.prisma);
+      const id = await image(fx, []);
+      const unassigned = { status: "UNASSIGNED" } as const;
+      await store.saveFaces(id, fx.treeId, "buffalo_l", [
+        { faceIndex: 0, bbox: face([]).bbox, detScore: 0.95, embedding: vec(0), decision: unassigned },
+      ]);
+      await store.saveFaces(id, fx.treeId, "other_model", [
+        { faceIndex: 1, bbox: face([]).bbox, detScore: 0.95, embedding: vec(0), decision: unassigned },
+      ]);
+      await fx.prisma.faceDetection.updateMany({
+        where: { assetId: id, faceIndex: 0 },
+        data: { status: "IGNORED", personId: persons.b },
+      });
+      await fx.prisma.faceDetection.updateMany({
+        where: { assetId: id, faceIndex: 1 },
+        data: { status: "CONFIRMED", personId: persons.c },
+      });
+      assert.equal(await fx.prisma.faceDetection.count({ where: { assetId: id, personId: { not: null } } }), 2);
+      const matches = await store.matchConfirmed(fx.treeId, "buffalo_l", vec(0));
       assert.deepEqual(matches.map((m) => m.personId), [persons.a]);
+      await fx.prisma.asset.delete({ where: { id } });
     });
 
     it("không so với mặt của gia phả khác", async () => {
@@ -165,8 +178,13 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
 
     it("bỏ qua ảnh hồ sơ đang ẩn, ảnh hồ sơ chưa liên kết, ảnh riêng tư và tài liệu", async () => {
+      const hidden = await fx.member("hidden");
+      await fx.prisma.membership.update({
+        where: { treeId_userId: { treeId: fx.treeId, userId: hidden } },
+        data: { role: "MEMBER", personId: persons.b },
+      });
       const ids = [
-        await image(fx, [face(vec(0))], { source: "PROFILE", ownerUserId: fx.ownerId, isVisible: false }),
+        await image(fx, [face(vec(0))], { source: "PROFILE", ownerUserId: hidden, isVisible: false }),
         await image(fx, [face(vec(0))], { source: "PROFILE", ownerUserId: fx.ownerId }),
         await image(fx, [face(vec(0))], { isPrivate: true }),
         await image(fx, [face(vec(0))], { kind: "DOCUMENT" }),
@@ -217,8 +235,8 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
 
     it("các mặt cùng được gợi ý một người gom thành một nhóm có sẵn tên", async () => {
-      const first = await processed([face(vec(0, WEAK))]);
-      const second = await processed([face(vec(0, 0.5))]);
+      const first = await processed([face(vec(0, WEAK, 302))]);
+      const second = await processed([face(vec(0, 0.5, 303))]);
       const ids = [...(await faceIdsOf(first)), ...(await faceIdsOf(second))];
       const review = await faces.review(fx.treeId, fx.ownerId);
       assert.equal(review.canManage, true);
@@ -230,7 +248,7 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
 
     it("mặt chưa xác định giống nhau gom thành một nhóm không có tên", async () => {
       const first = await processed([face(vec(20))]);
-      const second = await processed([face(vec(20, 0.1))]);
+      const second = await processed([face(vec(20, 0.1, 304))]);
       const ids = [...(await faceIdsOf(first)), ...(await faceIdsOf(second))];
       const group = (await faces.review(fx.treeId, fx.ownerId)).groups.find((item) => item.faces.some((f) => f.id === ids[0]));
       assert.ok(group && ids.every((id) => group.faces.some((f) => f.id === id)));
@@ -246,8 +264,8 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
 
     it("xác nhận cả nhóm: ảnh đã có người đó thì bỏ qua mặt đó", async () => {
-      const group = await processed([face(vec(22)), face(vec(22, 0.1), 0.5)]);
-      const lone = await processed([face(vec(22, 0.2))]);
+      const group = await processed([face(vec(22)), face(vec(22, 0.1, 305), 0.5)]);
+      const lone = await processed([face(vec(22, 0.2, 306))]);
       const ids = [...(await faceIdsOf(group)), ...(await faceIdsOf(lone))];
       assert.deepEqual(await faces.assignMany(fx.treeId, fx.ownerId, ids, persons.b!), { assigned: 2, skipped: 1 });
       assert.deepEqual(await statusOf(group), [["CONFIRMED", persons.b], ["UNASSIGNED", null]]);
@@ -255,7 +273,7 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
 
     it("từ chối gợi ý: mặt về chưa xác định và không bị gợi ý lại", async () => {
-      const id = await processed([face(vec(0, 0.4))]);
+      const id = await processed([face(vec(0, 0.4, 307))]);
       assert.deepEqual(await statusOf(id), [["SUGGESTED", persons.a]]);
       await faces.reject(fx.treeId, fx.ownerId, await faceIdsOf(id));
       await processor.rematchTree(fx.treeId);
@@ -271,7 +289,7 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     });
 
     it("đã xác nhận: ảnh của người đó và mặt trong ảnh chỉ gồm mặt đã xác nhận", async () => {
-      const id = await processed([face(vec(0, 0.2)), face(vec(0, WEAK), 0.5), face(vec(30), 0.8)]);
+      const id = await processed([face(vec(0, 0.2, 308)), face(vec(0, WEAK, 309), 0.5), face(vec(30), 0.8)]);
       const [first] = await faceIdsOf(id);
       await faces.assignMany(fx.treeId, fx.ownerId, [first!], persons.c!);
       assert.deepEqual((await faces.assetFaces(fx.treeId, viewer, id)).faces.map((item) => item.person.id), [persons.c]);
@@ -283,25 +301,23 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     it("bỏ ảnh khỏi người: chỉ trưởng họ; mặt được nhận diện lại ngay, về Chưa xác định", async () => {
       const person = await addPerson(fx, "Em");
       const sample = await processed([face(vec(24))]);
-      const id = await processed([face(vec(24, 0.1))]);
+      const id = await processed([face(vec(24, 0.1, 310))]);
       await confirmFirst(sample, person);
       await confirmFirst(id, person);
       const [faceId] = await faceIdsOf(id);
       await assert.rejects(faces.unassign(fx.treeId, viewer, faceId!), ownerOnly);
       await faces.unassign(fx.treeId, fx.ownerId, faceId!);
-      // Vẫn giống mẫu còn lại nên được gợi ý lại đúng người cũ, nhưng chờ duyệt.
       assert.deepEqual(await statusOf(id), [["SUGGESTED", person]]);
       const review = await faces.review(fx.treeId, fx.ownerId);
       assert.ok(review.groups.some((group) => group.faces.some((f) => f.id === faceId)));
       assert.ok(!(await faces.personFaces(fx.treeId, fx.ownerId, person)).photos.some((photo) => photo.faceId === faceId));
-      // Bỏ nốt mẫu cuối: không còn gì để so, mặt chưa xác định.
       const [sampleFace] = await faceIdsOf(sample);
       await faces.unassign(fx.treeId, fx.ownerId, sampleFace!);
       assert.deepEqual(await statusOf(sample), [["UNASSIGNED", null]]);
     });
 
     it("so khớp lại: mặt chưa duyệt được gợi ý khi có mẫu mới", async () => {
-      const early = await processed([face(vec(40, 0.2))]);
+      const early = await processed([face(vec(40, 0.2, 311))]);
       assert.deepEqual(await statusOf(early), [["UNASSIGNED", null]]);
       const person = await addPerson(fx, "Dung");
       await confirmFirst(await processed([face(vec(40))]), person);
@@ -313,7 +329,7 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
   describe("chatbot", () => {
     it("ảnh của người được nhận ra chỉ gồm ảnh đã xác nhận và còn xem được", async () => {
       const keep = await processed([face(vec(50))]);
-      const drop = await processed([face(vec(50, 0.1))]);
+      const drop = await processed([face(vec(50, 0.1, 312))]);
       const person = await addPerson(fx, "Giang");
       await faces.assignMany(fx.treeId, fx.ownerId, [...(await faceIdsOf(keep)), ...(await faceIdsOf(drop))], person);
       const photos = await faces.chatPhotos(fx.treeId, viewer, [person], 50);
@@ -331,7 +347,7 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     it("nhận diện ảnh hỏi không ghi gì vào DB", async () => {
       const person = await addPerson(fx, "Hà");
       await confirmFirst(await processed([face(vec(70))]), person);
-      detector.faces.set("chat-question", [face(vec(70, 0.1)), face(vec(99), 0.6)]);
+      detector.faces.set("chat-question", [face(vec(70, 0.1, 313)), face(vec(99), 0.6)]);
       const before = await fx.prisma.faceDetection.count();
       const tool = faces.chatTool(fx.treeId, viewer, Buffer.from("chat-question"));
       assert.ok(tool);
@@ -351,5 +367,6 @@ describe("Nhận diện khuôn mặt (DB)", { skip: !dbTestsEnabled }, () => {
     await confirmFirst(await processed([face(vec(61))]), gone);
     await fx.prisma.familyTreePerson.delete({ where: { treeId_personId: { treeId: fx.treeId, personId: gone } } });
     assert.equal(await fx.prisma.faceDetection.count({ where: { personId: gone } }), 0);
+    await fx.prisma.person.delete({ where: { id: gone } });
   });
 });

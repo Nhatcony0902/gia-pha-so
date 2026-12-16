@@ -20,11 +20,6 @@ type Target =
   | { kind: "person"; id: string; label: string }
   | { kind: "relationship"; id: string; label: string };
 
-/**
- * Xóa người hoặc quan hệ (vào bản nháp; xuất bản hoặc được duyệt mới xóa khỏi cây). Nếu có người
- * không còn nối với cây, hỏi giữ họ lại (thành một nhánh riêng trong gia phả) hay xóa cùng
- * (không được khi có người đã liên kết tài khoản). Ảnh hưởng tính trên cây đã chồng bản nháp.
- */
 export function useDeletion(treeId: string, onDeleted?: (target: Target) => void) {
   const client = useQueryClient();
   const notice = useNotifications();
@@ -59,7 +54,6 @@ export function useDeletion(treeId: string, onDeleted?: (target: Target) => void
   });
 
   const request = async (target: Target) => {
-    // Đã có bản nháp mà đang xem Bản gốc: chỉ xóa được từ Bản nháp.
     if (editLock.locked) {
       notice.alert("Không thể xóa", EDIT_LOCK_MESSAGE);
       return;

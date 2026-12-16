@@ -2,7 +2,6 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { getTreeChanges, type TreeChangeFilter } from "./api";
 
-/** Lịch sử thay đổi gia phả theo trang (tải thêm bằng `fetchNextPage`). */
 export function useTreeChanges(
   treeId: string,
   filter: Omit<TreeChangeFilter, "cursor">,

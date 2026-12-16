@@ -26,10 +26,6 @@ type State =
   | { kind: "saved"; response: DraftMutationResponse }
   | { kind: "error"; message: string };
 
-/**
- * Nhập người từ ảnh hoặc PDF gia phả: chọn file, AI đọc và liệt kê người, quan hệ (Task 21), rồi xem
- * lại, sửa và lưu vào cây trong một lần (Task 22). File không được lưu.
- */
 export function ImportFromDocumentDialog({ treeId, onClose }: { treeId: string; onClose: () => void }) {
   const notice = useNotifications();
   const [state, setState] = useState<State>({ kind: "pick" });
@@ -43,7 +39,6 @@ export function ImportFromDocumentDialog({ treeId, onClose }: { treeId: string; 
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  /** Kết quả đọc chưa lưu sẽ mất (đọc lại tốn thêm lượt), nên hỏi trước khi đóng. */
   const leave = async (then: () => void) => {
     if (
       state.kind === "result" &&

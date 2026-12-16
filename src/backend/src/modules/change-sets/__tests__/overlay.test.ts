@@ -11,17 +11,12 @@ import {
 import {
   PROFILE_FIELDS,
   touchedIds,
-  withoutOps,
   type DraftOp,
   type DraftOpBody,
   type EdgeShape,
   type ProfileShape,
 } from "../ops.js";
 
-/**
- * Cây mẫu: cụ Khang là bố ông Thọ. Ông Thọ lấy bà Lan, con là anh Hưng.
- * Ông Tâm đứng riêng (một nhánh khác).
- */
 const person = (id: string, fullName: string, extra: Partial<ProfileShape> = {}): OverlayPerson => ({
   ...(Object.fromEntries(PROFILE_FIELDS.map((field) => [field, null])) as ProfileShape),
   isDeceased: false,
@@ -59,8 +54,8 @@ function tree(overrides: { persons?: OverlayPerson[]; edges?: EdgeShape[]; mappe
     person("tam", "Nguyễn Văn Tâm"),
   ];
   const edges = overrides.edges ?? [
-    edge("e-kt", "PARENT_CHILD", "khang", "tho"),
-    edge("e-tl", "SPOUSE", "lan", "tho"),
+    edge("e-kt", "PARENT_CHILD", "khang", "tho", { birthOrder: 1 }),
+    edge("e-tl", "SPOUSE", "lan", "tho", { marriageOrder: 1 }),
     edge("e-th", "PARENT_CHILD", "tho", "hung", { birthOrder: 1 }),
     edge("e-lh", "PARENT_CHILD", "lan", "hung", { birthOrder: 1 }),
   ];
@@ -71,10 +66,8 @@ function tree(overrides: { persons?: OverlayPerson[]; edges?: EdgeShape[]; mappe
   };
 }
 
-/** Bộ đếm chung để ref và id không trùng giữa các lần soạn. */
 let counter = 0;
 
-/** Soạn liên tiếp các thao tác như người dùng làm trên giao diện. */
 function compose(base: BaseTree, intents: DraftIntent[], start: DraftOp[] = []) {
   let ops = start;
   const created: (string | null)[] = [];
@@ -114,7 +107,6 @@ describe("applyOps: đánh dấu bản nháp", () => {
     assert.ok(result.changes.ops.every((status) => status.state === "OK"));
     assert.equal(result.changes.persons[hoa]?.mark, "ADDED");
     assert.equal(result.changes.persons[next.created[0]!]?.mark, "ADDED");
-    // Con có cả bố và mẹ: hai cạnh mới, cùng thứ tự con.
     const hoaParents = [...result.edges.values()].filter((e) => e.toPersonId === hoa);
     assert.deepEqual(hoaParents.map((e) => e.fromPersonId).sort(), ["lan", "tho"]);
     assert.ok(hoaParents.every((e) => e.birthOrder === 2 && result.changes.relationships[e.id]?.mark === "ADDED"));
@@ -134,6 +126,81 @@ describe("applyOps: đánh dấu bản nháp", () => {
     }
   });
 
+  it("xóa một người con: các anh chị em còn lại được đánh lại liền số và đánh dấu đã sửa", () => {
+    const kids = ["c1", "c2", "c3"];
+    const base = tree({
+      persons: [
+        person("tho", "Lê Đình Thọ"),
+        person("lan", "Nguyễn Thị Lan", { gender: "FEMALE" }),
+        ...kids.map((id) => person(id, `Con ${id}`)),
+      ],
+      edges: [
+        edge("e-tl", "SPOUSE", "lan", "tho", { marriageOrder: 1 }),
+        ...kids.flatMap((id, index) => [
+          edge(`e-t-${id}`, "PARENT_CHILD", "tho", id, { birthOrder: index + 1 }),
+          edge(`e-l-${id}`, "PARENT_CHILD", "lan", id, { birthOrder: index + 1 }),
+        ]),
+      ],
+    });
+    const { ops } = compose(base, [{ kind: "PERSON_DELETE", personId: "c2", mode: null }]);
+    const result = applyOps(base, ops);
+    for (const parent of ["t", "l"]) {
+      assert.equal(result.edges.get(`e-${parent}-c1`)?.birthOrder, 1);
+      assert.equal(result.edges.get(`e-${parent}-c3`)?.birthOrder, 2);
+      assert.equal(result.changes.relationships[`e-${parent}-c1`], undefined);
+      assert.deepEqual(result.changes.relationships[`e-${parent}-c3`], { mark: "MODIFIED", fields: ["birthOrder"] });
+    }
+  });
+
+  it("xóa người vợ thứ 2: người vợ thứ 3 thành thứ 2; thêm vợ mới làm lần thứ 1 thì các cặp cũ lùi xuống", () => {
+    const base = tree({
+      persons: [
+        person("cu", "Lê Đình Cụ"),
+        person("tho", "Lê Đình Thọ"),
+        person("v1", "Vợ một", { gender: "FEMALE" }),
+        person("v2", "Vợ hai", { gender: "FEMALE" }),
+        person("v3", "Vợ ba", { gender: "FEMALE" }),
+      ],
+      edges: [
+        edge("e-ct", "PARENT_CHILD", "cu", "tho", { birthOrder: 1 }),
+        edge("e-1", "SPOUSE", "tho", "v1", { marriageOrder: 1, marriageStatus: "DIVORCED" }),
+        edge("e-2", "SPOUSE", "tho", "v2", { marriageOrder: 2, marriageStatus: "DIVORCED" }),
+        edge("e-3", "SPOUSE", "tho", "v3", { marriageOrder: 3 }),
+      ],
+    });
+    const removed = applyOps(base, compose(base, [{ kind: "PERSON_DELETE", personId: "v2", mode: null }]).ops);
+    assert.equal(removed.edges.get("e-1")?.marriageOrder, 1);
+    assert.equal(removed.edges.get("e-3")?.marriageOrder, 2);
+    assert.deepEqual(removed.changes.relationships["e-3"], { mark: "MODIFIED", fields: ["marriageOrder"] });
+
+    const { ops, created } = compose(base, [
+      { kind: "PERSON_CREATE", person: { fullName: "Vợ mới", gender: "FEMALE", relation: { kind: "SPOUSE", anchorPersonId: "tho", marriageOrder: 1, marriageStatus: "DIVORCED" } } },
+    ]);
+    const added = applyOps(base, ops);
+    const newEdge = [...added.edges.values()].find((e) => e.type === "SPOUSE" && e.toPersonId === created[0]);
+    assert.equal(newEdge?.marriageOrder, 1);
+    assert.deepEqual(
+      ["e-1", "e-2", "e-3"].map((id) => added.edges.get(id)?.marriageOrder),
+      [2, 3, 4],
+    );
+    for (const id of ["e-1", "e-2", "e-3"])
+      assert.deepEqual(added.changes.relationships[id], { mark: "MODIFIED", fields: ["marriageOrder"] });
+  });
+
+  it("cây có sẵn thứ tự chưa liền số: bản xem trước hiện đúng số sau khi ghi", () => {
+    const base = tree({
+      persons: [person("tho", "Lê Đình Thọ"), person("a", "Con A"), person("b", "Con B")],
+      edges: [
+        edge("e-a", "PARENT_CHILD", "tho", "a", { birthOrder: 2 }),
+        edge("e-b", "PARENT_CHILD", "tho", "b"),
+      ],
+    });
+    const result = applyOps(base, []);
+    assert.equal(result.edges.get("e-a")?.birthOrder, 1);
+    assert.equal(result.edges.get("e-b")?.birthOrder, 2);
+    assert.deepEqual(result.changes.relationships["e-a"], { mark: "MODIFIED", fields: ["birthOrder"] });
+  });
+
   it("người làm mốc bị người khác xóa: thao tác không áp dụng được, thao tác dựa trên nó cũng vậy", () => {
     const { ops, created } = compose(tree(), [
       { kind: "PERSON_CREATE", person: { fullName: "Con anh Hưng", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: "hung" } } },
@@ -141,7 +208,6 @@ describe("applyOps: đánh dấu bản nháp", () => {
     const next = compose(tree(), [
       { kind: "PERSON_CREATE", person: { fullName: "Cháu anh Hưng", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: created[0]! } } },
     ], ops);
-    // Trưởng họ đã xóa anh Hưng trong cây thật.
     const later = tree({
       persons: [...tree().persons.values()].filter((p) => p.id !== "hung"),
       edges: [...tree().edges.values()].filter((e) => e.toPersonId !== "hung"),
@@ -211,7 +277,6 @@ describe("applyOps: đánh dấu bản nháp", () => {
       ["tho", "lan", "hung"].map((id) => result.changes.persons[id]?.mark),
       ["REMOVED", "REMOVED", "REMOVED"],
     );
-    // Người khác đã thêm bố cho bà Lan: bà Lan không còn bị tách khi xóa ông Thọ.
     const later = tree({
       persons: [...base.persons.values(), person("bo-lan", "Bố bà Lan")],
       edges: [...base.edges.values(), edge("e-bl", "PARENT_CHILD", "bo-lan", "lan")],
@@ -251,7 +316,6 @@ describe("applyOps: đánh dấu bản nháp", () => {
       persons: [person("tho", "Lê Đình Thọ"), person("lan", "Nguyễn Thị Lan")],
       edges: [edge("e-tl", "SPOUSE", "lan", "tho")],
     });
-    // Hai người chỉ nối với nhau: xóa quan hệ không làm ai "mất gốc" (đều là gốc của mảnh riêng).
     const { ops } = compose(base, [{ kind: "REL_DELETE", relationshipId: "e-tl", mode: "keep" }]);
     const result = applyOps(base, ops);
     assert.equal(result.changes.relationships["e-tl"]?.mark, "REMOVED");
@@ -302,7 +366,6 @@ describe("composeOp: gộp thao tác", () => {
     });
     const { ops } = compose(base, [{ kind: "PERSON_UPDATE", personId: "khang", changes: { isDeceased: false } }]);
     const op = ops[0] as Extract<DraftOp, { kind: "PERSON_UPDATE" }>;
-    // deathDate đang trống nên không tính là thay đổi.
     assert.deepEqual(op.changes, { isDeceased: false, deathPlace: null, burialPlace: null });
   });
 
@@ -375,22 +438,150 @@ describe("tiện ích thao tác", () => {
   it("touchedIds: người và quan hệ có sẵn mà bản nháp đụng tới", () => {
     const { ops, created } = compose(tree(), [
       { kind: "PERSON_CREATE", person: { fullName: "Con", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: "hung" } } },
-      { kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageOrder: 1 } },
+      { kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "DIVORCED" } },
     ]);
     const touched = touchedIds(ops);
     assert.deepEqual([...touched.persons], ["hung"]);
     assert.deepEqual([...touched.relationships], ["e-tl"]);
     assert.ok(created[0]!.startsWith("draft:"));
   });
+});
 
-  it("withoutOps: bỏ thao tác kéo theo thao tác dựa trên người mới", () => {
-    const { ops } = compose(tree(), [
-      { kind: "PERSON_CREATE", person: { fullName: "Con", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: "hung" } } },
+describe("applyOps: xóa quan hệ, quan hệ không còn, người đã liên kết", () => {
+  it("xóa quan hệ bố - con kiểu xóa cùng: những người bị tách ra cũng bị xóa", () => {
+    const base = tree();
+    const { ops } = compose(base, [{ kind: "REL_DELETE", relationshipId: "e-kt", mode: "cascade" }]);
+    const op = ops[0] as Extract<DraftOp, { kind: "REL_DELETE" }>;
+    assert.equal(op.mode, "cascade");
+    assert.deepEqual(op.base.disconnected, ["hung", "lan", "tho"]);
+    const result = applyOps(base, ops);
+    assert.equal(result.changes.ops[0]!.state, "OK");
+    assert.deepEqual([...result.persons.keys()].sort(), ["khang", "tam"]);
+    assert.deepEqual([...result.removedPersons.keys()].sort(), ["hung", "lan", "tho"]);
+    assert.equal(result.edges.size, 0);
+    for (const id of ["e-kt", "e-tl", "e-th", "e-lh"])
+      assert.equal(result.changes.relationships[id]?.mark, "REMOVED");
+    for (const id of ["tho", "lan", "hung"]) assert.equal(result.changes.persons[id]?.mark, "REMOVED");
+    assert.equal(result.changes.persons.khang, undefined);
+  });
+
+  it("xóa quan hệ kiểu giữ lại: chỉ bỏ quan hệ, người vẫn còn", () => {
+    const base = tree();
+    const { ops } = compose(base, [{ kind: "REL_DELETE", relationshipId: "e-kt", mode: "keep" }]);
+    const result = applyOps(base, ops);
+    assert.equal(result.persons.size, 5);
+    assert.deepEqual(Object.keys(result.changes.relationships), ["e-kt"]);
+    assert.deepEqual(result.changes.persons, {});
+  });
+
+  it("xóa quan hệ làm tách người mà không chọn cách xóa thì bị chặn", () => {
+    assert.throws(
+      () => compose(tree(), [{ kind: "REL_DELETE", relationshipId: "e-kt", mode: null }]),
+      (error) => codeOf(error) === "DELETION_MODE_REQUIRED",
+    );
+  });
+
+  it("sửa hoặc xóa quan hệ đã bị người khác xóa: RELATIONSHIP_MISSING", () => {
+    const base = tree();
+    const { ops } = compose(base, [
+      { kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "DIVORCED" } },
     ]);
-    const childId = `draft:${(ops[0] as Extract<DraftOp, { kind: "PERSON_CREATE" }>).ref}`;
-    const more = compose(tree(), [
-      { kind: "PERSON_CREATE", person: { fullName: "Cháu", gender: "MALE", relation: { kind: "CHILD", anchorPersonId: childId } } },
-    ], ops);
-    assert.equal(withoutOps(more.ops, new Set([more.ops[0]!])).length, 0);
+    const removal = compose(base, [{ kind: "REL_DELETE", relationshipId: "e-tl", mode: null }]);
+    assert.equal((removal.ops[0] as Extract<DraftOp, { kind: "REL_DELETE" }>).mode, null);
+    const later = tree({ edges: [...base.edges.values()].filter((e) => e.id !== "e-tl") });
+    for (const draft of [ops, removal.ops]) {
+      const result = applyOps(later, draft);
+      const status = result.changes.ops[0]!;
+      assert.deepEqual([status.state, status.reason], ["STALE", "RELATIONSHIP_MISSING"]);
+      assert.equal(status.message, "Quan hệ này không còn trong gia phả");
+      assert.deepEqual(result.changes.relationships, {});
+    }
+  });
+
+  it("xóa người kiểu xóa cùng mà trong số người bị tách có người đã liên kết tài khoản: DELETION_HAS_MAPPED_PERSON", () => {
+    const base = tree({ mapped: ["hung"] });
+    const { ops } = compose(base, [{ kind: "PERSON_DELETE", personId: "tho", mode: "cascade" }]);
+    const result = applyOps(base, ops);
+    const status = result.changes.ops[0]!;
+    assert.deepEqual([status.state, status.reason], ["STALE", "DELETION_HAS_MAPPED_PERSON"]);
+    assert.equal(result.persons.size, 5);
+    assert.deepEqual(result.changes.persons, {});
+    const kept = compose(base, [{ kind: "PERSON_DELETE", personId: "tho", mode: "keep" }]);
+    const keptResult = applyOps(base, kept.ops);
+    assert.equal(keptResult.changes.ops[0]!.state, "OK");
+    assert.ok(keptResult.persons.has("hung") && !keptResult.persons.has("tho"));
+  });
+
+  it("xóa quan hệ kiểu xóa cùng mà người bị tách đã liên kết tài khoản: cũng không áp dụng được", () => {
+    const base = tree({ mapped: ["lan"] });
+    const { ops } = compose(base, [{ kind: "REL_DELETE", relationshipId: "e-kt", mode: "cascade" }]);
+    const status = applyOps(base, ops).changes.ops[0]!;
+    assert.deepEqual([status.state, status.reason], ["STALE", "DELETION_HAS_MAPPED_PERSON"]);
+  });
+});
+
+describe("composeOp: gộp thao tác sửa quan hệ", () => {
+  it("sửa cùng quan hệ có sẵn hai lần: một thao tác, giá trị gốc lấy từ lần đầu", () => {
+    const base = tree();
+    const first = compose(base, [{ kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "SEPARATED" } }]);
+    const changed = tree({
+      edges: [...base.edges.values()].map((e) => (e.id === "e-tl" ? { ...e, marriageStatus: "DIVORCED" as const } : e)),
+    });
+    const second = compose(
+      changed,
+      [{ kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "UNMARRIED", marriageOrder: 2 } }],
+      first.ops,
+    );
+    assert.equal(second.ops.length, 1);
+    const op = second.ops[0] as Extract<DraftOp, { kind: "REL_UPDATE" }>;
+    assert.equal(op.id, first.ops[0]!.id);
+    assert.deepEqual(op.changes, { marriageStatus: "UNMARRIED", marriageOrder: 2 });
+    assert.deepEqual(op.base, { marriageStatus: "MARRIED", marriageOrder: 1 });
+  });
+
+  it("sửa quan hệ về đúng giá trị gốc thì bỏ trường, hết trường thì bỏ thao tác", () => {
+    const base = tree();
+    const { ops } = compose(base, [
+      { kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "DIVORCED", marriageOrder: 2 } },
+      { kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageStatus: "MARRIED" } },
+    ]);
+    assert.equal(ops.length, 1);
+    const op = ops[0] as Extract<DraftOp, { kind: "REL_UPDATE" }>;
+    assert.deepEqual(op.changes, { marriageOrder: 2 });
+    assert.deepEqual(op.base, { marriageOrder: 1 });
+    const reverted = compose(base, [{ kind: "REL_UPDATE", relationshipId: "e-tl", changes: { marriageOrder: 1 } }], ops);
+    assert.equal(reverted.ops.length, 0);
+  });
+
+  it("sửa quan hệ không có trong bản nháp: RELATIONSHIP_NOT_FOUND", () => {
+    assert.throws(
+      () => compose(tree(), [{ kind: "REL_UPDATE", relationshipId: "khong-co", changes: { birthOrder: 1 } }]),
+      (error) => codeOf(error) === "RELATIONSHIP_NOT_FOUND",
+    );
+  });
+
+  it("sửa quan hệ mới thêm trong bản nháp thì sửa luôn thao tác tạo quan hệ", () => {
+    const base = tree();
+    const { ops, created } = compose(base, [
+      { kind: "REL_CREATE", relationship: { type: "SPOUSE", fromPersonId: "tam", toPersonId: "hung" } },
+    ]);
+    const next = compose(
+      base,
+      [{ kind: "REL_UPDATE", relationshipId: created[0]!, changes: { marriageStatus: "DIVORCED" } }],
+      ops,
+    );
+    assert.equal(next.ops.length, 1);
+    const create = next.ops[0] as Extract<DraftOp, { kind: "REL_CREATE" }>;
+    assert.equal(create.kind, "REL_CREATE");
+    assert.equal(create.id, ops[0]!.id);
+    assert.deepEqual(create.relationship, {
+      type: "SPOUSE",
+      fromPersonId: "tam",
+      toPersonId: "hung",
+      marriageStatus: "DIVORCED",
+    });
+    const result = applyOps(base, next.ops);
+    assert.equal(result.edges.get(created[0]!)?.marriageStatus, "DIVORCED");
+    assert.equal(result.changes.relationships[created[0]!]?.mark, "ADDED");
   });
 });

@@ -25,20 +25,16 @@ const rejectClass = `${iconButton} border-[#e5b5ad] bg-[#fff4f2] text-[#a33d32] 
 const backClass =
   "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink-soft hover:bg-surface-hover hover:text-ink";
 const PREVIEW = 8;
-/** Hỏi trước khi bỏ một ảnh khỏi người đã xác nhận (dùng chung với trang hồ sơ). */
 export const confirmUnassign = (notice: ReturnType<typeof useNotifications>, name: string) =>
   notice.confirm("Bỏ ảnh?", name ? `Ảnh này sẽ không còn được gắn với ${name}.` : "Ảnh này sẽ không còn được gắn với người này.", {
     confirm: "Bỏ ảnh",
   });
 
-/** Bỏ dấu, chữ thường: tìm "nguyen van" ra "Nguyễn Văn". */
 const normalize = (value: string) =>
   value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLocaleLowerCase("vi");
 
-/** Khóa query danh sách khuôn mặt (dùng chung với cột trái của Kho lưu trữ để đếm). */
 export const faceReviewKey = (treeId: string) => [...facesKey(treeId), "review"] as const;
 
-/** `enabled`: tắt cho người ngoài xem gia phả công khai (mục Khuôn mặt chỉ dành cho thành viên). */
 export function useFaceReview(treeId: string, enabled = true) {
   return useQuery({
     queryKey: faceReviewKey(treeId),
@@ -47,12 +43,10 @@ export function useFaceReview(treeId: string, enabled = true) {
   });
 }
 
-/** Mở trình xem ảnh cho danh sách ảnh (theo id ảnh), bắt đầu từ ảnh `start`. */
 function useViewer(treeId: string) {
   const [state, setState] = useState<{
     assets: ArchiveAsset[];
     index: number;
-    /** Khuôn mặt cần chỉ ra trong từng ảnh, theo id ảnh. */
     boxes: Map<string, FaceBox>;
   } | null>(null);
   const viewer = state && (
@@ -76,11 +70,6 @@ function useViewer(treeId: string) {
   };
 }
 
-/**
- * Khuôn mặt trong Kho lưu trữ: "Chưa xác định" (các nhóm mặt, có hoặc chưa có tên gợi ý) và
- * "Đã xác nhận" (theo người; bấm một người để xem ảnh của người đó). Mọi người xem được, chỉ
- * trưởng họ xác nhận và hủy.
- */
 export function FacesPanel({
   treeId,
   tab,
@@ -92,7 +81,6 @@ export function FacesPanel({
   tab: FacesTab;
   personId: string | null;
   onOpenPerson: (personId: string | null) => void;
-  /** Tìm người trong Đã xác nhận. */
   query?: string;
 }) {
   const client = useQueryClient();
@@ -108,7 +96,6 @@ export function FacesPanel({
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const { open, viewer } = useViewer(treeId);
 
-  /** Một thao tác trên các mặt: khóa nút tới khi xong, lỗi thì báo. */
   const run = async (ids: string[], action: () => Promise<unknown>) => {
     setBusy((current) => new Set([...current, ...ids]));
     try {
@@ -122,7 +109,6 @@ export function FacesPanel({
   };
 
   const data = review.data;
-  // Ô tìm ở cột trái (Đã xác nhận): theo tên không dấu hoặc mã số ("12", "#12").
   const keyword = normalize(query.trim().replace(/^#/, ""));
   const people = (data?.people ?? []).filter(
     (group) =>
@@ -134,13 +120,11 @@ export function FacesPanel({
   const openFaces = (faces: FaceReviewItem[], face: FaceReviewItem) => {
     const ids = [...new Set(faces.map((item) => item.image.id))];
     const list = ids.flatMap((id) => assetsById.get(id) ?? []);
-    // Mỗi ảnh một mặt của nhóm (mặt vừa bấm với ảnh của nó).
     const boxes = new Map(faces.map((item) => [item.image.id, item.box]));
     boxes.set(face.image.id, face.box);
     open(list, Math.max(0, list.findIndex((asset) => asset.id === face.image.id)), boxes);
   };
 
-  // Người không còn ảnh nào được xác nhận (vừa bỏ ảnh cuối): quay về danh sách.
   const gone = Boolean(tab === "people" && personId && data && !data.people.some((item) => item.person.id === personId));
   useEffect(() => {
     if (gone) onOpenPerson(null);
@@ -237,7 +221,6 @@ function GroupCard({
   const more = group.faces.length - shown.length;
   const name = persons.find((person) => person.id === chosen)?.fullName ?? group.suggested?.fullName ?? "";
   return (
-    // Một cột co được (minmax(0,1fr)): tên dài trong ô chọn người không đẩy thẻ rộng ra.
     <li className={`${surfaceCardClass} grid min-w-0 grid-cols-1 content-start gap-3 p-4`} aria-busy={busy}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {shown.map((face) => (
@@ -307,7 +290,6 @@ function PersonCard({ group, onOpen }: { group: FacePersonGroup; onOpen: () => v
   );
 }
 
-/** Ảnh của một người đã xác nhận. Trưởng họ hủy được nhận diện từng ảnh. */
 function PersonPhotos({
   treeId,
   personId,

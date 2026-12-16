@@ -30,7 +30,7 @@ describe("classifyFaces: một mặt", () => {
   });
   it("hai người sát điểm thì không chắc chắn", () => {
     const [decision] = classifyFaces([[{ personId: "a", score: 0.7 }, { personId: "b", score: 0.68 }]], T);
-    assert.equal(decision!.status === "SUGGESTED" && decision.confident, false);
+    assert.deepEqual(decision, { status: "SUGGESTED", suggestedPersonId: "a", score: 0.7, confident: false });
   });
   it("nhiều mẫu của cùng một người chỉ tính điểm cao nhất", () => {
     const [decision] = classifyFaces(
@@ -101,27 +101,30 @@ describe("thresholdsFromEnv", () => {
     assert.equal(t.confident, 0.6);
   });
   it("ngưỡng gợi ý lớn hơn ngưỡng chắc chắn là lỗi", () => {
-    assert.throws(() => thresholdsFromEnv({ FACE_SUGGEST_THRESHOLD: "0.6", FACE_CONFIDENT_THRESHOLD: "0.5" }));
+    assert.throws(
+      () => thresholdsFromEnv({ FACE_SUGGEST_THRESHOLD: "0.6", FACE_CONFIDENT_THRESHOLD: "0.5" }),
+      /FACE_SUGGEST_THRESHOLD phải nhỏ hơn hoặc bằng FACE_CONFIDENT_THRESHOLD/,
+    );
   });
   it("giá trị không phải số là lỗi", () => {
     assert.throws(() => thresholdsFromEnv({ FACE_SUGGEST_THRESHOLD: "cao" }), /không phải số/);
   });
   it("ngưỡng ngoài (0, 1) là lỗi", () => {
-    assert.throws(() => thresholdsFromEnv({ FACE_CONFIDENT_THRESHOLD: "1.2" }));
+    assert.throws(() => thresholdsFromEnv({ FACE_CONFIDENT_THRESHOLD: "1.2" }), /Ngưỡng khuôn mặt phải nằm trong \(0, 1\)/);
   });
 });
 
 describe("clusterFaces", () => {
   it("gom theo bắc cầu, nhóm lớn trước, mặt lẻ ở cuối", () => {
     const clusters = clusterFaces(
-      ["f1", "f2", "f3", "f4", "f5"],
+      ["f1", "f2", "f3", "f4", "f5", "f6"],
       [
         ["f1", "f3"],
         ["f3", "f5"],
         ["f2", "f4"],
       ],
     );
-    assert.deepEqual(clusters, [["f1", "f3", "f5"], ["f2", "f4"]]);
+    assert.deepEqual(clusters, [["f1", "f3", "f5"], ["f2", "f4"], ["f6"]]);
   });
   it("không có cặp nào thì mỗi mặt một nhóm", () => {
     assert.deepEqual(clusterFaces(["a", "b"], []), [["a"], ["b"]]);

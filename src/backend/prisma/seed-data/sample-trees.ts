@@ -1,9 +1,3 @@
-/**
- * Cây mẫu A, B, C của bộ test case thủ công (docs/test-cases/lib/overview.mjs, sheet 00_Overview):
- * đúng tên, số người, mã #1–#12, quan hệ và tài khoản TK-* như workbook để tester không phải tự
- * dựng dữ liệu. Không thêm lời mời, bản nháp, yêu cầu duyệt vào các cây này: nhiều case bắt đầu
- * từ trạng thái "chưa có gì" (ví dụ chỉ có đúng một thông báo lời mời sau khi trưởng họ mời).
- */
 import type { PersonPrivacyField } from "@family-tree/shared-types/person";
 import { ensureTreePerson } from "../../src/modules/access/person-code.js";
 import {
@@ -28,7 +22,6 @@ export const TREE_A = { id: "seed-tree-mau-a", key: "mau-a" };
 export const TREE_B = { id: "seed-tree-mau-b", key: "mau-b" };
 export const TREE_C = { id: "seed-tree-mau-c", key: "mau-c" };
 
-/** Id hồ sơ Cây mẫu A theo mã #n trong workbook. */
 export const A = {
   an: "seed-a-01-an",
   hoa: "seed-a-02-hoa",
@@ -49,7 +42,6 @@ export const B = { tam: "seed-b-tam", son: "seed-b-son" } as const;
 const HAI_HAU = "Xã Hải Anh, Hải Hậu, Nam Định";
 const CONTACT: PersonPrivacyField[] = ["phone", "address"];
 
-/** Đúng thứ tự #1–#12 (mã cấp theo thứ tự thêm vào cây). */
 export const treeAPeople: PersonSpec[] = [
   {
     id: A.an,
@@ -133,7 +125,6 @@ export const treeAPeople: PersonSpec[] = [
   { id: A.khoi, name: "Nguyễn Minh Khôi", gender: "MALE", birth: "2002", occupation: "Sinh viên" },
   { id: A.ngoc, name: "Nguyễn Thị Ngọc", gender: "FEMALE", birth: "2005" },
   { id: A.phuc, name: "Nguyễn Văn Phúc", gender: "MALE", birth: "2008" },
-  // Nhánh riêng, không nối với ai. Chỉ có trường bắt buộc và năm sinh.
   { id: A.quang, name: "Trần Văn Quang", gender: "MALE", birth: "1960" },
 ];
 
@@ -150,7 +141,6 @@ export const treeASpouses: SpouseLink[] = [
   { a: A.cuong, b: A.mai },
 ];
 
-/** Cây mẫu B: Lê Văn Tâm, Lê Thị Hoa (cùng hồ sơ #2 Cây A), Lê Văn Sơn. */
 export const treeBPeople: PersonSpec[] = [
   {
     id: B.tam,
@@ -159,7 +149,6 @@ export const treeBPeople: PersonSpec[] = [
     birth: "1900",
     hometown: "Ý Yên, Nam Định",
     occupation: "Thợ rèn",
-    // Sinh 1900: phải đã mất (tuổi thọ tối đa mặc định 120). Không rõ ngày mất.
     death: {},
   },
   { id: B.son, name: "Lê Văn Sơn", gender: "MALE", birth: "1930", hometown: "Ý Yên, Nam Định" },
@@ -198,14 +187,11 @@ export async function seedSampleTrees(env: SeedEnv) {
   await upsertParentLinks(prisma, TREE_A, treeAParents);
   await upsertSpouseLinks(prisma, TREE_A, treeASpouses);
 
-  // Cây B: Tâm (#1), Hoa (#2, cùng hồ sơ với Cây A), Sơn (#3).
   await upsertPerson(prisma, TREE_B.id, treeBPeople[0]!);
-  // Cùng một hồ sơ với #2 Cây A, không tạo bản sao.
   await ensureTreePerson(prisma, TREE_B.id, A.hoa);
   await upsertPerson(prisma, TREE_B.id, treeBPeople[1]!);
   await upsertParentLinks(prisma, TREE_B, treeBParents);
 
-  // TK-MEMBER: liên kết #6, được giao nhánh #6.
   await upsertMembership(prisma, {
     treeId: TREE_A.id,
     userId: U.member,
@@ -215,10 +201,8 @@ export async function seedSampleTrees(env: SeedEnv) {
   });
   await upsertGrant(prisma, { treeId: TREE_A.id, userId: U.member, personId: A.cuong, grantedById: U.owner });
   await mirrorProfileOf(prisma, U.member, A.cuong);
-  // TK-DELEGATE: khách, quản lý nhánh #8.
   await upsertMembership(prisma, { treeId: TREE_A.id, userId: U.delegate, role: "GUEST", joinedAt: addDays(now, -34) });
   await upsertGrant(prisma, { treeId: TREE_A.id, userId: U.delegate, personId: A.duc, grantedById: U.owner });
-  // TK-GUEST: khách, không nhánh, không tạo sự kiện, không đóng góp kho.
   await upsertMembership(prisma, {
     treeId: TREE_A.id,
     userId: U.guest,

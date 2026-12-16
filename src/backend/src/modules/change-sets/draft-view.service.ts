@@ -36,11 +36,6 @@ const structureForbidden = () =>
 
 const emptyDry: DryRun = { stale: new Map(), errors: new Map(), violations: [] };
 
-/**
- * Xem gia phả ở chế độ bản nháp: cây, danh sách, hồ sơ và ảnh hưởng khi xóa, tính trên cây hiện
- * tại đã chồng bản nháp. Mặc định là bản nháp của chính người xem; trưởng họ xem được bản nháp
- * người khác đã gửi duyệt (`changeSetId`).
- */
 @Injectable()
 export class DraftViewService {
   constructor(
@@ -71,7 +66,6 @@ export class DraftViewService {
     const summary = changeSet ? await this.drafts.summary(changeSet, ops, base, dry) : null;
     const readOnly = Boolean(changeSet && (changeSet.authorId !== userId || changeSet.status === "PENDING"));
     const viewAccess = overlayAccess(access, overlay);
-    /** Người mới trong bản nháp: người xem (tác giả hoặc trưởng họ) luôn thấy đủ. */
     const canSee = (id: string) => isDraftId(id) || access.canEditProfile(id);
     const visible = (person: OverlayPerson) => visibleProfile(person, canSee(person.id));
     return { access, viewAccess, overlay, base, summary, readOnly, canSee, visible };
@@ -132,7 +126,6 @@ export class DraftViewService {
       : await this.trees.person(treeId, personId, userId);
     const canSee = view.canSee(personId);
     const profile = view.visible(raw);
-    // Người sẽ xóa: vẫn hiện các quan hệ sẽ mất cùng họ.
     const persons = removed ? new Map([...overlay.persons, ...overlay.removedPersons]) : overlay.persons;
     const edges = removed ? [...overlay.edges.values(), ...overlay.removedEdges.values()] : overlay.edges.values();
     const { parents, partnerFamilies } = familiesOf(personId, persons, edges, (person) =>
@@ -162,7 +155,6 @@ export class DraftViewService {
       address: value("address"),
       addressLocation: (profile.addressLocation as PersonSidebarDetail["addressLocation"]) ?? null,
       biography: value("biography"),
-      biographyAiGenerated: Boolean(value("biography")) && Boolean(profile.biographyAiGenerated),
       notes: value("notes"),
       burialPlace: value("burialPlace"),
       parents,
@@ -189,7 +181,6 @@ export class DraftViewService {
     };
   }
 
-  /** Ảnh hưởng khi xóa một người, tính trên cây đã chồng bản nháp. */
   async personDeletionImpact(treeId: string, personId: string, userId: string): Promise<DeletionImpact> {
     const view = await this.context(treeId, userId);
     const access = view.viewAccess;
@@ -205,7 +196,6 @@ export class DraftViewService {
     });
   }
 
-  /** Ảnh hưởng khi xóa một quan hệ, tính trên cây đã chồng bản nháp. */
   async relationshipDeletionImpact(
     treeId: string,
     relationshipId: string,

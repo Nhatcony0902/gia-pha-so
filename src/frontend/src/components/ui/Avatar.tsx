@@ -15,10 +15,6 @@ const sizeClass = {
 
 export type AvatarSize = keyof typeof sizeClass;
 
-/**
- * Màu cho tài khoản (không có giới tính): màu chủ đạo của theme. Dùng biến CSS nên không qua
- * `tint` (chỉ nhận mã hex); color-mix 18% với trắng cho cùng kết quả với tint(màu, 0.82).
- */
 const ACCOUNT_STYLE: CSSProperties = {
   background: "color-mix(in srgb, var(--color-focus) 18%, white)",
   color: "var(--color-focus)",
@@ -33,15 +29,10 @@ export const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
-/**
- * Kiểu ảnh đại diện mặc định của mọi màn hình, lấy theo thẻ trên sơ đồ cây: nền nhạt và chữ cái
- * đầu theo màu giới tính (màu trong cài đặt sơ đồ), không viền; người đã mất thì ngả xám.
- */
 export function avatarStyle(color: string): CSSProperties {
   return { background: tint(color, 0.82), color };
 }
 
-/** Ảnh đại diện tròn; không có ảnh thì hiện chữ cái đầu (họ tên: hai chữ cuối). */
 export function Avatar({
   name,
   src,
@@ -53,12 +44,10 @@ export function Avatar({
 }: {
   name: string;
   src?: string | null | undefined;
-  /** Người trong gia phả. Không có (tài khoản) thì dùng màu chủ đạo. */
   gender?: Gender | undefined;
   deceased?: boolean | undefined;
   size?: AvatarSize;
   className?: string;
-  /** Lớp phủ trong vòng tròn, ví dụ nút đổi ảnh. */
   children?: ReactNode;
 }) {
   const { colors } = useDiagramPreferences().preferences;

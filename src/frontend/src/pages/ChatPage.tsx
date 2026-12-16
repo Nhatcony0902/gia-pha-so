@@ -29,16 +29,9 @@ import {
 const routeStateClass =
   "grid min-h-[calc(100dvh-var(--app-header-h))] place-content-center justify-items-center gap-[0.8rem] bg-surface-page p-4 text-center text-ink [&>h1]:m-0 [&>p]:m-0";
 
-/**
- * Trang Hỏi đáp AI. Cuộc trò chuyện nằm trong phiên chat dùng chung với bong bóng chat nổi, nên đang
- * hỏi ở bong bóng rồi mở trang này thì vẫn thấy đúng cuộc đó. Đường dẫn theo phiên: `?c=` là cuộc
- * đang mở, `?about=` là người / sự kiện đang hỏi về (nút "Hỏi AI").
- */
 export function ChatPage() {
   const session = useChatSession();
-  // Phiên chat luôn có trên /trees/{id}/… (ChatSessionHost trong khung ứng dụng).
   if (!session) return null;
-  // Đổi gia phả ngay trên trang này thì phiên mới, chạy lại bước vào trang.
   return <ChatView key={session.treeId} session={session} />;
 }
 
@@ -55,9 +48,6 @@ function ChatView({ session }: { session: ChatSession }) {
     enabled: Boolean(treeId),
   });
 
-  // Vào trang: đường dẫn → phiên, một lần. ?c= mở cuộc đó; ?about= (từ nút "Hỏi AI") bắt đầu cuộc
-  // mới về đối tượng đó; không có gì thì giữ cuộc đang mở của phiên (ví dụ từ bong bóng chat),
-  // chưa có thì mở cuộc gần nhất.
   const [entered, setEntered] = useState(false);
   const entry = useRef({ session, params, notice });
   useEffect(() => {
@@ -71,7 +61,6 @@ function ChatView({ session }: { session: ChatSession }) {
       void s.openConversation(requested).then((ok) => {
         if (!ok)
           n.toast("Không mở được cuộc trò chuyện này, có thể nó đã bị xóa.", "warning");
-        // Tải lại trang khi đang hỏi về một người: giữ ngữ cảnh.
         else if (about) s.setAbout(about);
       });
     } else if (about) {
@@ -80,10 +69,8 @@ function ChatView({ session }: { session: ChatSession }) {
     } else s.ensureReady();
   }, []);
 
-  // Đường dẫn luôn theo phiên, để tải lại trang vẫn đúng cuộc và đúng ngữ cảnh. Thay thế, không thêm lịch sử.
   const aboutValue = session.about ? aboutParam(session.about) : null;
   useEffect(() => {
-    // Đang mở một cuộc thì chờ xong, không xóa ?c= trong lúc tải.
     if (!entered || !session.ready || chat.loading) return;
     const conversationId = chat.conversationId ?? null;
     if (params.get("c") === conversationId && params.get(ABOUT_PARAM) === aboutValue) return;
@@ -100,7 +87,6 @@ function ChatView({ session }: { session: ChatSession }) {
     );
   }, [entered, session.ready, chat.loading, chat.conversationId, aboutValue, params, setParams]);
 
-  // Câu đầu của cuộc mới vừa được lưu (sự kiện start): hiện ngay trong danh sách, không chờ trả lời xong.
   const listed = conversations.data?.conversations;
   useEffect(() => {
     if (

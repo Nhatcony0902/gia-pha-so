@@ -11,8 +11,6 @@ import type {
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
 
-/** Đánh dấu bản nháp trên cây, danh sách và hồ sơ. Hàm thuần để kiểm thử. */
-
 export type DraftGraphData = DraftGraphResponse;
 export type DraftPersonsData = DraftPersonListResponse;
 export type DraftPersonData = DraftPersonDetail;
@@ -30,7 +28,6 @@ export const markLabel: Record<DraftMark, string> = {
   REMOVED: "Sẽ xóa",
 };
 
-/** Màu nhãn và viền: Mới xanh lá, Đã sửa cam, Sẽ xóa đỏ. */
 export const markTone: Record<DraftMark, { badge: string; border: string; stroke: string }> = {
   ADDED: { badge: "border-[#9fd2b0] bg-[#e5f5ea] text-[#22683d]", border: "border-[#2f8f57]", stroke: "#2f8f57" },
   MODIFIED: { badge: "border-[#ecc98a] bg-[#fff2dc] text-[#8a5a12]", border: "border-[#d08a1a]", stroke: "#d08a1a" },
@@ -39,7 +36,6 @@ export const markTone: Record<DraftMark, { badge: string; border: string; stroke
 
 export type OpProblem = "CONFLICT" | "STALE";
 
-/** Người hoặc quan hệ có thao tác bị xung đột hay không còn ghi được. */
 export function problemsById(ops: readonly DraftOpStatus[]) {
   const result = new Map<string, OpProblem>();
   for (const op of ops) {
@@ -50,15 +46,8 @@ export function problemsById(ops: readonly DraftOpStatus[]) {
   return result;
 }
 
-/** Thứ tự ưu tiên khi một nét vẽ ứng với nhiều quan hệ: Sẽ xóa, Mới, Đã sửa. */
 const MARK_ORDER: DraftMark[] = ["REMOVED", "ADDED", "MODIFIED"];
 
-/**
- * Đánh dấu của một nét vẽ trên sơ đồ cây, từ những người nó nối:
- * - "pair": đường vợ chồng giữa hai người.
- * - "family": đường từ bố/mẹ xuống con (2 id: một bố/mẹ và con; 3 id: hai bố mẹ và con).
- * Đường thân chung của một nhà (nhiều con) không đánh dấu.
- */
 export function edgeMark(
   kind: string | undefined,
   personIds: readonly string[],
@@ -86,7 +75,6 @@ export function edgeMark(
   return MARK_ORDER.find((mark) => marks.includes(mark)) ?? null;
 }
 
-/** Số thay đổi theo trạng thái, cho thanh bản nháp. */
 export function opCounts(ops: readonly DraftOpStatus[]) {
   return {
     total: ops.length,

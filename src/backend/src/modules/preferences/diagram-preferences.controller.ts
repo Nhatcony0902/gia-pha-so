@@ -5,10 +5,6 @@ import { DiagramPreferencesService } from "./diagram-preferences.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/**
- * Cài đặt sơ đồ gia phả của tài khoản đang đăng nhập. PUT nhận toàn bộ cài đặt và trả lại bản đã lưu.
- * Nội dung được kiểm tra ở service bằng validateDiagramPreferences (dùng chung với frontend).
- */
 @Controller("me/diagram-preferences")
 @UseGuards(JwtAuthGuard)
 export class DiagramPreferencesController {

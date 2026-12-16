@@ -19,7 +19,6 @@ import { KinshipService } from "./kinship.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/** Bộ xưng hô của tài khoản đang đăng nhập. Mọi thao tác trả lại toàn bộ cài đặt. */
 @Controller("me/kinship")
 @UseGuards(JwtAuthGuard)
 export class KinshipController {

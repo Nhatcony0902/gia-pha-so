@@ -3,7 +3,6 @@ import type { EvalQuestion } from "./questions.js";
 const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Khớp nguyên cụm từ, không phân biệt hoa thường, phải đúng dấu: "cô" không khớp "có" hay "côn". */
 export function containsPhrase(text: string, phrase: string) {
   const pattern = new RegExp(
     `(?<!\\p{L})${escapeRegExp(phrase.normalize("NFC").toLowerCase())}(?!\\p{L})`,

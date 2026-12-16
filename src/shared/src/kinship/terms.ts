@@ -10,20 +10,14 @@ export const KINSHIP_TERM_MAX_LENGTH = 30;
 export const KINSHIP_RULE_NAME_MAX_LENGTH = 60;
 export const KINSHIP_RULES_PER_USER = 10;
 
-/** Từ mặc định của một khóa khi bộ xưng hô không tự đặt: từ chuẩn, không phụ thuộc từ nào khác. */
 export function defaultKinshipTerm(key: KinshipKey): string {
   return KINSHIP_CATALOG[key].base;
 }
 
-/** Từ gọi của một khóa theo bộ xưng hô: từ đã đặt, không có thì lấy mặc định. */
 export function kinshipTerm(overrides: KinshipOverrides, key: KinshipKey): string {
   return overrides[key] ?? defaultKinshipTerm(key);
 }
 
-/**
- * Nhãn cho kết quả xưng hô. Nhiều khóa nghĩa là không chắc (chưa rõ ai lớn hơn, chưa rõ giới tính),
- * khi đó ghép các từ khác nhau bằng "/", ví dụ "bác/chú".
- */
 export function kinshipLabel(
   overrides: KinshipOverrides,
   keys: readonly KinshipKey[],
@@ -43,18 +37,12 @@ const directKeys: Record<DirectRole, [KinshipKey, KinshipKey]> = {
   SPOUSE: ["HUSBAND", "WIFE"],
 };
 
-/** Từ trung tính cho người có giới tính "Khác": không dùng chữ phân biệt giới tính. */
 const neutralRoleTerm: Record<DirectRole, string> = {
   PARENT: "phụ huynh",
   CHILD: "con",
   SPOUSE: "bạn đời",
 };
 
-/**
- * Từ chỉ vai trò trực tiếp so với một người bất kỳ (không cần "tôi"):
- * "bố" của X, "con gái" của X. Giới tính "Khác" dùng từ trung tính (phụ huynh, con, bạn đời).
- * Chưa biết người cụ thể (UNKNOWN, dùng làm tiêu đề chung) thì ghép hai từ, riêng con là "con".
- */
 export function directRoleTerm(
   overrides: KinshipOverrides,
   role: DirectRole,
@@ -70,7 +58,6 @@ export function directRoleTerm(
 
 export type MarriageStatusValue = "UNMARRIED" | "MARRIED" | "SEPARATED" | "DIVORCED";
 
-/** Tên trạng thái của một cặp: "Chưa kết hôn", "Kết hôn", "Ly thân", "Ly hôn". */
 export const marriageStatusLabel: Record<MarriageStatusValue, string> = {
   UNMARRIED: "Chưa kết hôn",
   MARRIED: "Kết hôn",
@@ -78,10 +65,6 @@ export const marriageStatusLabel: Record<MarriageStatusValue, string> = {
   DIVORCED: "Ly hôn",
 };
 
-/**
- * Nhãn của một người thân trực tiếp: "Bố nuôi", "Vợ", "Chồng cũ" (ly hôn), "Vợ · ly thân",
- * "Bạn đời" (chưa kết hôn, hoặc giới tính Khác), "Con gái". `Role` trả từ vai trò đã viết hoa.
- */
 export function directRelativeLabel(
   Role: (role: DirectRole, gender: KinshipGender) => string,
   role: DirectRole,
@@ -97,7 +80,6 @@ export function directRelativeLabel(
   return base;
 }
 
-/** "Bố/mẹ – con", "Vợ chồng": tên loại quan hệ hiển thị trong form và danh sách quan hệ. */
 export function relationshipTypeLabel(
   overrides: KinshipOverrides,
   type: "PARENT_CHILD" | "SPOUSE",
@@ -113,7 +95,6 @@ export type OverridesValidation =
   | { ok: true; value: KinshipOverrides }
   | { ok: false; error: string };
 
-/** Gộp khoảng trắng, bỏ ký tự điều khiển. */
 const cleanTerm = (value: string) =>
   value
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, "")
@@ -121,10 +102,6 @@ const cleanTerm = (value: string) =>
     .trim()
     .normalize("NFC");
 
-/**
- * Kiểm tra và chuẩn hóa bảng từ do người dùng gửi lên. Chỉ giữ khóa đã biết,
- * và bỏ các từ trùng với mặc định để bộ xưng hô chỉ lưu phần khác chuẩn.
- */
 export function validateKinshipOverrides(input: unknown): OverridesValidation {
   if (typeof input !== "object" || input === null || Array.isArray(input))
     return { ok: false, error: "Bảng xưng hô phải là một đối tượng." };
@@ -153,7 +130,6 @@ export function validateKinshipOverrides(input: unknown): OverridesValidation {
   return { ok: true, value };
 }
 
-/** Tên bộ xưng hô: bỏ ký tự điều khiển, 1–60 ký tự. */
 export function cleanKinshipRuleName(input: unknown): string | null {
   if (typeof input !== "string") return null;
   const name = cleanTerm(input);

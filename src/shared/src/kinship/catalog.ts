@@ -1,9 +1,3 @@
-/**
- * Danh mục quan hệ xưng hô, tính từ "tôi" (hồ sơ gắn với tài khoản).
- * Khóa không phụ thuộc vùng miền. Từ gọi chuẩn là cách gọi miền Bắc (BASE_TERMS),
- * một bộ xưng hô (preset hoặc rule của người dùng) chỉ lưu những từ khác chuẩn.
- */
-
 export const KINSHIP_GROUPS = [
   { id: "direct", label: "Gia đình" },
   { id: "siblings", label: "Anh chị em" },
@@ -19,14 +13,11 @@ export type KinshipGroupId = (typeof KINSHIP_GROUPS)[number]["id"];
 
 type Entry = {
   group: KinshipGroupId;
-  /** Mô tả quan hệ, hiện trong bảng thuật ngữ. */
   description: string;
-  /** Từ gọi chuẩn (miền Bắc). */
   base: string;
 };
 
 const entries = {
-  // Gia đình. SELF: chính người xem (nhãn trên cây, cột "Bạn gọi là", chatbot gọi người hỏi).
   SELF: { group: "direct", description: "Tôi", base: "tôi" },
   FATHER: { group: "direct", description: "Bố", base: "bố" },
   MOTHER: { group: "direct", description: "Mẹ", base: "mẹ" },
@@ -38,7 +29,6 @@ const entries = {
   STEPMOTHER: { group: "direct", description: "Vợ của bố, không phải mẹ", base: "mẹ kế" },
   STEPCHILD: { group: "direct", description: "Con riêng của vợ / chồng", base: "con riêng" },
 
-  // Anh chị em
   OLDER_BROTHER: { group: "siblings", description: "Anh trai", base: "anh" },
   OLDER_SISTER: { group: "siblings", description: "Chị gái", base: "chị" },
   YOUNGER_BROTHER: { group: "siblings", description: "Em trai", base: "em trai" },
@@ -51,7 +41,6 @@ const entries = {
   NIBLING_WIFE: { group: "siblings", description: "Vợ của cháu (con của anh chị em)", base: "cháu dâu" },
   NIBLING_HUSBAND: { group: "siblings", description: "Chồng của cháu (con của anh chị em)", base: "cháu rể" },
 
-  // Ông bà, tổ tiên
   PATERNAL_GRANDFATHER: { group: "ancestors", description: "Bố của bố", base: "ông nội" },
   PATERNAL_GRANDMOTHER: { group: "ancestors", description: "Mẹ của bố", base: "bà nội" },
   MATERNAL_GRANDFATHER: { group: "ancestors", description: "Bố của mẹ", base: "ông ngoại" },
@@ -64,7 +53,6 @@ const entries = {
   GREAT_GREAT_GRANDMOTHER: { group: "ancestors", description: "Đời trên cụ (4 đời), nữ", base: "kỵ" },
   ANCESTOR: { group: "ancestors", description: "Từ 5 đời trở lên", base: "tổ tiên" },
 
-  // Bên nội
   FATHER_OLDER_BROTHER: { group: "paternal", description: "Anh trai của bố", base: "bác" },
   FATHER_OLDER_BROTHER_WIFE: { group: "paternal", description: "Vợ của anh trai bố", base: "bác" },
   FATHER_YOUNGER_BROTHER: { group: "paternal", description: "Em trai của bố", base: "chú" },
@@ -74,7 +62,6 @@ const entries = {
   FATHER_YOUNGER_SISTER: { group: "paternal", description: "Em gái của bố", base: "cô" },
   FATHER_YOUNGER_SISTER_HUSBAND: { group: "paternal", description: "Chồng của em gái bố", base: "chú" },
 
-  // Bên ngoại
   MOTHER_OLDER_BROTHER: { group: "maternal", description: "Anh trai của mẹ", base: "bác" },
   MOTHER_OLDER_BROTHER_WIFE: { group: "maternal", description: "Vợ của anh trai mẹ", base: "bác" },
   MOTHER_YOUNGER_BROTHER: { group: "maternal", description: "Em trai của mẹ", base: "cậu" },
@@ -84,13 +71,11 @@ const entries = {
   MOTHER_YOUNGER_SISTER: { group: "maternal", description: "Em gái của mẹ", base: "dì" },
   MOTHER_YOUNGER_SISTER_HUSBAND: { group: "maternal", description: "Chồng của em gái mẹ", base: "dượng" },
 
-  // Anh chị em họ: thứ bậc theo vai của nhánh, không theo tuổi
   COUSIN_OLDER_MALE: { group: "cousins", description: "Con trai nhánh trên (con của bác)", base: "anh họ" },
   COUSIN_OLDER_FEMALE: { group: "cousins", description: "Con gái nhánh trên (con của bác)", base: "chị họ" },
   COUSIN_YOUNGER_MALE: { group: "cousins", description: "Con trai nhánh dưới (con của chú, cô, cậu, dì)", base: "em họ" },
   COUSIN_YOUNGER_FEMALE: { group: "cousins", description: "Con gái nhánh dưới (con của chú, cô, cậu, dì)", base: "em họ" },
 
-  // Con cháu
   SON_WIFE: { group: "descendants", description: "Vợ của con trai", base: "con dâu" },
   DAUGHTER_HUSBAND: { group: "descendants", description: "Chồng của con gái", base: "con rể" },
   SON_CHILD: { group: "descendants", description: "Con của con trai", base: "cháu nội" },
@@ -101,7 +86,6 @@ const entries = {
   GREAT_GREAT_GRANDCHILD: { group: "descendants", description: "Con của chắt (4 đời)", base: "chút" },
   DESCENDANT: { group: "descendants", description: "Từ 5 đời trở xuống", base: "chít" },
 
-  // Bên vợ / chồng
   HUSBAND_FATHER: { group: "in-laws", description: "Bố của chồng", base: "bố chồng" },
   HUSBAND_MOTHER: { group: "in-laws", description: "Mẹ của chồng", base: "mẹ chồng" },
   WIFE_FATHER: { group: "in-laws", description: "Bố của vợ", base: "bố vợ" },
@@ -124,10 +108,6 @@ export const KINSHIP_KEYS = Object.keys(entries) as KinshipKey[];
 export const isKinshipKey = (value: unknown): value is KinshipKey =>
   typeof value === "string" && Object.prototype.hasOwnProperty.call(entries, value);
 
-/**
- * Mỗi từ gọi độc lập: đổi một từ (ví dụ "bố" thành "ba") không làm đổi từ nào khác
- * ("bố chồng", "bố dượng" giữ nguyên). Bộ có sẵn muốn đổi theo thì tự ghi từng từ trong overrides.
- */
 export type KinshipOverrides = Partial<Record<KinshipKey, string>>;
 
 export const KINSHIP_PRESETS = [

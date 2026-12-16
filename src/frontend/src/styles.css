@@ -30,13 +30,8 @@
   --color-status-danger: #ed806d;
   --color-status-pending: #d7a95d;
 
-  /* Chữ đậm trên nền accent (nút chính). */
   --color-on-accent: #182b27;
 
-  /*
-   * Thang màu trung tính theo tông của theme: nền, viền, chữ phụ. Thay cho bảng neutral mặc định
-   * của Tailwind. Dùng thay mã hex viết cứng để đổi theme thì mọi chỗ đổi theo.
-   */
   --color-neutral-*: initial;
   --color-neutral-25: #f8faf9;
   --color-neutral-50: #f4f7f5;
@@ -59,7 +54,6 @@
   --color-neutral-900: #4b5852;
   --color-neutral-950: #3a4540;
 
-  /* Tông thương hiệu đậm hơn thang trung tính: nền thông báo chưa đọc, vòng chọn, chữ nhấn. */
   --color-brand-50: #edf6f1;
   --color-brand-100: #e2f0e8;
   --color-brand-200: #cfe3d9;
@@ -71,12 +65,6 @@
   --radius-pill: 9999px;
 }
 
-/*
- * Theme "Xanh dương + vàng" (ocean-gold): ghi đè các token tông xanh rêu ở @theme, giữ nguyên
- * accent vàng và màu trạng thái. Sinh từ bộ mặc định: cùng độ sáng, tông 212°, bão hoà cao hơn;
- * độ tương phản chữ/nền bằng hoặc cao hơn bộ mặc định. Theme mặc định (forest-gold) không cần
- * khối riêng. `data-theme` đặt trên <html> (xem index.html và ThemeProvider).
- */
 :root[data-theme="ocean-gold"] {
   --color-ink: #10243b;
   --color-ink-strong: #203650;
@@ -122,10 +110,6 @@
   --color-brand-800: #224267;
 }
 
-/*
- * Khung ứng dụng (AppLayout): thanh trên cao 4rem cho khách và màn hình hẹp,
- * sidebar trái cho người đã đăng nhập từ 901px. Các trang tính chiều cao theo biến này.
- */
 :root {
   --app-header-h: 4rem;
   --app-sidebar-w: 0rem;
@@ -183,7 +167,6 @@
   border-color: var(--color-neutral-400);
 }
 
-/* Cụm nút nằm ngang: vạch ngăn giữa các nút là viền phải thay cho viền dưới. */
 .react-flow__controls.horizontal .react-flow__controls-button {
   border-bottom: none;
   border-right: 1px solid var(--color-neutral-400);
@@ -193,7 +176,6 @@
   border-right: none;
 }
 
-/* Nút bật/tắt (Tập trung): đang bật thì tô màu nhấn; chưa dùng được thì mờ đi. */
 .react-flow__controls-button[aria-pressed="true"],
 .react-flow__controls-button[aria-pressed="true"]:hover {
   background: var(--color-focus);
@@ -250,7 +232,6 @@
   opacity: 1;
 }
 
-/* Ghim vị trí dòng họ trên bản đồ (Leaflet). */
 .family-map-pin {
   border: 0;
   background: none;

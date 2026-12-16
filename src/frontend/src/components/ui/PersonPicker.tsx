@@ -18,7 +18,6 @@ export type PickablePerson = {
   isDeceased?: boolean;
 };
 
-/** Bỏ dấu để tìm "le dinh" ra "Lê Đình". */
 const normalize = (value: string) =>
   value
     .normalize("NFD")
@@ -50,10 +49,6 @@ function PersonRow({ person }: { person: PickablePerson }) {
   );
 }
 
-/**
- * Ô chọn một người trong gia phả: tìm theo tên (không dấu) hoặc mã số,
- * mỗi dòng có ảnh, tên, mã và năm sinh – mất để phân biệt người trùng tên.
- */
 export function PersonPicker({
   persons,
   value,
@@ -68,7 +63,6 @@ export function PersonPicker({
   value: string;
   onChange: (personId: string) => void;
   placeholder?: string;
-  /** Nhãn cho trình đọc màn hình. */
   label: string;
   allowClear?: boolean;
   disabled?: boolean;
@@ -95,7 +89,6 @@ export function PersonPicker({
     setActive(0);
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
-  // Danh sách trống (không có ô tìm để bắt phím): Esc vẫn đóng được.
   useEffect(() => {
     if (!open || persons.length) return;
     const onEscape = (event: globalThis.KeyboardEvent) => {
@@ -167,7 +160,6 @@ export function PersonPicker({
               <span className="flex-1 text-ink-subtle">{placeholder}</span>
             </>
           )}
-          {/* Chừa chỗ cho nút bỏ chọn (nằm đè lên, ngay trái mũi tên) để tên không chạy dưới nút. */}
           {allowClear && selected && !disabled && <span aria-hidden="true" className="w-6 shrink-0" />}
           <ChevronDown
             size={16}
@@ -179,7 +171,6 @@ export function PersonPicker({
             type="button"
             aria-label="Bỏ chọn"
             onClick={() => onChange("")}
-            // Mũi tên cách mép phải 12px (px-3), rộng 16px, cách ô chừa chỗ 10px (gap-2.5): nút nằm đúng ô đó.
             className="absolute top-1/2 right-[38px] grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-neutral-150 text-ink-muted hover:bg-neutral-300"
           >
             <X size={13} />
@@ -193,7 +184,6 @@ export function PersonPicker({
             style={{ ...style, minWidth: 280 }}
             className="z-[95] flex flex-col overflow-hidden rounded-xl border border-border-default bg-white shadow-[0_12px_32px_rgba(16,40,33,0.18)]"
           >
-            {/* Không có ai để chọn thì không cần ô tìm. */}
             {persons.length > 0 && (
             <label className="relative block shrink-0 border-b border-border-default p-2">
               <span className="sr-only">Tìm theo tên hoặc mã</span>

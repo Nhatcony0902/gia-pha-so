@@ -30,7 +30,6 @@ type AuthenticatedRequest = Request & {
 export const REFRESH_COOKIE_NAME = "family_tree_refresh";
 const COOKIE_NAME = REFRESH_COOKIE_NAME;
 
-/** Cookie refresh token. Xóa cookie phải truyền cùng tùy chọn (path) với lúc đặt. */
 export function refreshCookieOptions() {
   return {
     httpOnly: true,
@@ -131,14 +130,11 @@ export class AuthController {
     return this.auth.confirmPasswordReset(dto);
   }
 
-  /** Đổi mật khẩu: trả access token mới và đặt cookie phiên mới, các thiết bị khác bị đăng xuất. */
   @Post("change-password")
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async changePassword(
-    // Chỉ rõ kiểu DTO: chạy bằng tsx không có decorator metadata nên pipe toàn cục bỏ qua kiểm
-    // tra (xem chat.controller.ts). Thiếu dòng này thì mật khẩu yếu vẫn được nhận.
     @Body(new ValidationPipe({ expectedType: ChangePasswordDto, whitelist: true, transform: true }))
     dto: ChangePasswordDto,
     @Req() req: AuthenticatedRequest,

@@ -4,15 +4,9 @@ import { PageBreadcrumbBar, PageHeading } from "../../components/PageHeader";
 import { compactSecondaryButtonClass, surfaceCardClass } from "../../lib/ui-classes";
 import { formatNumber } from "./format";
 
-/** Nút trang trước / trang sau: chỉ có icon, không viền, không nền; rê chuột thì icon đậm hơn. */
 const pageButtonClass =
   "inline-flex size-8 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-ink-subtle outline-none transition-colors hover:not-disabled:text-ink focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40";
 
-/**
- * Khung chung của các trang quản trị: thanh đường dẫn, tiêu đề kèm thao tác bên phải.
- * `fill`: trang bảng, chiếm đúng chiều cao màn hình để bảng tự cuộn bên trong (giống
- * Danh sách thành viên), phân trang luôn nằm ở đáy.
- */
 export function AdminPage({
   title,
   actions,
@@ -50,10 +44,6 @@ export function AdminPage({
   );
 }
 
-/**
- * Khung bảng của trang quản trị, cùng kiểu bảng Danh sách thành viên: thẻ cao hết phần còn lại,
- * bảng cuộn bên trong với dòng tiêu đề dính trên cùng, phân trang ở đáy thẻ.
- */
 export function AdminTableCard({
   children,
   footer,
@@ -61,7 +51,6 @@ export function AdminTableCard({
 }: {
   children: ReactNode;
   footer?: ReactNode;
-  /** Đổi giá trị (số trang, bộ lọc) thì cuộn bảng về đầu. */
   scrollKey?: string | number;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -89,10 +78,8 @@ export function StatCard({
   label: string;
   value: string;
   hint?: string;
-  /** `danger`: dòng phụ màu đỏ, báo có việc cần để ý (ví dụ ảnh nhận diện lỗi). */
   hintTone?: "muted" | "danger";
   Icon: LucideIcon;
-  /** Nội dung thêm dưới dòng phụ (ví dụ thanh tỉ lệ). */
   children?: ReactNode;
 }) {
   return (
@@ -157,7 +144,6 @@ export function Pagination({
   );
 }
 
-/** Trạng thái tải, lỗi, rỗng của bảng. */
 export function TableState({
   isLoading,
   error,
@@ -187,35 +173,24 @@ export function TableState({
   return null;
 }
 
-/** Bảng quản trị theo kiểu bảng Danh sách thành viên (MemberList). */
 export const theadClass = "sticky top-0 z-10 bg-surface-raised text-ink-strong";
-/** Ô tiêu đề cột STT (cột đầu, không có viền trái). */
 export const sttThClass = "w-16 px-4 py-3 text-center whitespace-nowrap";
 export const trClass = "border-t border-neutral-300 hover:bg-neutral-150";
 export const sttTdClass = "px-4 py-3 text-center tabular-nums text-ink-subtle";
 export const tdClass = "border-l border-neutral-150 px-4 py-3";
-/** Ô nhập và nút lọc cỡ nhỏ trên dòng tiêu đề trang, cao bằng nút "Cột", "Xóa bộ lọc" của danh sách. */
 export const toolbarInputClass =
   "min-h-9 rounded-control border border-border-control bg-surface px-3 py-1.5 text-sm text-ink outline-none transition-colors placeholder:text-ink-subtle focus:border-focus";
 
-/** Nút thao tác trên dòng bảng (khóa, mở khóa): nhỏ hơn nút compact, có icon. */
 export const rowDangerButtonClass =
   "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1 rounded-control border border-[#d9a49d] bg-[#fff8f6] px-2 py-0.5 text-xs font-bold text-[#a33d32] hover:not-disabled:bg-[#fdebe8] disabled:cursor-not-allowed disabled:opacity-55";
 export const rowSecondaryButtonClass =
   "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1 rounded-control border border-outline bg-transparent px-2 py-0.5 text-xs font-bold text-ink-soft hover:not-disabled:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-55";
 
-/**
- * Cột đệm cuối bảng kéo được độ rộng: không đặt độ rộng nên nhận hết phần trống khi bảng hẹp hơn
- * khung. Không có cột này, `table-fixed` chia phần trống cho mọi cột, nên kéo rộng một cột thì các
- * cột khác co lại và mép trái của cột đang kéo bị dịch sang trái.
- */
 export const fillerThClass = "border-l border-border-default p-0";
 export const fillerTdClass = "border-l border-neutral-150 p-0";
 
-/** Cột của bảng kéo được độ rộng. */
 export type ResizableColumn<K extends string> = { key: K; label: string; width: number; min: number };
 
-/** Độ rộng các cột, khởi tạo từ `width` của từng cột. */
 export function useColumnWidths<K extends string>(columns: ResizableColumn<K>[]) {
   const [widths, setWidths] = useState(
     () => Object.fromEntries(columns.map((column) => [column.key, column.width])) as Record<K, number>,
@@ -225,10 +200,6 @@ export function useColumnWidths<K extends string>(columns: ResizableColumn<K>[])
   return { widths, setWidth, total };
 }
 
-/**
- * Ô tiêu đề cột kéo được độ rộng, cùng cách làm với Danh sách thành viên: kéo vạch ở mép phải,
- * hoặc focus vạch rồi dùng phím mũi tên trái/phải (mỗi lần 16px).
- */
 export function ResizableTh<K extends string>({
   column,
   width,
@@ -273,7 +244,6 @@ export function ResizableTh<K extends string>({
   );
 }
 
-/** Ô tìm kiếm trên dòng tiêu đề trang, cùng kiểu ô tìm ở Kho lưu trữ, Dòng thời gian. */
 export function ToolbarSearch({
   value,
   onChange,
@@ -302,7 +272,6 @@ export function ToolbarSearch({
           }
         }}
       />
-      {/* Nút xóa tự vẽ (ẩn nút của trình duyệt), cùng kiểu ô tìm thành viên trong hộp thoại cây. */}
       {value && (
         <button
           type="button"
@@ -318,7 +287,6 @@ export function ToolbarSearch({
   );
 }
 
-/** Giá trị `value` sau khi người dùng ngừng thay đổi `delay` ms (ô tìm tự áp dụng khi gõ). */
 export function useDebouncedValue<T>(value: T, delay = 300) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -328,6 +296,5 @@ export function useDebouncedValue<T>(value: T, delay = 300) {
   return debounced;
 }
 
-/** Số thứ tự của dòng `index` (từ 0) trên trang `page` (từ 1). */
 export const rowNumber = (page: number, pageSize: number, index: number) =>
   (page - 1) * pageSize + index + 1;

@@ -1,7 +1,5 @@
 import { IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from "class-validator";
 
-// Nội dung bảng từ (khóa, độ dài từ) được kiểm tra kỹ ở KinshipService bằng validateKinshipOverrides.
-
 export class KinshipRuleCreateDto {
   @IsString() @MaxLength(200) name!: string;
   @IsObject() overrides!: Record<string, unknown>;

@@ -3,12 +3,13 @@ import { describe, it } from "node:test";
 import { HttpException } from "@nestjs/common";
 import { TreeAccess, type TreeMembership } from "../../access/tree-access.service.js";
 import { TreeGraph } from "../../access/tree-graph.js";
-import { planImport, type ImportPlan } from "../import-plan.js";
+import {
+  IMPORT_MAX_PERSONS,
+  IMPORT_MAX_RELATIONSHIPS,
+  planImport,
+  type ImportPlan,
+} from "../import-plan.js";
 
-/**
- * Cây mẫu: cụ Khang và cụ Hiền là vợ chồng, con là ông Thọ. Ông Tâm là gốc của một nhánh khác,
- * không nối với nhà cụ Khang.
- */
 const graph = new TreeGraph(
   ["khang", "hien", "tho", "tam"],
   [
@@ -33,7 +34,6 @@ const membership = (role: "OWNER" | "MEMBER"): TreeMembership => ({
   canExport: false,
 });
 const owner = new TreeAccess(membership("OWNER"), graph, [], new Map(), new Set());
-/** Quản lý nhánh của ông Thọ (con cháu ông Thọ và vợ/chồng của họ). */
 const thoManager = new TreeAccess(membership("MEMBER"), graph, [{ personId: "tho" }], new Map(), new Set());
 
 const person = (ref: string, fullName: string, gender: "MALE" | "FEMALE", extra: object = {}) => ({
@@ -49,7 +49,6 @@ const child = (fromRef: string, toRef: string, birthOrder: number | null = null)
 });
 const spouse = (fromRef: string, toRef: string) => ({ type: "SPOUSE", fromRef, toRef });
 
-/** Nhà ông Thọ trong trang gia phả: vợ Lan, con trưởng Hưng, con thứ Hoa. */
 const thoFamily = {
   persons: [
     existing("P1", "tho"),
@@ -76,7 +75,6 @@ const errorOf = (run: () => unknown) => {
   assert.fail("cần báo lỗi");
 };
 
-/** Mỗi người mới phải được tạo trước mọi quan hệ của họ. */
 function assertCreatedBeforeUse(plan: ImportPlan) {
   const ready = new Set(plan.existing.keys());
   for (const step of plan.steps) {
@@ -137,7 +135,6 @@ describe("planImport: lưu người đọc được vào gia phả", () => {
       thoManager,
       {
         persons: [existing("T", "tho"), person("C", "Lê Đình Cường", "MALE"), person("H", "Lê Đình Hải", "MALE")],
-        // Cháu Hải (con của Cường) ghi trước Cường (con của ông Thọ).
         relationships: [child("C", "H"), child("T", "C")],
       },
       names,
@@ -284,5 +281,165 @@ describe("planImport: lưu người đọc được vào gia phả", () => {
       deathDate: null,
       occupation: "Thầy giáo",
     });
+  });
+});
+
+describe("planImport: kiểm tra dữ liệu đầu vào", () => {
+  const invalidMessage = (body: unknown) => {
+    const error = errorOf(() => planImport(owner, body, names));
+    assert.equal(error.status, 400);
+    assert.equal(error.code, "IMPORT_INVALID");
+    return error.message;
+  };
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => person(`N${index}`, `Nguyễn Văn Người ${index}`, "MALE"));
+
+  it("không có người nào thì báo lỗi", () => {
+    assert.match(invalidMessage({ persons: [], relationships: [] }), /Chưa có người nào để lưu/);
+  });
+
+  it("thiếu danh sách người hoặc quan hệ thì báo yêu cầu không hợp lệ", () => {
+    assert.match(invalidMessage({ persons: [person("A", "Lê Văn Sơn", "MALE")] }), /Yêu cầu nhập không hợp lệ/);
+    assert.match(invalidMessage(null), /Yêu cầu nhập không hợp lệ/);
+  });
+
+  it(`tối đa ${IMPORT_MAX_PERSONS} người mỗi lần`, () => {
+    const plan = planImport(owner, { persons: many(IMPORT_MAX_PERSONS), relationships: [] }, names);
+    assert.equal(plan.profiles.size, IMPORT_MAX_PERSONS);
+    assert.match(
+      invalidMessage({ persons: many(IMPORT_MAX_PERSONS + 1), relationships: [] }),
+      new RegExp(`tối đa ${IMPORT_MAX_PERSONS} người`),
+    );
+  });
+
+  it(`tối đa ${IMPORT_MAX_RELATIONSHIPS} quan hệ mỗi lần`, () => {
+    const persons = many(2);
+    const edges = (count: number) => Array.from({ length: count }, () => spouse("N0", "N1"));
+    const plan = planImport(owner, { persons, relationships: edges(IMPORT_MAX_RELATIONSHIPS) }, names);
+    assert.equal(plan.relationships.length, IMPORT_MAX_RELATIONSHIPS);
+    assert.equal(plan.skipped.length, IMPORT_MAX_RELATIONSHIPS - 1);
+    assert.match(
+      invalidMessage({ persons, relationships: edges(IMPORT_MAX_RELATIONSHIPS + 1) }),
+      new RegExp(`tối đa ${IMPORT_MAX_RELATIONSHIPS} quan hệ`),
+    );
+  });
+
+  it("mã tạm bị trùng thì báo rõ mã", () => {
+    assert.match(
+      invalidMessage({
+        persons: [person("A", "Lê Văn Sơn", "MALE"), person("A", "Lê Thị Hà", "FEMALE")],
+        relationships: [],
+      }),
+      /Người thứ 2: mã tạm "A" bị trùng/,
+    );
+  });
+
+  it("mã tạm rỗng hoặc quá dài thì báo thiếu mã tạm", () => {
+    assert.match(
+      invalidMessage({ persons: [person("  ", "Lê Văn Sơn", "MALE")], relationships: [] }),
+      /Người thứ 1: thiếu mã tạm/,
+    );
+    assert.match(
+      invalidMessage({ persons: [person("R".repeat(41), "Lê Văn Sơn", "MALE")], relationships: [] }),
+      /thiếu mã tạm/,
+    );
+  });
+
+  it("một người vừa có hồ sơ có sẵn vừa có hồ sơ mới, hoặc không có cả hai, đều bị từ chối", () => {
+    const both = {
+      ref: "A",
+      existingPersonId: "tho",
+      profile: { fullName: "Lê Đình Thọ", gender: "MALE", birthDate: null },
+    };
+    assert.match(
+      invalidMessage({ persons: [both], relationships: [] }),
+      /Người thứ 1: chọn tạo mới hoặc dùng một hồ sơ có sẵn/,
+    );
+    assert.match(
+      invalidMessage({ persons: [{ ref: "A" }], relationships: [] }),
+      /chọn tạo mới hoặc dùng một hồ sơ có sẵn/,
+    );
+  });
+
+  it("quan hệ nối một người với chính họ bị từ chối", () => {
+    assert.match(
+      invalidMessage({
+        persons: [existing("A", "tho"), person("B", "Lê Văn Sơn", "MALE")],
+        relationships: [child("A", "B"), spouse("A", "A")],
+      }),
+      /Quan hệ thứ 2: không thể nối một người với chính họ/,
+    );
+    assert.match(
+      invalidMessage({ persons: [person("B", "Lê Văn Sơn", "MALE")], relationships: [child("B", "B")] }),
+      /không thể nối một người với chính họ/,
+    );
+  });
+
+  it("loại quan hệ, loại bố/mẹ, trạng thái hôn nhân lạ bị từ chối", () => {
+    const persons = [existing("A", "tho"), person("B", "Lê Văn Sơn", "MALE")];
+    assert.match(
+      invalidMessage({ persons, relationships: [{ type: "SIBLING", fromRef: "A", toRef: "B" }] }),
+      /Quan hệ thứ 1: loại quan hệ không hợp lệ/,
+    );
+    assert.match(
+      invalidMessage({ persons, relationships: [{ ...child("A", "B"), parentKind: "STEP" }] }),
+      /Quan hệ thứ 1: loại bố\/mẹ không hợp lệ/,
+    );
+    assert.match(
+      invalidMessage({ persons, relationships: [{ ...spouse("A", "B"), marriageStatus: "WIDOWED" }] }),
+      /Quan hệ thứ 1: trạng thái hôn nhân không hợp lệ/,
+    );
+  });
+
+  it("loại bố/mẹ và trạng thái hôn nhân hợp lệ được giữ, mặc định là ruột và kết hôn", () => {
+    const plan = planImport(
+      owner,
+      {
+        persons: [
+          existing("A", "tho"),
+          person("B", "Lê Văn Sơn", "MALE"),
+          person("C", "Trần Thị Hà", "FEMALE"),
+          person("D", "Vũ Thị Mai", "FEMALE"),
+        ],
+        relationships: [
+          { ...child("A", "B"), parentKind: "ADOPTIVE" },
+          { ...spouse("A", "C"), marriageStatus: "DIVORCED" },
+          child("C", "B"),
+          spouse("B", "D"),
+        ],
+      },
+      names,
+    );
+    assert.deepEqual(
+      plan.relationships.map((edge) => [edge.parentKind, edge.marriageStatus]),
+      [
+        ["ADOPTIVE", null],
+        [null, "DIVORCED"],
+        ["BIOLOGICAL", null],
+        [null, "MARRIED"],
+      ],
+    );
+  });
+
+  it("thứ tự con và lần kết hôn phải trong khoảng 1 đến 999", () => {
+    const persons = [existing("A", "tho"), person("B", "Lê Văn Sơn", "MALE")];
+    for (const birthOrder of [0, 1000, -1, 1.5])
+      assert.match(
+        invalidMessage({ persons, relationships: [child("A", "B", birthOrder)] }),
+        /Quan hệ thứ 1: thứ tự con phải là số nguyên từ 1/,
+        `thứ tự con ${birthOrder}`,
+      );
+    for (const marriageOrder of [0, 1000, "2"])
+      assert.match(
+        invalidMessage({ persons, relationships: [{ ...spouse("A", "B"), marriageOrder }] }),
+        /Quan hệ thứ 1: lần kết hôn phải là số nguyên từ 1/,
+        `lần kết hôn ${String(marriageOrder)}`,
+      );
+    const low = planImport(owner, { persons, relationships: [child("A", "B", 1)] }, names);
+    assert.equal(low.relationships[0]!.birthOrder, 1);
+    const high = planImport(owner, { persons, relationships: [child("A", "B", 999)] }, names);
+    assert.equal(high.relationships[0]!.birthOrder, 999);
+    const married = planImport(owner, { persons, relationships: [{ ...spouse("A", "B"), marriageOrder: 999 }] }, names);
+    assert.equal(married.relationships[0]!.marriageOrder, 999);
   });
 });

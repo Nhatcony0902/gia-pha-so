@@ -1,22 +1,14 @@
 import type { PartialDate } from "@family-tree/shared-types";
 import { formatPartialDate, fullDateValue } from "@family-tree/shared-types/person";
 
-/** Một ô của file Excel: chữ, số, hoặc ngày (Date, 0 giờ UTC, hiện dạng dd/mm/yyyy). */
 export type SheetCell = string | number | Date | null;
 
-/** Một sheet của file Excel: dòng tiêu đề và các dòng dữ liệu. */
 export type SheetData = {
   name: string;
   headers: string[];
   rows: SheetCell[][];
 };
 
-/**
- * Ô Excel cho một ngày có thể thiếu phần (gia phả hay chỉ biết năm, hoặc tháng/năm):
- * - Đủ ngày tháng năm: ô ngày thật (sắp xếp, lọc được trong Excel).
- * - Chỉ có năm: ô số (1920), để Excel không báo lỗi "số lưu dạng chữ".
- * - Tháng/năm: ô chữ "03/1920" (Excel không có kiểu ngày thiếu ngày, ghi số thì sai nghĩa).
- */
 export function partialDateCell(date: PartialDate | null): SheetCell {
   if (!date) return "";
   const full = fullDateValue(date);
@@ -29,10 +21,6 @@ const DATE_FORMAT = "dd/mm/yyyy";
 const cellWidth = (cell: SheetCell) =>
   cell instanceof Date ? DATE_FORMAT.length : String(cell ?? "").length;
 
-/**
- * Tạo file .xlsx ngay trên trình duyệt từ dữ liệu đã được máy chủ lọc theo quyền xem, rồi tải về.
- * Chữ được ghi là ô chuỗi nên Excel không chạy chuỗi bắt đầu bằng "=" như công thức.
- */
 export async function downloadWorkbook(fileName: string, sheets: SheetData[]) {
   const { Workbook } = await import("exceljs");
   const workbook = new Workbook();

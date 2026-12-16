@@ -1,15 +1,3 @@
-/**
- * Bổ sung trường còn thiếu cho hai gia phả mẫu cũ (Hoàng gia Anh, họ Lê Đình), chạy sau khi hai
- * file seed gốc đã ghi hồ sơ.
- *
- * Họ Lê Đình là dữ liệu của bộ câu hỏi đánh giá chatbot (src/modules/ai/eval/questions.ts), nên ở
- * đây KHÔNG đổi: họ tên, giới tính, ngày sinh, ngày mất, nghề nghiệp, quê quán, nơi ở, nơi an táng,
- * tiểu sử, quan hệ, tài khoản; không thêm người hay tộc ước (Q15–Q17, Q34, Q37, Q45 dựa vào đúng
- * số liệu hiện có). Sự kiện, tư liệu ở le-dinh-content.ts. Chỉ thêm nơi sinh, nơi mất, chức danh, số điện thoại,
- * ghi chú, tên thường gọi, ảnh đại diện, tọa độ nơi ở; trường Riêng tư chỉ chọn trong số các
- * trường chatbot không dùng để trả lời (phone, address, notes, title, birthPlace, deathPlace).
- * Tên thường gọi không chứa "Bảo", "Hoàng", "Lê Đình" (Q27, Q30, Q34).
- */
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { deathDateParts, deathDateFromParts } from "@family-tree/shared-types/person";
 import type { PersonPrivacyField } from "@family-tree/shared-types/person";
@@ -17,7 +5,6 @@ import { LE_DINH_TREE_ID, leDinhPersonId } from "./le-dinh-family.js";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";
 import { demoImageUrl, portraitUrl } from "./helpers.js";
 
-/** Các trường Riêng tư được phép dùng ở họ Lê Đình (không ảnh hưởng câu trả lời của chatbot). */
 const LE_DINH_SAFE_PRIVATE = new Set<PersonPrivacyField>([
   "phone",
   "address",
@@ -35,7 +22,6 @@ type Extra = {
   phone?: string;
   notes?: string;
   avatarUrl?: string;
-  /** Chỉ cho người đã có `address` trong seed gốc. */
   location?: [number, number];
   privateFields: PersonPrivacyField[];
 };
@@ -44,10 +30,6 @@ const NAM_DINH: [number, number] = [20.4388, 106.1621];
 const HA_NOI: [number, number] = [21.0285, 105.8542];
 const HCM: [number, number] = [10.7769, 106.7009];
 
-/**
- * Bổ sung theo key của leDinhPeople. Người không có trong bảng: chỉ có số điện thoại / địa chỉ
- * Riêng tư như mặc định khi tạo hồ sơ (phone, address).
- */
 const leDinhExtras: Record<string, Extra> = {
   khang: {
     preferredName: "Cụ đồ Khang",
@@ -150,7 +132,6 @@ const leDinhExtras: Record<string, Extra> = {
   vy: { preferredName: "Su", privateFields: [] },
 };
 
-/** Người còn sống, có địa chỉ trong seed gốc nhưng không có trong bảng: địa chỉ Riêng tư như mặc định. */
 const DEFAULT_PRIVATE: PersonPrivacyField[] = ["phone", "address"];
 
 export async function enrichLeDinhFamily(prisma: PrismaClient) {
@@ -189,7 +170,6 @@ export async function enrichLeDinhFamily(prisma: PrismaClient) {
       },
     });
   }
-  // Thông tin chung của dòng họ. Không ghi tộc ước (Q45 hỏi và đáp án là chưa có).
   await prisma.familyTree.update({
     where: { id: LE_DINH_TREE_ID },
     data: {
@@ -201,8 +181,6 @@ export async function enrichLeDinhFamily(prisma: PrismaClient) {
     },
   });
 }
-
-// ── Hoàng gia Anh ───────────────────────────────────────────────────────────
 
 type RoyalExtra = {
   birth?: [number, number, number];

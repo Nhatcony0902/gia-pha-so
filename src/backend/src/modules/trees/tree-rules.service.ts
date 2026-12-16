@@ -22,14 +22,8 @@ import { audit } from "../access/audit.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { loadRuleTree } from "./rule-guard.js";
 
-/** Số vi phạm tối đa gửi về khi từ chối chuyển sang Áp dụng (đủ để người dùng biết cần sửa gì). */
 const MAX_REPORTED = 50;
 
-/**
- * Cài đặt quy tắc của một gia phả. Mọi thành viên xem được; chỉ trưởng họ đổi được. Chuyển một
- * quy tắc sang Áp dụng (hoặc đổi tham số của quy tắc đang Áp dụng) khi cây còn dữ liệu vi phạm thì bị
- * từ chối, kèm danh sách vi phạm để sửa gia phả trước.
- */
 @Injectable()
 export class TreeRulesService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -115,7 +109,6 @@ export class TreeRulesService {
   }
 }
 
-/** Các thay đổi để ghi nhật ký: mức của từng quy tắc và giá trị tham số (trước, sau). */
 function describeChanges(before: RuleSettings, after: RuleSettings) {
   const changes: Array<{ key: string; from: string | number; to: string | number }> = [];
   for (const code of CONFIGURABLE_RULES) {

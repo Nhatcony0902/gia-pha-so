@@ -1,14 +1,11 @@
 import { Check, type LucideIcon } from "lucide-react";
 
-/** Tiêu đề nhóm trong cột trái (chế độ xem, bộ lọc). */
 export const sideSectionTitleClass =
   "m-0 mb-2 text-xs font-bold tracking-wide text-ink-subtle uppercase";
 
-/** Cột trái dính dưới thanh breadcrumb, cao bằng màn hình (màn hẹp: nằm trên nội dung). */
 export const sideColumnClass =
   "grid content-start gap-5 border-b border-border-default bg-surface p-4 lg:sticky lg:top-[calc(var(--app-header-h)+4rem)] lg:h-[calc(100dvh-var(--app-header-h)-4rem)] lg:overflow-y-auto lg:overscroll-contain lg:border-r lg:border-b-0";
 
-/** Một dòng chọn trong cột trái: biểu tượng, nhãn, số lượng; đang chọn thì tô nền. */
 export function SideNavRow({
   active,
   onClick,

@@ -37,10 +37,6 @@ export class OverviewService {
     @Inject(TreeAccessService) private readonly access: TreeAccessService,
   ) {}
 
-  /**
-   * Trang tổng quan: mọi thành viên của gia phả được xem; gia phả công khai thì cả người ngoài
-   * (chưa đăng nhập) cũng xem được. Gia phả riêng tư: người ngoài nhận 404.
-   */
   async overview(treeId: string, userId: string | null): Promise<TreeOverview> {
     const access = await this.access.viewer(treeId, userId);
     const tree = await this.prisma.familyTree.findUniqueOrThrow({
@@ -70,7 +66,6 @@ export class OverviewService {
             marriageOrder: true,
           },
         }),
-        // Sự kiện sắp tới do thành viên tổ chức (không gồm ngày sinh, ngày mất tự tạo).
         this.prisma.familyEvent.findMany({
           where: { treeId, startAt: { gte: now }, milestone: null },
           orderBy: { startAt: "asc" },
@@ -92,8 +87,6 @@ export class OverviewService {
           where: { treeId, personId: { not: null } },
         }),
       ]);
-    // Trang tổng quan hiện cho mọi thành viên: trường Riêng tư không được dùng. Người ngoài: bản
-    // công khai (người còn sống chưa liên kết chỉ có năm sinh, nên không lộ ngày sinh nhật).
     const snapshot: OverviewSnapshot = {
       treeId,
       treeName: tree.name,
@@ -131,7 +124,6 @@ export class OverviewService {
         startAt: event.startAt.toISOString(),
         location: event.location,
       })),
-      // Xuất gia phả chỉ dành cho thành viên.
       latestBook: latestBook && !access.publicView
         ? {
             id: latestBook.id,

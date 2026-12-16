@@ -22,6 +22,7 @@ import { TreeGraph } from "../access/tree-graph.js";
 import { TreesService, newWriteEffect, type WriteEffect } from "../trees/trees.service.js";
 import { collectRuleViolations, assertRuleViolations, treesOfPersons } from "../trees/rule-guard.js";
 import { planImport } from "../trees/import-plan.js";
+import { normalizeTreeOrders } from "../trees/family-order.js";
 import type {
   CreatePersonDto,
   CreateRelationshipDto,
@@ -50,15 +51,11 @@ import {
   type ExternalStale,
 } from "./overlay.js";
 
-/** Số thao tác tối đa trong một bản nháp. */
 export const DRAFT_MAX_OPS = 300;
 const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 } as const;
 
-/** Kết quả chạy thử bản nháp trên cây hiện tại (đã rollback). */
 export type DryRun = {
-  /** Thao tác không ghi được: lỗi phát hiện từ dữ liệu cây hoặc khi ghi thử. */
   stale: ExternalStale;
-  /** Lỗi gốc khi ghi thử, để báo đúng lỗi cho người vừa thêm thao tác. */
   errors: Map<string, HttpException>;
   violations: RuleViolationView[];
 };
@@ -92,10 +89,6 @@ const draftStale = () =>
 export const changeRequestUrl = (treeId: string, changeSetId: string) =>
   `/trees/${treeId}/history?view=requests&changeSet=${changeSetId}`;
 
-/**
- * Bản nháp chỉnh sửa gia phả: soạn (gộp thao tác, kiểm tra bằng cách ghi thử rồi rollback),
- * bỏ thao tác, hủy bản nháp. Ghi thật (xuất bản, duyệt) dùng cùng `replay`.
- */
 @Injectable()
 export class ChangeSetsService {
   constructor(
@@ -104,9 +97,6 @@ export class ChangeSetsService {
     @Inject(TreesService) private readonly trees: TreesService,
   ) {}
 
-  // ── Đọc ─────────────────────────────────────────────────────────────
-
-  /** Bản nháp đang mở của tài khoản trên gia phả này. */
   openDraft(treeId: string, userId: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
     return db.changeSet.findFirst({
       where: { treeId, authorId: userId, status: { in: ["DRAFT", "PENDING"] } },
@@ -123,7 +113,6 @@ export class ChangeSetsService {
     return { draft: await this.summary(draft, ops, base, await this.dryRun(treeId, userId, ops, base)) };
   }
 
-  /** Tóm tắt bản nháp kèm trạng thái từng thao tác so với cây hiện tại. */
   async summary(
     changeSet: ChangeSet,
     ops: DraftOp[],
@@ -167,14 +156,6 @@ export class ChangeSetsService {
     };
   }
 
-  // ── Ghi thử và ghi thật ───────────────────────────────────────────────
-
-  /**
-   * Ghi lần lượt các thao tác trong giao dịch `tx` bằng đúng các hàm ghi của gia phả. Quyền tính
-   * lại trên cây sau từng bước (thêm con cho người vừa thêm vẫn đúng phạm vi nhánh). Thao tác
-   * lỗi được bỏ qua (savepoint) và ghi lại lý do; thao tác dựa trên nó cũng bị bỏ.
-   * `skip`: thao tác đã biết là không ghi được (từ dữ liệu cây).
-   */
   async replay(
     tx: Prisma.TransactionClient,
     treeId: string,
@@ -187,7 +168,6 @@ export class ChangeSetsService {
     const stale: ExternalStale = new Map();
     const errors = new Map<string, HttpException>();
     const fail = (op: DraftOp, reason: string, message: string) => stale.set(op.id, { reason, message });
-    /** Id thật của một người hay quan hệ (người mới trong bản nháp: id vừa tạo). */
     const resolve = (id: string | null | undefined) =>
       id === null || id === undefined ? id : isDraftId(id) ? ids.get(id) : id;
 
@@ -275,16 +255,11 @@ export class ChangeSetsService {
     }
   }
 
-  /** Gia phả cần kiểm tra quy tắc: gia phả này và mọi gia phả có hồ sơ bị sửa. */
   async ruleTreeIds(db: Prisma.TransactionClient, treeId: string, ops: DraftOp[]) {
     const updated = ops.flatMap((op) => (op.kind === "PERSON_UPDATE" ? [op.personId] : []));
     return [...new Set([treeId, ...(updated.length ? await treesOfPersons(db, updated) : [])])];
   }
 
-  /**
-   * Ghi thử cả bản nháp trên cây hiện tại rồi rollback: thao tác nào không ghi được, lý do,
-   * và vi phạm quy tắc mới của cả bản nháp.
-   */
   async dryRun(treeId: string, userId: string, ops: DraftOp[], base: BaseTree): Promise<DryRun> {
     const overlay = applyOps(base, ops);
     const known = new Map(
@@ -312,12 +287,6 @@ export class ChangeSetsService {
     throw new Error("unreachable");
   }
 
-  // ── Soạn ────────────────────────────────────────────────────────────
-
-  /**
-   * Thêm thao tác vào bản nháp (tạo bản nháp nếu chưa có). Thao tác vừa thêm hoặc vừa sửa không
-   * ghi thử được thì báo lỗi ngay và không lưu. Cảnh báo quy tắc mới cần `acceptWarnings`.
-   */
   async compose(
     treeId: string,
     userId: string,
@@ -338,7 +307,6 @@ export class ChangeSetsService {
     const renumbered = ops.map((op, index) => ({ ...op, seq: index + 1 }));
     const dry = await this.dryRun(treeId, userId, renumbered, base);
 
-    // Thao tác vừa thêm hoặc vừa sửa phải ghi được; thao tác cũ hỏng do cây đổi thì vẫn giữ.
     const before = new Map(oldOps.map((op) => [op.id, op]));
     const touched = renumbered.filter((op) => {
       const previous = before.get(op.id);
@@ -350,7 +318,6 @@ export class ChangeSetsService {
       const stale = dry.stale.get(op.id);
       if (stale) throw new BadRequestException({ code: stale.reason, message: stale.message });
     }
-    // Chỉ hỏi về vi phạm quy tắc mới do lần sửa này gây ra.
     if (dry.violations.length) {
       const previous = oldOps.length
         ? new Set((await this.dryRun(treeId, userId, oldOps, base)).violations.map(violationKey))
@@ -368,7 +335,6 @@ export class ChangeSetsService {
     };
   }
 
-  /** Lưu danh sách thao tác (thay toàn bộ). Bản nháp rỗng thì xóa luôn. */
   private async save(
     treeId: string,
     userId: string,
@@ -377,7 +343,6 @@ export class ChangeSetsService {
   ) {
     return this.prisma.$transaction(async (tx) => {
       if (draft) {
-        // Khóa bản nháp; người khác (hoặc tab khác) vừa sửa thì yêu cầu thử lại.
         const [locked] = await tx.$queryRaw<Array<{ updatedAt: Date; status: string }>>`
           SELECT "updatedAt", "status"::text AS "status" FROM "ChangeSet" WHERE "id" = ${draft.id} FOR UPDATE`;
         if (!locked || locked.status !== "DRAFT") throw draftLocked();
@@ -417,7 +382,6 @@ export class ChangeSetsService {
     });
   }
 
-  /** Một thao tác người dùng vừa làm trên giao diện. */
   addIntent(treeId: string, userId: string, intent: DraftIntent, acceptWarnings?: boolean) {
     return this.compose(
       treeId,
@@ -477,10 +441,6 @@ export class ChangeSetsService {
     return this.addIntent(treeId, userId, { kind: "REL_DELETE", relationshipId, mode: mode ?? null });
   }
 
-  /**
-   * Nhập nhiều người từ tài liệu vào bản nháp: xếp thứ tự như lần nhập ghi thẳng (`planImport`,
-   * tính trên cây đã chồng bản nháp), rồi đổi thành các thao tác thêm người và thêm quan hệ.
-   */
   importPeople(treeId: string, userId: string, body: TreeImportDto) {
     return this.compose(
       treeId,
@@ -521,7 +481,6 @@ export class ChangeSetsService {
         for (const [index, step] of plan.steps.entries()) {
           if (step.kind !== "person") continue;
           const profile = plan.profiles.get(step.ref)!;
-          // Người không phải trưởng họ: người mới luôn đi liền với quan hệ gắn họ vào cây.
           const next = plan.steps[index + 1];
           const link =
             !access.isOwner && next?.kind === "relationship" ? plan.relationships[next.index]! : null;
@@ -576,7 +535,6 @@ export class ChangeSetsService {
     );
   }
 
-  /** Bỏ một thao tác (và mọi thao tác dựa trên người hay quan hệ mới do nó tạo). */
   async removeOps(treeId: string, userId: string, opIds: string[]) {
     return this.compose(treeId, userId, (ops) => {
       const removing = new Set(ops.filter((op) => opIds.includes(op.id)));
@@ -586,14 +544,6 @@ export class ChangeSetsService {
     }, true);
   }
 
-  // ── Xuất bản, gửi duyệt, rút lại ─────────────────────────────────────
-
-  /**
-   * Ghi bản nháp vào cây trong một giao dịch có khóa gia phả (các lần ghi bản nháp trên cùng
-   * gia phả chạy lần lượt). Thao tác nào không ghi được thì không ghi gì. Có thay đổi đè lên
-   * thay đổi của người khác thì cần `acceptConflicts`; cảnh báo quy tắc cần `acceptWarnings`.
-   * Ghi lịch sử với mã lô là id bản nháp. Dùng cho tự xuất bản và trưởng họ duyệt.
-   */
   async apply(
     changeSetId: string,
     expectedStatus: "DRAFT" | "PENDING",
@@ -623,7 +573,6 @@ export class ChangeSetsService {
       if (!ops.length)
         throw new BadRequestException({ code: "DRAFT_EMPTY", message: "Bản nháp chưa có thay đổi nào" });
 
-      // Kiểm tra lại trên cây lúc này (người khác có thể vừa sửa).
       const base = await loadBaseTree(tx, treeId);
       const overlay = applyOps(base, ops);
       if (overlay.changes.ops.some((status) => status.state === "STALE")) throw draftStale();
@@ -648,6 +597,7 @@ export class ChangeSetsService {
         throw draftStale();
       }
       assertRuleViolations(violations, options.acceptWarnings);
+      await normalizeTreeOrders(tx, treeId);
 
       const author = await tx.membership.findUnique({
         where: { treeId_userId: { treeId, userId: authorId } },
@@ -676,7 +626,6 @@ export class ChangeSetsService {
     return { changeSet, changeCount: effect.changes.length };
   }
 
-  /** Tự xuất bản bản nháp (tài khoản không bị bật chế độ duyệt). */
   async publish(
     treeId: string,
     userId: string,
@@ -699,7 +648,6 @@ export class ChangeSetsService {
     return { success: true, changeSetId: draft.id, changeCount };
   }
 
-  /** Gửi bản nháp cho trưởng họ duyệt (tài khoản bị bật chế độ duyệt). Khóa soạn cho tới khi rút lại. */
   async submit(treeId: string, userId: string, body: { note?: string | null }) {
     const access = await this.access.load(treeId, userId);
     if (!access.requiresApproval)
@@ -736,7 +684,6 @@ export class ChangeSetsService {
     return this.getDraft(treeId, userId);
   }
 
-  /** Rút bản nháp đang chờ duyệt về để sửa tiếp. */
   async withdraw(treeId: string, userId: string) {
     await this.access.membership(treeId, userId);
     const draft = await this.openDraft(treeId, userId);
@@ -746,7 +693,6 @@ export class ChangeSetsService {
       where: { id: draft.id, status: "PENDING" },
       data: { status: "DRAFT", submittedAt: null },
     });
-    // Thông báo cũ cho trưởng họ không còn cần xử lý.
     await this.prisma.notification.updateMany({
       where: { actionUrl: changeRequestUrl(treeId, draft.id), readAt: null },
       data: { readAt: new Date() },
@@ -774,7 +720,6 @@ export class ChangeSetsService {
     });
   }
 
-  /** Hủy cả bản nháp (chỉ khi đang soạn). */
   async discard(treeId: string, userId: string) {
     await this.access.membership(treeId, userId);
     const draft = await this.openDraft(treeId, userId);
@@ -785,7 +730,6 @@ export class ChangeSetsService {
   }
 }
 
-/** Các id người mà thao tác cần (để biết thao tác dựa trên người mới nào). */
 function refsOf(op: DraftOp): string[] {
   switch (op.kind) {
     case "PERSON_CREATE":

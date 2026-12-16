@@ -28,7 +28,6 @@ export type AdminAuditFilter = {
   page: number;
 };
 
-/** Số dòng mỗi trang ở các bảng quản trị (Người dùng, Gia phả, Nhật ký). */
 export const LIST_PAGE_SIZE = 50;
 
 export const adminKeys = {

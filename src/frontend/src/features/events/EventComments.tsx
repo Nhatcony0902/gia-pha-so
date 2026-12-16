@@ -56,7 +56,6 @@ export const commentsKey = (treeId: string, eventId: string) => [
   eventId,
 ];
 
-/** Sửa một bài sự kiện trong bộ nhớ đệm của dòng thời gian (số bình luận, cảm xúc). */
 export function patchTimelineEvent(
   client: QueryClient,
   treeId: string,
@@ -112,11 +111,8 @@ function CommentItem({
   onDelete,
 }: {
   comment: EventComment;
-  /** Chỉ đọc: ẩn nút cảm xúc, trả lời. */
   readOnly: boolean;
-  /** Trả lời: ảnh đại diện nhỏ hơn (đã thụt vào dưới bình luận gốc). */
   reply?: boolean;
-  /** Bấm số cảm xúc để xem ai đã bày tỏ. */
   reactionSource: ReactionSource;
   onReact: (type: ReactionType | null) => void;
   onReply: () => void;
@@ -132,8 +128,6 @@ function CommentItem({
         className="mt-0.5"
       />
       <div className="min-w-0 flex-1">
-        {/* Huy hiệu cảm xúc gắn vào góc dưới của cả bình luận (chữ và ảnh), nằm trên cùng để
-            ảnh đính kèm không che mất. */}
         <div className="relative inline-grid max-w-full justify-items-start">
           <div className="max-w-full rounded-2xl bg-neutral-100 px-3 py-1.5">
             <p className="m-0 text-xs font-bold text-ink">{name}</p>
@@ -182,10 +176,6 @@ function CommentItem({
   );
 }
 
-/**
- * Ô viết bình luận có gắn tên: gõ "@" để chọn thành viên. Ô nhập hiện "@Tên", khi gửi mới đổi
- * thành thẻ gắn tên. Enter để gửi, Shift+Enter để xuống dòng.
- */
 function CommentComposer({
   treeId,
   eventId,
@@ -202,9 +192,7 @@ function CommentComposer({
   mentionable: TimelinePerson[];
   busy: boolean;
   onSubmit: (content: string, attachments: EventCommentAttachmentInput[]) => Promise<boolean>;
-  /** Ô trả lời trong một luồng: nhỏ hơn, tự lấy tiêu điểm, Esc để đóng. */
   reply?: boolean;
-  /** Gắn sẵn tên người được trả lời. */
   mention?: TimelinePerson | null;
   placeholder?: string;
   onCancel?: () => void;
@@ -220,12 +208,10 @@ function CommentComposer({
   const uploads = useCommentUploads(treeId, eventId, (message) =>
     notice.alert("Không đính kèm được", message),
   );
-  /** Dán ảnh (chụp màn hình, ảnh sao chép) hoặc tệp vào ô bình luận thì đính kèm luôn. */
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files);
     if (!files.length) return;
     event.preventDefault();
-    // Ảnh chụp màn hình dán vào thường tên "image.png": đặt tên theo giờ dán cho dễ phân biệt.
     const stamp = new Date().toLocaleString("vi-VN").replace(/[/:]/g, "-");
     uploads.add(
       files.map((file, index) =>
@@ -262,7 +248,6 @@ function CommentComposer({
     setQuery(mentionQueryAt(value, caret));
     setActive(0);
   };
-  // Ô trả lời: lấy tiêu điểm, con trỏ sau tên đã gắn sẵn.
   useEffect(() => {
     if (!reply) return;
     const element = input.current;
@@ -270,7 +255,6 @@ function CommentComposer({
     element?.setSelectionRange(element.value.length, element.value.length);
   }, [reply]);
 
-  /** Thay đoạn "@..." đang gõ bằng tên người được chọn. */
   const choose = (person: TimelinePerson) => {
     if (!query) return;
     const element = input.current;
@@ -287,11 +271,9 @@ function CommentComposer({
     });
   };
 
-  // Gửi được khi có chữ hoặc tệp, và mọi tệp đã tải lên xong (tệp lỗi phải tải lại hoặc bỏ).
   const canSend =
     !busy && !uploads.uploading && !uploads.failed && Boolean(text.trim() || uploads.ready.length);
   const submit = async () => {
-    // Đã xóa phần "@Tên" thì không gắn tên người đó nữa.
     const content = encodeMentions(text.trim(), chosen.filter((person) => text.includes(`@${person.name}`)));
     if (!canSend) return;
     if (await onSubmit(content, uploads.ready)) {
@@ -353,7 +335,6 @@ function CommentComposer({
                 <button
                   type="button"
                   onMouseEnter={() => setActive(index)}
-                  // Giữ tiêu điểm trong ô nhập.
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(person)}
                   className={`flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-sm text-ink ${index === active ? "bg-surface-hover" : "bg-transparent"}`}
@@ -424,7 +405,6 @@ function CommentComposer({
   );
 }
 
-/** Phần bình luận dưới một bài sự kiện: danh sách, cảm xúc từng bình luận, ô viết có gắn tên. */
 export function EventComments({
   treeId,
   eventId,
@@ -433,16 +413,13 @@ export function EventComments({
 }: {
   treeId: string;
   eventId: string;
-  /** Khung ngoài: mặc định là phần cuối của bài trên dòng thời gian. */
   className?: string;
-  /** Người ngoài xem gia phả công khai: chỉ đọc bình luận, không viết, trả lời, bày tỏ cảm xúc. */
   readOnly?: boolean;
 }) {
   const client = useQueryClient();
   const notice = useNotifications();
   const { user } = useAuth();
   const key = commentsKey(treeId, eventId);
-  /** Luồng đang mở ô trả lời; key đổi mỗi lần bấm "Trả lời" để ô nhập dựng lại với tên mới. */
   const [replyTo, setReplyTo] = useState<{
     rootId: string;
     name: string;
@@ -499,7 +476,6 @@ export function EventComments({
       return;
     try {
       await deleteEventComment(treeId, eventId, comment.id);
-      // Xóa bình luận gốc thì máy chủ xóa luôn các trả lời.
       const gone = (item: EventComment) => item.id === comment.id || item.parentId === comment.id;
       const removed = (query.data?.comments ?? []).filter(gone).length || 1;
       update((data) => ({ ...data, comments: data.comments.filter((item) => !gone(item)) }));
@@ -513,23 +489,17 @@ export function EventComments({
   };
 
   const comments = query.data?.comments ?? [];
-  /** Bình luận gốc và các trả lời của từng bình luận (theo thứ tự thời gian). */
   const { roots, replies } = useMemo(() => {
     const ids = new Set(comments.map((comment) => comment.id));
     const roots: EventComment[] = [];
     const replies = new Map<string, EventComment[]>();
     for (const comment of comments) {
-      // Bình luận gốc nằm ngoài giới hạn tải thì trả lời hiện như bình luận gốc.
       if (comment.parentId && ids.has(comment.parentId))
         replies.set(comment.parentId, [...(replies.get(comment.parentId) ?? []), comment]);
       else roots.push(comment);
     }
     return { roots, replies };
   }, [comments]);
-  /**
-   * Trả lời bình luận của ai thì gắn sẵn "@Tên" người đó (xóa đi được như chữ thường). Trả lời
-   * chính mình thì không gắn.
-   */
   const startReply = (root: EventComment, target: EventComment) =>
     setReplyTo({
       rootId: root.id,
@@ -581,7 +551,6 @@ export function EventComments({
               <li key={root.id} className="grid gap-2.5">
                 <CommentItem {...itemProps(root)} onReply={() => startReply(root, root)} />
                 {(thread.length > 0 || replying) && (
-                  // Thụt vào bằng ảnh đại diện + khoảng cách của bình luận gốc.
                   <div className="ml-10 grid gap-2.5">
                     {thread.length > 0 && (
                       <ul className="m-0 grid list-none gap-2.5 p-0" aria-label="Trả lời">

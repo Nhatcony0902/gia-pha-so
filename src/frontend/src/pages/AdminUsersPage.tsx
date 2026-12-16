@@ -55,10 +55,6 @@ const statusOptions: SelectOption<"" | AccountStatus>[] = [
 ];
 
 type ColumnKey = "account" | "status" | "role" | "trees" | "lastSeenAt" | "createdAt" | "signIn" | "actions";
-/**
- * Thứ tự cột: quan trọng với việc quản trị ở bên trái (ai, đang bị khóa không, có phải quản trị viên
- * không), thông tin tham khảo ở bên phải. Cột Thao tác luôn ở cuối.
- */
 const columns: ResizableColumn<ColumnKey>[] = [
   { key: "account", label: "Tài khoản", width: 320, min: 220 },
   { key: "status", label: "Trạng thái", width: 150, min: 110 },
@@ -69,7 +65,6 @@ const columns: ResizableColumn<ColumnKey>[] = [
   { key: "signIn", label: "Đăng nhập", width: 130, min: 100 },
   { key: "actions", label: "Thao tác", width: 200, min: 130 },
 ];
-/** Độ rộng cột STT. */
 const STT_WIDTH = 64;
 
 const cellClass = `${tdClass} overflow-hidden`;
@@ -119,7 +114,6 @@ export function AdminUsersPage() {
   const client = useQueryClient();
   const notice = useNotifications();
   const [search, setSearch] = useState("");
-  // Tự áp dụng khi ngừng gõ; đổi từ khóa thì về trang 1.
   const q = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<"" | AccountStatus>("");
   const [page, setPage] = useState(1);
@@ -214,7 +208,6 @@ export function AdminUsersPage() {
       case "createdAt":
         return <span className="whitespace-nowrap tabular-nums">{formatDateTime(user.createdAt)}</span>;
       case "signIn":
-        // Luồng đăng ký luôn tạo ít nhất một cách: mật khẩu (sau OTP) hoặc Google.
         return (
           <span className="flex flex-wrap gap-1">
             {user.hasPassword && <Badge tone="neutral">Mật khẩu</Badge>}
@@ -222,7 +215,6 @@ export function AdminUsersPage() {
           </span>
         );
       case "actions":
-        // Không thao tác trên chính mình. Quản trị viên không khóa được: thu hồi quyền trước.
         if (isMe) return null;
         if (isAdmin)
           return (
