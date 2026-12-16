@@ -10,20 +10,13 @@ import { createImageFetcher } from "./image-fetch.js";
 const TICK_MS = 10_000;
 const BATCH = 10;
 export const FACE_JOB_MAX_ATTEMPTS = 5;
-/** Chờ trước lần thử thứ 2, 3, 4, 5. */
 export const FACE_JOB_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
-/** Giữ chỗ khi đang xử lý. Tiến trình chết giữa chừng thì hết hạn và được thử lại. */
 const LEASE_MS = 5 * 60_000;
 const KEEP_DONE_MS = 7 * 24 * 60 * 60_000;
 const CLEANUP_EVERY_MS = 60 * 60_000;
 
 type JobDb = Pick<Prisma.TransactionClient, "faceJob" | "familyTreePerson" | "membership" | "familyTree">;
 
-/**
- * Hàng đợi nhận diện khuôn mặt (theo mẫu MailOutbox): `enqueueAsset` ghi `FaceJob` cho mỗi gia
- * phả đã bật mà ảnh hiện trong đó, worker chạy nền gọi face-service và thử lại khi lỗi.
- * Chưa đặt FACE_SERVICE_URL thì không xếp hàng và không chạy worker.
- */
 @Injectable()
 export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FaceWorkerService.name);
@@ -32,13 +25,11 @@ export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
   private running = false;
   private started = false;
   private lastCleanup = 0;
-  /** Gia phả có mẫu mới (vừa xác nhận mặt): so khớp lại các mặt chưa duyệt ở lượt chạy sau. */
   private readonly rematch = new Set<string>();
   private processor: FaceProcessor | null | undefined;
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  /** Bộ xử lý dùng chung (null nếu tắt). Test thay bằng `useProcessor`. */
   get faceProcessor(): FaceProcessor | null {
     if (this.processor !== undefined) return this.processor;
     const url = faceServiceUrl();
@@ -93,10 +84,6 @@ export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
     this.soon.unref();
   }
 
-  /**
-   * Xếp hàng một ảnh vừa thêm hoặc vừa hiện lại. Không ném lỗi: nhận diện hỏng không được làm hỏng
-   * việc tải ảnh.
-   */
   async enqueueAsset(asset: FaceAssetFields & { id: string }, db: JobDb = this.prisma) {
     if (!this.enabled) return 0;
     try {
@@ -104,7 +91,6 @@ export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
       for (const treeId of treeIds)
         await db.faceJob.upsert({
           where: { assetId_treeId: { assetId: asset.id, treeId } },
-          // Giờ của máy chủ ứng dụng (cùng đồng hồ với worker), không dùng NOW() của DB.
           create: { assetId: asset.id, treeId, nextAttemptAt: new Date() },
           update: { status: "PENDING", attempts: 0, nextAttemptAt: new Date(), lastError: null },
         });
@@ -118,7 +104,6 @@ export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Ảnh hồ sơ bị ẩn, đổi thành riêng tư...: xóa mặt và việc đang chờ của ảnh ở mọi gia phả. */
   async forgetAsset(assetId: string, db: Pick<Prisma.TransactionClient, "faceJob" | "faceDetection"> = this.prisma) {
     await db.faceJob.deleteMany({ where: { assetId } });
     await db.faceDetection.deleteMany({ where: { assetId } });
@@ -130,7 +115,6 @@ export class FaceWorkerService implements OnModuleInit, OnModuleDestroy {
     this.runSoon();
   }
 
-  /** Xử lý các việc đến hạn. Trả về số việc xong và số lần lỗi, để test và log. */
   async processQueue(now = new Date()) {
     const processor = this.faceProcessor;
     if (!processor || this.running) return { done: 0, failed: 0 };

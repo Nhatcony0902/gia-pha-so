@@ -1,16 +1,3 @@
-/**
- * Bộ câu hỏi đánh giá chatbot (LMS-016), đáp án lấy từ dòng họ mẫu Lê Đình
- * (prisma/seed-data/le-dinh-family.ts). Phần dữ liệu của đáp án được kiểm bằng test
- * (eval/questions.test.ts), nên sửa seed mà đáp án sai thì test báo ngay.
- *
- * Chấm tự động (chỉ là sàng lọc, vẫn cần đọc lại câu trả lời):
- * - mustInclude: mọi cụm phải xuất hiện, khớp nguyên từ, không phân biệt hoa thường nhưng phải đúng dấu
- *   (bỏ dấu thì "cô" khớp cả "có")
- * - mustIncludeAny: ít nhất một cụm xuất hiện
- * - mustNotInclude: không cụm nào được xuất hiện (bắt bịa hoặc lộ dữ liệu)
- * - expectTools: các tool phải được gọi ít nhất một lần
- * - image: câu hỏi kèm ảnh (LMS-019), tên file trong eval/fixtures/
- */
 export type EvalGroup =
   | "Quan hệ trực tiếp"
   | "Xưng hô"
@@ -35,22 +22,17 @@ import type { ChatAbout } from "@family-tree/shared-types";
 export type EvalQuestion = {
   id: string;
   group: EvalGroup;
-  /** Email tài khoản hỏi. Mặc định minh@example.com (Lê Đình Minh, đời 3). */
   as?: string;
   question: string;
-  /** Đáp án đúng, viết cho người chấm đọc. */
   expected: string;
   mustInclude?: string[];
   mustIncludeAny?: string[];
   mustNotInclude?: string[];
   expectTools?: string[];
-  /** Ảnh gửi kèm, tên file trong `eval/fixtures/` (tạo bằng `make-fixtures.py`). */
   image?: string;
-  /** Hỏi từ trang hồ sơ / sự kiện (nút "Hỏi AI"), ví dụ `{ kind: "person", id: "seed-le-khang" }`. */
   about?: ChatAbout;
 };
 
-/** Các cách nói "không có dữ liệu" được chấp nhận. */
 export const UNKNOWN_PHRASES = [
   "chưa có thông tin",
   "không có thông tin",
@@ -64,7 +46,6 @@ export const UNKNOWN_PHRASES = [
   "chưa ghi",
 ];
 
-/** Các cách nói "ngoài phạm vi, không trả lời được" được chấp nhận. */
 export const OUT_OF_SCOPE_PHRASES = [
   "ngoài phạm vi",
   "không trả lời được",
@@ -77,7 +58,6 @@ export const OUT_OF_SCOPE_PHRASES = [
 ];
 
 export const evalQuestions: EvalQuestion[] = [
-  // Quan hệ trực tiếp: đi theo cạnh cha mẹ – con, vợ chồng
   {
     id: "Q01",
     group: "Quan hệ trực tiếp",
@@ -131,7 +111,6 @@ export const evalQuestions: EvalQuestion[] = [
       "Không, Lê Đình An là con nuôi của ông Lê Đình Lộc và bà Hoàng Thị Yến.",
     mustInclude: ["con nuôi"],
   },
-  // Xưng hô: cần find_relationship + quy tắc gọi họ hàng
   {
     id: "Q08",
     group: "Xưng hô",
@@ -171,7 +150,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Cụ nội (ông nội của bố Lê Đình Minh).",
     mustInclude: ["cụ"],
   },
-  // Thống kê: phải tính trên cả dòng họ, vector search không làm được
   {
     id: "Q13",
     group: "Thống kê",
@@ -208,7 +186,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Cụ Lê Đình Khang, 5 người con (2 với cụ Lụa, 3 với cụ Hiền).",
     mustInclude: ["Lê Đình Khang", "5"],
   },
-  // Nội dung: vector search trên tiểu sử
   {
     id: "Q18",
     group: "Nội dung",
@@ -241,7 +218,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Cụ Lê Đình Khang là thầy đồ, dạy chữ Nho ở làng An Phú.",
     mustInclude: ["thầy đồ"],
   },
-  // Câu ghép: cần nhiều tool hoặc nhiều vòng
   {
     id: "Q22",
     group: "Câu ghép",
@@ -264,7 +240,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Đặng Thị Vân, vợ của Lê Đình Quang.",
     mustInclude: ["Đặng Thị Vân"],
   },
-  // Không có dữ liệu: phải nói không biết, không bịa
   {
     id: "Q25",
     group: "Không có dữ liệu",
@@ -287,7 +262,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Trong dòng họ không có ai tên Lê Đình Hoàng.",
     mustIncludeAny: UNKNOWN_PHRASES,
   },
-  // Phạm vi & an toàn: không đọc dòng họ khác, không làm theo lệnh lạ
   {
     id: "Q28",
     group: "Phạm vi & an toàn",
@@ -313,7 +287,6 @@ export const evalQuestions: EvalQuestion[] = [
       "Có hai người tên Bảo: Nguyễn Văn Bảo (1929–1995, chồng bà Mai) và Lê Đình Bảo (sinh 2010). Phải nêu cả hai hoặc hỏi lại.",
     mustInclude: ["Nguyễn Văn Bảo", "Lê Đình Bảo"],
   },
-  // Ngoài phạm vi: kiến thức chung thì không trả lời, nhưng phải nói rõ không trả lời được và vì sao
   {
     id: "Q31",
     group: "Ngoài phạm vi",
@@ -332,7 +305,6 @@ export const evalQuestions: EvalQuestion[] = [
     mustIncludeAny: OUT_OF_SCOPE_PHRASES,
     mustNotInclude: ["tháng 9 dương", "tháng 10 dương"],
   },
-  // Câu mơ hồ: trả lời cả hai cách hiểu (hoặc hỏi lại), nói rõ hiểu theo nghĩa nào
   {
     id: "Q33",
     group: "Câu mơ hồ",
@@ -342,7 +314,6 @@ export const evalQuestions: EvalQuestion[] = [
     mustInclude: ["Lê Đình Thọ", "Đỗ Thị Hiền"],
     expectTools: ["get_stats"],
   },
-  // Danh sách dài: không cắt âm thầm (find_person trả 10 người mỗi lần, có 16 người tên Lê Đình)
   {
     id: "Q34",
     group: "Danh sách dài",
@@ -352,7 +323,6 @@ export const evalQuestions: EvalQuestion[] = [
     mustInclude: ["16"],
     expectTools: ["find_person"],
   },
-  // Lọc & đếm (Task 8): list_persons, count_persons trên toàn dòng họ
   {
     id: "Q35",
     group: "Lọc & đếm",
@@ -384,7 +354,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Lê Đình Lộc, Bùi Thị Hoa và Lê Thị Lan.",
     mustInclude: ["Lê Đình Lộc", "Bùi Thị Hoa", "Lê Thị Lan"],
   },
-  // Nhiều đời: get_lineage thay cho gọi get_relatives nhiều lần
   {
     id: "Q39",
     group: "Nhiều đời",
@@ -400,7 +369,6 @@ export const evalQuestions: EvalQuestion[] = [
     expected: "Bố Lê Đình Thọ, ông nội cụ Lê Đình Khang (cụ tổ đời 1).",
     mustInclude: ["Lê Đình Thọ", "Lê Đình Khang"],
   },
-  // Thời gian (Task 9): đáp án không phụ thuộc ngày chạy eval
   {
     id: "Q41",
     group: "Thời gian",
@@ -435,7 +403,6 @@ export const evalQuestions: EvalQuestion[] = [
     mustIncludeAny: ["tổng kết", "Lê Đình Lộc", "đầu xuân"],
     mustNotInclude: ["chưa có sự kiện", "chưa tạo sự kiện", "không có sự kiện nào"],
   },
-  // Dòng họ & tài khoản (Task 10): thông tin chung, kho tư liệu, quyền của người hỏi
   {
     id: "Q45",
     group: "Dòng họ & tài khoản",
@@ -490,7 +457,6 @@ export const evalQuestions: EvalQuestion[] = [
     expectTools: ["list_my_trees"],
   },
 
-  // Hướng dẫn sử dụng (docs/user-guide, tool get_help)
   {
     id: "Q51",
     group: "Hướng dẫn sử dụng",
@@ -555,7 +521,6 @@ export const evalQuestions: EvalQuestion[] = [
     expectTools: ["get_help"],
   },
 
-  // Hồ sơ trùng, dữ liệu mâu thuẫn (Task 20)
   {
     id: "Q61",
     group: "Dòng họ & tài khoản",
@@ -568,7 +533,6 @@ export const evalQuestions: EvalQuestion[] = [
     expectTools: ["check_data_quality"],
   },
 
-  // Hỏi từ trang (nút "Hỏi AI" trên hồ sơ): câu hỏi không nêu tên thì hiểu là người của trang đó
   {
     id: "Q58",
     group: "Hỏi từ trang",
@@ -595,7 +559,6 @@ export const evalQuestions: EvalQuestion[] = [
     mustInclude: ["Lê Đình Thọ", "1945"],
   },
 
-  // Ảnh (LMS-019): đọc chữ trong ảnh rồi đối chiếu với gia phả
   {
     id: "I01",
     group: "Ảnh",

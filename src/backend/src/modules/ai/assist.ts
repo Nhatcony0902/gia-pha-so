@@ -4,12 +4,6 @@ import type {
   AiAssistRequest,
 } from "@family-tree/shared-types";
 
-/**
- * Nút ✨ AI viết giúp trong ô nhập (Task 15): viết nháp, viết lại, rút gọn, sửa chính tả hoặc làm
- * theo yêu cầu riêng cho một ô văn bản dài. Hàm thuần: dựng prompt và làm sạch kết quả. Dữ liệu
- * chỉ gồm những gì người dùng đang thấy trên trang (client gửi lên), kết quả không tự lưu.
- */
-
 export const ASSIST_FIELDS = [
   "biography",
   "notes",
@@ -32,13 +26,9 @@ export const ASSIST_INSTRUCTION_MAX_LENGTH = 300;
 const CONTEXT_VALUE_MAX_LENGTH = 500;
 
 type FieldSpec = {
-  /** Tên loại nội dung, dùng trong prompt. */
   label: string;
-  /** Nội dung này dùng để làm gì, nên có gì. */
   purpose: string;
-  /** Độ dài gợi ý tối đa của kết quả (ký tự). */
   maxOutput: number;
-  /** Thông tin trên trang client được gửi kèm: khóa → nhãn. Khóa khác bị bỏ qua. */
   context: Record<string, string>;
 };
 
@@ -111,7 +101,6 @@ export const FIELD_SPECS: Record<AiAssistField, FieldSpec> = {
   },
 };
 
-/** Tóm tắt một nhánh (Task 17): không phải ô nhập, đọc trong hộp thoại rồi chép đi dùng. */
 export const BRANCH_SUMMARY_SPEC: FieldSpec = {
   label: "bản tóm tắt một nhánh của dòng họ",
   purpose:
@@ -133,15 +122,12 @@ const ACTION_TASK: Record<AiAssistAction, string> = {
     "Sửa nội dung hiện có theo yêu cầu thêm (chưa có nội dung thì viết mới theo yêu cầu đó).",
 };
 
-/** Yêu cầu không hợp lệ, trả 400 với thông báo cho người dùng. */
 export class AssistInputError extends Error {}
 
-/** Bỏ dấu `"""` để người dùng không đóng được khối dữ liệu trong prompt. */
 const fence = (text: string) => text.replace(/"""/g, '"');
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Thông tin trên trang theo đúng khóa của trường, bỏ ô trống, cắt ngắn. */
 export function pageFacts(field: AiAssistField, context: Record<string, unknown> | undefined) {
   const spec = FIELD_SPECS[field];
   const facts: Array<[string, string]> = [];
@@ -161,14 +147,9 @@ export type AssistPrompt = {
   maxOutput: number;
 };
 
-/**
- * Kiểm tra yêu cầu và dựng prompt. Sai thì ném AssistInputError với câu báo cho người dùng.
- * `treeFacts`: dữ liệu gia phả máy chủ đã đọc theo quyền người hỏi (chỉ ô tiểu sử, Task 16).
- */
 export function buildAssistPrompt(
   request: AiAssistRequest,
   treeFacts: string[] = [],
-  /** Loại nội dung không phải ô nhập (tóm tắt nhánh): dùng mô tả này thay cho FIELD_SPECS. */
   specOverride?: FieldSpec,
 ): AssistPrompt {
   const spec = specOverride ?? FIELD_SPECS[request.field];
@@ -206,7 +187,6 @@ Quy tắc bắt buộc:
       : ""
   }`;
 
-  // Nội dung không phải ô nhập (tóm tắt nhánh): chỉ có dữ liệu gia phả và yêu cầu thêm.
   const standalone = Boolean(specOverride);
   const parts = [
     standalone
@@ -238,10 +218,6 @@ Quy tắc bắt buộc:
   };
 }
 
-/**
- * Làm sạch chữ model trả về: bỏ khối code, ngoặc kép bao ngoài, lời dẫn, markdown đậm/tiêu đề;
- * gộp dòng trống thừa; dài quá nhiều thì cắt ở cuối câu gần nhất.
- */
 export function cleanAssistOutput(raw: string, maxOutput: number) {
   let text = raw.trim();
   text = text.replace(/^```[a-z]*\s*\n?/i, "").replace(/\n?```\s*$/, "").trim();

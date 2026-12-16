@@ -40,14 +40,9 @@ import {
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/**
- * Chỉ rõ kiểu DTO: chạy bằng tsx (esbuild) không có decorator metadata, ValidationPipe toàn cục
- * không biết kiểu nên sẽ bỏ qua kiểm tra.
- */
 const valid = (expectedType: new () => object) =>
   new ValidationPipe({ expectedType, whitelist: true, transform: true });
 
-/** Tài liệu gửi kèm `meta` (JSON của AssetMetaDto) và `fileName` (tên gốc, UTF-8). */
 const documentUpload = () =>
   FileInterceptor("file", {
     limits: { fileSize: DOCUMENT_MAX_BYTES, files: 1, fields: 4, fieldSize: 64 * 1024 },
@@ -73,7 +68,6 @@ function parseMeta(raw: unknown) {
 const fileNameOf = (body: Record<string, unknown>) =>
   typeof body.fileName === "string" ? body.fileName.slice(0, 300) : undefined;
 
-/** Gửi file riêng tư: chỉ PDF, văn bản mở trong trình duyệt, còn lại luôn tải về. */
 function sendContent(
   response: Response,
   result: Awaited<ReturnType<AssetsService["content"]>>,
@@ -225,7 +219,6 @@ export class ArchiveController {
     return this.assets.remove(row, context.viewer);
   }
 
-  /** Nội dung file riêng tư. `?download=1` thì luôn tải về. */
   @Get("assets/:assetId/content")
   @PublicRead()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -236,7 +229,6 @@ export class ArchiveController {
     @Req() request: AuthenticatedRequest,
     @Res() response: Response,
   ) {
-    // Người ngoài không thấy tư liệu Riêng tư nên không tải được nội dung (404).
     const context = await this.assets.treeContext(treeId, viewerId(request), true);
     const row = await this.assets.visibleAsset(context, assetId);
     sendContent(response, await this.assets.content(row), download === "1");
@@ -280,7 +272,6 @@ export class ArchiveController {
     return this.assets.addToAlbum(treeId, albumId, request.user.userId, body.assetIds);
   }
 
-  /** Chuyển các tư liệu sang album `albumId`, hoặc bỏ khỏi album (`albumId` null). */
   @Post("album-assets")
   setAlbum(
     @Param("treeId") treeId: string,
@@ -306,10 +297,6 @@ export class ArchiveController {
   }
 }
 
-/**
- * Tải tư liệu từ hồ sơ một người. Sửa, xóa, tải nội dung đi qua route của kho
- * (`/trees/:treeId/archive/assets/:assetId`).
- */
 @Controller("trees/:treeId/persons/:personId/assets")
 @UseGuards(JwtAuthGuard)
 export class PersonAssetsController {
@@ -385,7 +372,6 @@ export class PersonAssetsController {
   }
 }
 
-/** Tư liệu trên trang cá nhân của tài khoản đang đăng nhập. */
 @Controller("me/assets")
 @UseGuards(JwtAuthGuard)
 export class MyAssetsController {

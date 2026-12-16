@@ -9,17 +9,13 @@ import {
   sourceLabel,
 } from "./asset-utils";
 
-/** Ô chọn tròn của tư liệu (ô lưới, hàng tài liệu): dùng chung ở kho, hồ sơ, sự kiện. */
 export const selectDotClass = (selected: boolean) =>
   selected ? "border-white bg-brand-700 text-white shadow-sm" : "border-white bg-black/25 text-transparent";
-/** Ô chọn tròn trên hàng tài liệu, liên kết (nền trắng). */
 export const selectRowDotClass = (selected: boolean) =>
   selected ? "border-brand-700 bg-brand-700 text-white" : "border-border-control bg-white text-transparent";
-/** Hàng tài liệu, liên kết đang chọn: nền xám nhạt, viền giữ nguyên. */
 export const selectedRowClass = (selected: boolean) =>
   selected ? "border-border-default bg-neutral-100" : "border-border-default bg-white hover:border-accent";
 
-/** Biểu tượng tròn nhỏ: khóa là Riêng tư, quả cầu là Công khai. */
 export function PrivacyIcon({ isPublic, className = "" }: { isPublic: boolean; className?: string }) {
   return (
     <span
@@ -32,7 +28,6 @@ export function PrivacyIcon({ isPublic, className = "" }: { isPublic: boolean; c
   );
 }
 
-/** Một ô vuông trong lưới tư liệu. */
 export function AssetTile({
   asset,
   onOpen,
@@ -46,18 +41,13 @@ export function AssetTile({
   asset: ArchiveAsset;
   onOpen: () => void;
   selected?: boolean;
-  /** Đã chọn ít nhất một tư liệu: bấm là chọn, không mở. */
   selecting?: boolean;
   onToggleSelect?: () => void;
-  /** Hiện nhãn nơi chứa: album, hồ sơ, sự kiện. */
   showSource?: boolean;
-  /** Tên các album thường chứa tư liệu này. */
   albumNames?: string[];
-  /** Tư liệu hồ sơ: chỉ hiện biểu tượng khóa (Riêng tư) hoặc quả cầu (Công khai). */
   privacyIcon?: boolean;
 }) {
   const title = assetTitle(asset);
-  // Nhãn nơi chứa tư liệu: album thường (tư liệu của kho), hồ sơ, hoặc sự kiện.
   const tag = !showSource
     ? null
     : asset.source === "ARCHIVE"
@@ -169,7 +159,6 @@ export function AssetTile({
           )
         )}
       </span>
-      {/* Đã chọn: chỉ phủ tối nhẹ và dấu tick đầy, không đổi viền hay cỡ ô. */}
       {selected && <span className="pointer-events-none absolute inset-0 bg-black/25" />}
       {onToggleSelect && (
         <button

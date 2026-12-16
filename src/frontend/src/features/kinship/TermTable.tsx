@@ -8,11 +8,9 @@ import {
 } from "@family-tree/shared-types/kinship";
 import { TermInput } from "./TermInput";
 
-/** Ô nhập không viền, không nền: trông như chữ thường, bấm vào là sửa. */
 const termInputClass =
   "w-full min-w-0 rounded-md border-0 bg-transparent px-2 py-1.5 text-sm font-semibold text-ink outline-none";
 
-/** Bảng thuật ngữ: mỗi quan hệ một dòng. readOnly khi xem bộ có sẵn. */
 export function TermTable({
   overrides,
   readOnly,

@@ -6,7 +6,6 @@ import {
 } from "@family-tree/shared-types/settings";
 import { PrismaService } from "../database/prisma.service.js";
 
-/** Cài đặt chung của từng tài khoản (theme), lưu trong User.settings. */
 @Injectable()
 export class UserSettingsService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}

@@ -7,11 +7,9 @@ import { DraftViewService } from "./draft-view.service.js";
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
 export class DraftViewQuery {
-  /** Trưởng họ xem bản nháp người khác đã gửi duyệt. Bỏ trống: bản nháp của chính mình. */
   @IsOptional() @IsString() @MaxLength(100) changeSet?: string;
 }
 
-/** Đọc gia phả ở chế độ bản nháp (cùng dạng dữ liệu như các route đọc cây thật). */
 @Controller("trees/:treeId/draft")
 @UseGuards(JwtAuthGuard)
 export class DraftViewController {

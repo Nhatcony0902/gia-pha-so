@@ -5,17 +5,9 @@ import { Avatar } from "../../components/ui/Avatar";
 import { Badge } from "../../components/ui/Badge";
 import { surfaceCardClass } from "../../lib/ui-classes";
 
-/**
- * Hai cột của trang hồ sơ: cột trái (ảnh, người thân hoặc gia phả, liên hệ) và cột phải (thông
- * tin, tiểu sử). Hai cột cao bằng nhau để thẻ tiểu sử giãn theo cột trái.
- */
 export const profileColumnsClass =
   "grid items-stretch gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]";
 
-/**
- * Thẻ ảnh đại diện và họ tên ở đầu cột trái, dùng chung cho trang cá nhân và hồ sơ thành viên.
- * `onPickAvatar` có thì hiện nút đổi ảnh trên ảnh đại diện.
- */
 export function ProfileHeaderCard({
   name,
   avatarUrl,
@@ -33,16 +25,10 @@ export function ProfileHeaderCard({
   gender: Gender | undefined;
   deceased: boolean;
   subtitle?: ReactNode;
-  /** Email hiện dưới họ tên. `undefined` thì không hiện dòng email. */
   email?: string | null;
-  /**
-   * Hồ sơ thành viên: đã liên kết với một tài khoản chưa. `false` thì thêm ghi chú "Chưa liên kết
-   * tài khoản". Không truyền (trang cá nhân, thêm thành viên) thì không hiện.
-   */
   accountLinked?: boolean;
   onPickAvatar?: (file: File) => void;
   uploading?: boolean;
-  /** Nội dung thêm dưới họ tên, ví dụ "Bạn gọi là…". */
   children?: ReactNode;
 }) {
   return (

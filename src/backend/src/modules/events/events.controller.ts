@@ -27,10 +27,6 @@ import { EventsService } from "./events.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/**
- * Chỉ rõ kiểu DTO: chạy bằng tsx (esbuild) không có decorator metadata, ValidationPipe toàn cục
- * không biết kiểu nên sẽ bỏ qua kiểm tra (xem archive.controller.ts).
- */
 const valid = (expectedType: new () => object) =>
   new ValidationPipe({ expectedType, whitelist: true, transform: true });
 

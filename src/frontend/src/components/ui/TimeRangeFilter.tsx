@@ -10,14 +10,9 @@ const ranges: Array<[RangePreset, string, LucideIcon]> = [
   ["CUSTOM", "Chọn khoảng ngày", CalendarRange],
 ];
 
-/** Ô ngày: co theo cột (min-w-0), ô ngày gốc của trình duyệt không tràn ra ngoài cột trái. */
 const dateInputClass =
   "block min-h-10 w-full min-w-0 rounded-control border border-border-control bg-surface px-3 text-sm text-ink outline-none focus:border-focus";
 
-/**
- * Bộ lọc thời gian trong cột trái: các mốc có sẵn và "Chọn khoảng ngày". Hai ô ngày xếp dọc
- * (mỗi ô một dòng, nhãn bên trái) để vừa chiều rộng cột.
- */
 export function TimeRangeFilter({
   preset,
   from,

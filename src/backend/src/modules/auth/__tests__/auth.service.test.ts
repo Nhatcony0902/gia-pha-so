@@ -8,7 +8,6 @@ import type { MailService } from "../../mail/mail.service.js";
 import type { MailOutboxService } from "../../mail/mail-outbox.service.js";
 import type { AccountStatusService } from "../account-status.js";
 
-/** AccountStatusService giả: ghi lại tài khoản bị xóa khỏi cache. */
 const accountsStub = () => {
   const invalidated: string[] = [];
   const accounts = {
@@ -118,12 +117,17 @@ describe("AuthService và tài khoản bị khóa", () => {
   });
 });
 
-/** Prisma giả cho luồng mã xác thực và đặt lại mật khẩu. */
 function otpService(options: { mailFails: boolean; existingUser?: ReturnType<typeof userRow> }) {
-  const challenges: Array<{ id: string; resendAvailableAt: Date; usedAt: Date | null }> = [];
+  const challenges: Array<{
+    id: string;
+    resendAvailableAt: Date;
+    expiresAt: Date;
+    usedAt: Date | null;
+  }> = [];
   const notifications: Array<Record<string, unknown>> = [];
-  const queued: Array<{ kind: string; to: string; db: unknown }> = [];
+  const queued: Array<{ kind: string; to: string; text: string; db: unknown }> = [];
   const updatedUsers: Array<Record<string, unknown>> = [];
+  const revokedSessions: Array<Record<string, unknown>> = [];
   const db: Record<string, unknown> = {
     user: {
       findUnique: async () => options.existingUser ?? null,
@@ -135,10 +139,11 @@ function otpService(options: { mailFails: boolean; existingUser?: ReturnType<typ
     verificationChallenge: {
       findFirst: async () => null,
       updateMany: async () => ({ count: 0 }),
-      create: async () => {
+      create: async ({ data }: { data: { resendAvailableAt: Date; expiresAt: Date } }) => {
         const row = {
           id: `c${challenges.length + 1}`,
-          resendAvailableAt: new Date(Date.now() + 60_000),
+          resendAvailableAt: data.resendAvailableAt,
+          expiresAt: data.expiresAt,
           usedAt: null,
         };
         challenges.push(row);
@@ -159,7 +164,12 @@ function otpService(options: { mailFails: boolean; existingUser?: ReturnType<typ
       }),
       updateMany: async () => ({ count: 1 }),
     },
-    refreshSession: { updateMany: async () => ({ count: 2 }) },
+    refreshSession: {
+      updateMany: async ({ where }: { where: Record<string, unknown> }) => {
+        revokedSessions.push(where);
+        return { count: 2 };
+      },
+    },
     notification: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         notifications.push(data);
@@ -167,15 +177,16 @@ function otpService(options: { mailFails: boolean; existingUser?: ReturnType<typ
       },
     },
   };
-  db.$transaction = async <T>(fn: (tx: unknown) => Promise<T>) => fn(db);
+  const tx: Record<string, unknown> = { ...db, isTransaction: true };
+  db.$transaction = async <T>(fn: (tx: unknown) => Promise<T>) => fn(tx);
   const mail = {
     sendVerificationCode: async () => {
       if (options.mailFails) throw new Error("SMTP down");
     },
   } as unknown as MailService;
   const outbox = {
-    enqueue: async (message: { kind: string; to: string }, tx: unknown) => {
-      queued.push({ kind: message.kind, to: message.to, db: tx });
+    enqueue: async (message: { kind: string; to: string; text: string }, client: unknown) => {
+      queued.push({ kind: message.kind, to: message.to, text: message.text, db: client });
     },
   } as unknown as MailOutboxService;
   const jwt = {
@@ -186,10 +197,12 @@ function otpService(options: { mailFails: boolean; existingUser?: ReturnType<typ
     auth: new AuthService(db as unknown as PrismaService, jwt, mail, outbox, accounts),
     invalidated,
     db,
+    tx,
     challenges,
     notifications,
     queued,
     updatedUsers,
+    revokedSessions,
   };
 }
 
@@ -220,39 +233,52 @@ describe("AuthService: gửi mã xác thực", () => {
 
   it("gửi được mã thì giữ thời gian chờ gửi lại 60 giây", async () => {
     const { auth, challenges } = otpService({ mailFails: false });
+    const startedAt = Date.now();
     await auth.register({
       name: "Minh",
       email: "minh@example.com",
       password: "abcd1234",
       passwordConfirmation: "abcd1234",
     });
-    assert.ok(challenges[0]!.resendAvailableAt > new Date());
+    const finishedAt = Date.now();
+    assert.equal(challenges.length, 1);
+    const resendAt = challenges[0]!.resendAvailableAt.getTime();
+    const expiresAt = challenges[0]!.expiresAt.getTime();
+    assert.ok(resendAt >= startedAt + 60_000 && resendAt <= finishedAt + 60_000);
+    assert.ok(expiresAt >= startedAt + 10 * 60_000 && expiresAt <= finishedAt + 10 * 60_000);
   });
 });
 
-describe("AuthService: đổi mật khẩu thành công", () => {
+describe("AuthService: đặt lại mật khẩu thành công", () => {
   it("thông báo trong ứng dụng và xếp hàng email trong cùng giao dịch", async () => {
-    const { auth, db, notifications, queued, updatedUsers, invalidated } = otpService({
-      mailFails: false,
-      existingUser: userRow("ACTIVE"),
-    });
+    const { auth, db, tx, notifications, queued, updatedUsers, invalidated, revokedSessions } =
+      otpService({
+        mailFails: false,
+        existingUser: userRow("ACTIVE"),
+      });
     await auth.confirmPasswordReset({
       resetToken: "token",
       password: "moi12345",
       passwordConfirmation: "moi12345",
     });
     assert.equal(updatedUsers.length, 1);
-    // Ghi mốc đổi mật khẩu để chặn access token cũ, và bỏ trạng thái đã cache.
     assert.ok(updatedUsers[0]!.passwordChangedAt instanceof Date);
+    assert.deepEqual(revokedSessions, [{ userId: "u1", revokedAt: null }]);
     assert.deepEqual(invalidated, ["u1"]);
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0]!.userId, "u1");
     assert.equal(notifications[0]!.type, "ACCOUNT_PASSWORD_CHANGED");
-    assert.deepEqual(queued, [{ kind: "PASSWORD_CHANGED", to: "minh@example.com", db }]);
+    assert.match(String(notifications[0]!.message), /^Mọi thiết bị đã bị đăng xuất/);
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0]!.kind, "PASSWORD_CHANGED");
+    assert.equal(queued[0]!.to, "minh@example.com");
+    assert.match(queued[0]!.text, /đã được đặt lại/);
+    assert.match(queued[0]!.text, /Mọi phiên đăng nhập cũ đã bị đăng xuất/);
+    assert.equal(queued[0]!.db, tx);
+    assert.notEqual(queued[0]!.db, db);
   });
 });
 
-/** Prisma giả cho đổi mật khẩu khi đang đăng nhập. */
 function changeService(user: ReturnType<typeof userRow> | (Omit<ReturnType<typeof userRow>, "passwordHash"> & { passwordHash: null })) {
   const updates: Array<Record<string, unknown>> = [];
   const revoked: Array<Record<string, unknown>> = [];
@@ -329,12 +355,10 @@ describe("AuthService: đổi mật khẩu khi đang đăng nhập", () => {
     assert.deepEqual(s.revoked, [{ userId: "u1", revokedAt: null }]);
     assert.deepEqual(s.resetTokensClosed, [{ userId: "u1", usedAt: null }]);
     assert.deepEqual(s.invalidated, ["u1"]);
-    // Thiết bị đang dùng nhận phiên mới (cookie và access token mới).
     assert.equal(s.createdSessions.length, 1);
     assert.equal(result.accessToken, "access-moi");
     assert.match(result.refreshToken, /^s-new\./);
     assert.equal(result.user.id, "u1");
-    // Báo trong ứng dụng và qua email, nói rõ chỉ thiết bị khác bị đăng xuất.
     assert.equal(s.notifications.length, 1);
     assert.equal(s.notifications[0]!.type, "ACCOUNT_PASSWORD_CHANGED");
     assert.match(String(s.notifications[0]!.message), /Các thiết bị khác/);

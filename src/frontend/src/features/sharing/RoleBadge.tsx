@@ -22,7 +22,6 @@ export function RoleBadge({ role }: { role: TreeRole }) {
   );
 }
 
-/** Một người trong cây: ảnh, tên và mã số. Lấy ảnh/giới tính từ cây nếu có. */
 export function PersonChip({
   person,
   node,

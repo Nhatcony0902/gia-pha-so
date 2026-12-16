@@ -41,7 +41,6 @@ import type {
 const DEFAULT_PAGE_SIZE = 20;
 const SOURCE_NAME = "Quản trị viên";
 
-/** Tiền tố của mọi hành động quản trị viên trong AuditLog. */
 export const ADMIN_ACTION_PREFIX = "ADMIN_";
 export const ADMIN_ACTIONS = {
   userSuspend: "ADMIN_USER_SUSPEND",
@@ -52,7 +51,6 @@ export const ADMIN_ACTIONS = {
   userRevokeAdmin: "ADMIN_USER_REVOKE_ADMIN",
 } as const;
 
-/** Nhật ký cấp hệ thống không gắn với gia phả nào (ngoài thao tác của quản trị viên). */
 export const SYSTEM_ACTIONS = ["ACCOUNT_DELETED"] as const;
 
 const pageOf = (query: AdminPageQuery) => {
@@ -69,11 +67,6 @@ const contains = (value: string) => ({
 const conflict = (code: string, message: string) =>
   new ConflictException({ code, message });
 
-/**
- * Quản trị hệ thống. Chỉ đọc và trả siêu dữ liệu (tên, chủ sở hữu, số lượng, dung lượng), không
- * bao giờ đọc nội dung cây, hồ sơ, tư liệu hay hội thoại AI. Mọi thao tác ghi đều cần lý do, ghi
- * nhật ký cấp hệ thống (treeId null) và báo cho người bị ảnh hưởng qua thông báo và email.
- */
 @Injectable()
 export class AdminService {
   constructor(
@@ -82,8 +75,6 @@ export class AdminService {
     @Inject(AccountStatusService)
     private readonly accounts: AccountStatusService,
   ) {}
-
-  // ── Tổng quan ─────────────────────────────────────────────────────────────
 
   async stats(now = new Date()): Promise<AdminStats> {
     const days = lastDays(now, 30);
@@ -109,7 +100,6 @@ export class AdminService {
       this.prisma.asset.aggregate({ _count: { _all: true }, _sum: { bytes: true } }),
       this.prisma.user.count({ where: { createdAt: { gte: since } } }),
     ]);
-    // Chỉ đếm (trạng thái, đánh giá, loại tư liệu): không đọc nội dung câu hỏi, câu trả lời hay tư liệu.
     const recentAnswers = { role: "ASSISTANT" as const, createdAt: { gte: since } };
     const [usage, answersByStatus, answersByFeedback, jobsByStatus, assetKinds] = await Promise.all([
       this.prisma.chatUsage.groupBy({
@@ -185,15 +175,10 @@ export class AdminService {
     };
   }
 
-  /**
-   * Biểu đồ xu hướng của khoảng `range`, chia cột theo giờ Việt Nam. Gom ngay trong DB (date_trunc)
-   * thay vì tải từng dòng về; chỉ đếm và cộng byte, không đọc nội dung.
-   */
   async trends(range: TrendRange, now = new Date()): Promise<AdminTrends> {
     const first = range === "all" ? await this.prisma.user.aggregate({ _min: { createdAt: true } }) : null;
     const { unit, since, buckets } = trendBuckets(range, now, first?._min.createdAt);
     const keys = buckets.map((bucket) => bucket.key);
-    // Cột có cùng "đầu đơn vị" theo giờ VN; cột createdAt lưu giờ UTC không kèm múi giờ.
     const bucketOf = (column: Prisma.Sql) =>
       Prisma.sql`to_char(date_trunc(${unit}, (${column} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')`;
     const createdAt = Prisma.sql`"createdAt"`;
@@ -222,8 +207,6 @@ export class AdminService {
     };
   }
 
-  // ── Người dùng ────────────────────────────────────────────────────────────
-
   async users(query: AdminUserQuery): Promise<AdminPage<AdminUser>> {
     const { page, pageSize, skip, take } = pageOf(query);
     const where: Prisma.UserWhereInput = {
@@ -250,7 +233,6 @@ export class AdminService {
           suspendedReason: true,
           createdAt: true,
           emailVerifiedAt: true,
-          // Chỉ để biết có đăng nhập bằng mật khẩu / Google, không trả ra ngoài.
           passwordHash: true,
           googleSubject: true,
           _count: { select: { familyTrees: true, memberships: true } },
@@ -304,7 +286,6 @@ export class AdminService {
     return user;
   }
 
-  /** Khóa tài khoản: thu hồi mọi phiên đăng nhập, access token còn hạn cũng bị từ chối ngay. */
   async suspendUser(adminId: string, userId: string, reason: string) {
     const user = await this.targetUser(adminId, userId);
     if (user.systemRole === "ADMIN")
@@ -409,11 +390,6 @@ export class AdminService {
     return { success: true as const };
   }
 
-  /**
-   * Cấp (`ADMIN`) hoặc thu hồi (`USER`) quyền quản trị viên. Không đổi vai trò của chính mình. Khóa
-   * các dòng quản trị viên trong giao dịch để hai quản trị viên không thể cùng lúc thu hồi quyền
-   * của nhau, khiến hệ thống không còn ai quản trị.
-   */
   async setUserRole(adminId: string, userId: string, role: "ADMIN" | "USER", reason: string) {
     const user = await this.targetUser(adminId, userId);
     const granting = role === "ADMIN";
@@ -425,7 +401,6 @@ export class AdminService {
       throw conflict("TARGET_SUSPENDED", "Hãy mở khóa tài khoản trước khi cấp quyền quản trị viên");
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "systemRole" = 'ADMIN' FOR UPDATE`;
-      // Người thao tác có thể vừa bị quản trị viên khác thu hồi quyền.
       const actorStillAdmin = await tx.user.count({
         where: { id: adminId, systemRole: "ADMIN", status: "ACTIVE" },
       });
@@ -494,12 +469,9 @@ export class AdminService {
         tx,
       );
     });
-    // Vai trò nằm trong bộ nhớ đệm trạng thái tài khoản: xóa để có hiệu lực ngay.
     this.accounts.invalidate(userId);
     return { success: true as const };
   }
-
-  // ── Gia phả ───────────────────────────────────────────────────────────────
 
   async trees(query: AdminTreeQuery): Promise<AdminPage<AdminTree>> {
     const { page, pageSize, skip, take } = pageOf(query);
@@ -523,7 +495,6 @@ export class AdminService {
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip,
         take,
-        // Chỉ siêu dữ liệu: không có mô tả, nguồn gốc, quy ước, người hay quan hệ.
         select: {
           id: true,
           name: true,
@@ -587,11 +558,6 @@ export class AdminService {
     return tree;
   }
 
-  /**
-   * Ghi thay đổi trạng thái gia phả cùng thông báo, email (xếp hàng) cho trưởng họ và nhật ký trong
-   * một giao dịch.
-   * Nhật ký lưu treeId null (entityId là id gia phả) để còn lại khi trưởng họ xóa gia phả.
-   */
   private async treeAction(input: {
     adminId: string;
     tree: Awaited<ReturnType<AdminService["targetTree"]>>;
@@ -637,7 +603,6 @@ export class AdminService {
           title: input.notification.title,
           message: input.email.message,
           reason,
-          // Gia phả bị khóa thì không có trang nào để mở.
           ...(input.email.buttonLabel
             ? {
                 url: webUrl(input.notification.actionUrl),
@@ -700,15 +665,10 @@ export class AdminService {
     return { success: true as const };
   }
 
-  // ── Nhật ký ───────────────────────────────────────────────────────────────
-
   async auditLogs(query: AdminAuditQuery): Promise<AdminPage<AdminAuditEntry>> {
     const { page, pageSize, skip, take } = pageOf(query);
     const from = query.from ? new Date(query.from) : null;
     const to = query.to ? new Date(query.to) : null;
-    // Chỉ nhật ký cấp hệ thống (treeId null): thao tác của quản trị viên và tài khoản tự xóa. Nhật ký
-    // nội bộ của gia phả (mời, phân quyền, xóa người…) cho biết ai ở gia phả nào, nên quản trị viên
-    // không xem; trưởng họ xem ở trang Phân quyền.
     const scope: Prisma.AuditLogWhereInput = {
       treeId: null,
       OR: [
@@ -723,7 +683,6 @@ export class AdminService {
           ? [{ action: query.action }]
           : []),
       ...(query.actorId ? [{ actorId: query.actorId }] : []),
-      // Thao tác của quản trị viên trên một gia phả.
       ...(query.treeId ? [{ entityType: "TREE", entityId: query.treeId }] : []),
       ...(from || to
         ? [{ createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }]
@@ -779,7 +738,6 @@ export class AdminService {
         const tree = adminTreeId
           ? (treeById.get(adminTreeId) ?? {
               id: adminTreeId,
-              // Gia phả đã bị xóa: dùng tên lưu lúc thao tác.
               name: typeof details?.treeName === "string" ? details.treeName : "(đã xóa)",
             })
           : null;
@@ -793,7 +751,6 @@ export class AdminService {
           targetUser: row.targetUserId
             ? (targetById.get(row.targetUserId) ?? null)
             : null,
-          // Chỉ thao tác của quản trị viên có chi tiết (lý do, tên gia phả).
           details: isAdminAction ? details : null,
           createdAt: row.createdAt.toISOString(),
         };

@@ -1,29 +1,16 @@
 import type { ChatModel } from "./agent.js";
 
-/**
- * Xử lý lỗi tạm thời khi gọi Gemini (LMS-016). Free tier hay trả 503 "high demand", 429 và
- * thỉnh thoảng rớt kết nối ("fetch failed"): những lỗi này thử lại hoặc đổi model dự phòng là qua.
- */
-
 export type RetryPolicy = {
-  /** Số lần gọi tối đa với mỗi model (tính cả lần đầu). */
   attempts: number;
-  /** Thời gian chờ trước lần thử lại thứ nhất; các lần sau gấp đôi. */
   baseDelayMs: number;
-  /**
-   * Chờ tối đa bao lâu khi Gemini báo vượt hạn mức phút kèm thời gian nên chờ (retryDelay).
-   * Gemini bảo chờ lâu hơn thế thì không chờ nữa mà báo lỗi.
-   */
   maxRateLimitWaitMs?: number;
 };
 
-/** Web: người dùng đang chờ, chỉ chờ ngắn (1s, 2s) rồi chuyển model dự phòng. */
 export const WEB_RETRY: RetryPolicy = {
   attempts: 3,
   baseDelayMs: 1_000,
   maxRateLimitWaitMs: 20_000,
 };
-/** CLI (ai:chat, ai:eval): không ai chờ, chờ lâu hơn để qua đợt quá tải (10s, 20s, 40s). */
 export const CLI_RETRY: RetryPolicy = {
   attempts: 4,
   baseDelayMs: 10_000,
@@ -53,23 +40,14 @@ export function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
-/** Lỗi 429 vì hết số request trong ngày (free tier): thử lại trong vài phút cũng vô ích. */
 export function isDailyQuotaError(error: unknown) {
   return statusOf(error) === 429 && /PerDay|per day/i.test(errorText(error));
 }
 
-/**
- * Lỗi 429 vì vượt hạn mức theo phút (request/phút, token/phút). Hạn mức tính theo cửa sổ một
- * phút, nên thử lại sau 1–2 giây gần như chắc chắn lại bị từ chối mà vẫn tốn lượt.
- */
 export function isRateLimitError(error: unknown) {
   return statusOf(error) === 429 && !isDailyQuotaError(error);
 }
 
-/**
- * Thời gian Gemini gợi ý chờ trước khi thử lại, đọc từ RetryInfo (`"retryDelay": "23s"`) hoặc câu
- * "Please retry in 23.5s". Không có thì null.
- */
 export function suggestedRetryDelayMs(error: unknown): number | null {
   const text = errorText(error);
   const match =
@@ -80,10 +58,6 @@ export function suggestedRetryDelayMs(error: unknown): number | null {
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
-/**
- * Model không gọi được với key này (sai tên model, model đã ngừng, key không có quyền với model):
- * thử lại vô ích, nhưng model dự phòng có thể vẫn chạy.
- */
 export function isModelUnavailableError(error: unknown) {
   const status = statusOf(error);
   if (status === 404) return true;
@@ -106,7 +80,6 @@ export type GeminiErrorKind =
   | "bad_request"
   | "unknown";
 
-/** Phân loại lỗi Gemini để báo người dùng đúng lý do và ghi log hướng dẫn cho người quản trị. */
 export function classifyGeminiError(error: unknown): GeminiErrorKind {
   const status = statusOf(error);
   const text = errorText(error);
@@ -127,7 +100,6 @@ export function classifyGeminiError(error: unknown): GeminiErrorKind {
   return "unknown";
 }
 
-/** Việc người quản trị cần làm với từng loại lỗi. Chỉ ghi vào log máy chủ, không gửi cho người dùng. */
 export const ADMIN_HINTS: Record<GeminiErrorKind, string> = {
   auth: "GEMINI_API_KEY sai, bị thu hồi hoặc không có quyền. Tạo key mới ở https://aistudio.google.com/apikey, đặt vào src/backend/.env rồi khởi động lại API.",
   model_unavailable:
@@ -147,13 +119,11 @@ export const ADMIN_HINTS: Record<GeminiErrorKind, string> = {
   unknown: "Lỗi không rõ. Xem thông điệp lỗi đầy đủ trong log.",
 };
 
-/** Mô tả lỗi một dòng cho log, đã cắt ngắn. Không chứa nội dung câu hỏi. */
 export function logError(error: unknown) {
   const status = statusOf(error);
   return `${status !== undefined ? `HTTP ${status} ` : ""}${errorText(error).trim().replace(/\s+/g, " ").slice(0, 300)}`;
 }
 
-/** Lỗi tạm thời: quá tải, lỗi server, rớt mạng. Lỗi 400/401/403/404 là lỗi thật, không thử lại. */
 export function isTransientError(error: unknown) {
   if (isAbortError(error)) return false;
   const status = statusOf(error);
@@ -165,7 +135,6 @@ export function retryDelay(policy: RetryPolicy, attempt: number) {
   return policy.baseDelayMs * 2 ** (attempt - 1);
 }
 
-/** Chờ `ms`, dừng ngay (ném AbortError) nếu người dùng hủy. */
 export function sleep(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal?.throwIfAborted();
@@ -187,10 +156,6 @@ export function shortError(error: unknown) {
   return errorText(error).trim().slice(0, 80);
 }
 
-/**
- * Giãn nhịp: trong mọi cửa sổ 60 giây chỉ cho `perMinute` lần gọi bắt đầu, lần vượt phải chờ.
- * Dùng cho CLI (ai:eval chạy liên tục) để không chạm hạn mức request/phút của free tier.
- */
 export function createPacer(
   perMinute: number,
   clock: { now(): number; sleep(ms: number): Promise<void> } = {
@@ -211,7 +176,6 @@ export function createPacer(
       await clock.sleep(started[0]! + 60_000 - now);
     }
   };
-  /** Chờ tới lượt. Các lần gọi đồng thời xếp hàng theo thứ tự. */
   return () => {
     const turn = queue.then(wait);
     queue = turn.catch(() => {});
@@ -219,7 +183,6 @@ export function createPacer(
   };
 }
 
-/** Bọc model chat để mỗi lần gọi chờ tới lượt theo `createPacer`. */
 export function pacedModel(model: ChatModel, perMinute: number): ChatModel {
   const pace = createPacer(perMinute);
   return {
@@ -230,13 +193,6 @@ export function pacedModel(model: ChatModel, perMinute: number): ChatModel {
   };
 }
 
-/**
- * Gọi model với thử lại và model dự phòng. Lỗi tạm thời thì thử lại (chờ 1s, 2s…); hết lượt thử,
- * model không gọi được, hết hạn mức ngày, hoặc vượt hạn mức phút khi có dự phòng thì chuyển sang
- * model dự phòng và thử lại từ đầu. Không có dự phòng mà vượt hạn mức phút thì chờ đúng thời gian
- * Gemini gợi ý (quá `maxRateLimitWaitMs` thì báo lỗi ngay). Trả về cả model đã dùng, để lượt sau
- * dùng tiếp model đó.
- */
 export async function withModelFallback<T>(
   run: (model: string) => Promise<T>,
   options: {
@@ -245,7 +201,6 @@ export async function withModelFallback<T>(
     retry: RetryPolicy;
     signal?: AbortSignal;
     onRetry?: (message: string) => void;
-    /** Vừa chuyển sang model dự phòng (agent thay thought signature của model cũ). */
     onSwitch?: (model: string) => void;
   },
 ): Promise<{ result: T; model: string; retries: number }> {
@@ -283,7 +238,6 @@ export async function withModelFallback<T>(
       let waitMs = retryDelay(retry, attempt);
       if (rateLimited) {
         waitMs = Math.max(waitMs, suggestedRetryDelayMs(error) ?? 0);
-        // Phải chờ quá lâu thì báo lỗi ngay, không để người dùng chờ vô ích.
         if (retry.maxRateLimitWaitMs !== undefined && waitMs > retry.maxRateLimitWaitMs)
           throw error;
       }
@@ -296,7 +250,6 @@ export async function withModelFallback<T>(
   }
 }
 
-/** Thử lại `run` khi gặp lỗi tạm thời (dùng cho embedding ở CLI). */
 export async function withRetry<T>(
   run: () => Promise<T>,
   policy: RetryPolicy = CLI_RETRY,

@@ -1,6 +1,5 @@
 import { Mic, MicOff } from "lucide-react";
 
-/** Nút micro: bấm để nói, đang nghe thì nhấp nháy, bấm lần nữa để dừng. Trình duyệt không hỗ trợ thì ẩn. */
 export function VoiceButton({
   supported,
   listening,
@@ -21,7 +20,6 @@ export function VoiceButton({
     <button
       type="button"
       onClick={(event) => {
-        // Có thể nằm trong <label>: không để bấm nút lan sang ô nhập.
         event.preventDefault();
         onToggle();
       }}

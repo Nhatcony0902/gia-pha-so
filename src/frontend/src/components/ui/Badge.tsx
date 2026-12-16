@@ -36,7 +36,6 @@ export function Badge({
   );
 }
 
-/** Mã số của người trong gia phả, dạng "#12". */
 export function CodeBadge({ code }: { code: number | null | undefined }) {
   if (!code) return null;
   return (

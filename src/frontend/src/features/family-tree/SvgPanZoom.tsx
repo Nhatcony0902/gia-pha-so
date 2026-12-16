@@ -17,7 +17,6 @@ import {
 } from "./chart-types";
 
 export type PanZoomHandle = {
-  /** Đưa điểm (x, y) của nội dung vào giữa khung nhìn. */
   centerOn: (x: number, y: number, minScale?: number) => void;
   fit: () => void;
 };
@@ -29,10 +28,6 @@ const clampScale = (k: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, k));
 const controlClass =
   "grid size-8 cursor-pointer place-items-center border-r border-neutral-400 bg-white text-ink-soft last:border-r-0 hover:bg-surface-hover";
 
-/**
- * Khung SVG kéo để di chuyển, cuộn chuột để phóng to/thu nhỏ. Nội dung vẽ quanh gốc tọa độ
- * trong khung `bounds`; lần đầu (và khi bấm nút vừa khung) tự co cho vừa màn hình.
- */
 export const SvgPanZoom = forwardRef<
   PanZoomHandle,
   {
@@ -40,9 +35,7 @@ export const SvgPanZoom = forwardRef<
     children: ReactNode;
     label: string;
     overlay?: ReactNode;
-    /** Nút "Định vị thẻ của tôi" cạnh nút vừa khung (chỉ khi tài khoản đã gắn với một người). */
     onLocateMe?: (() => void) | undefined;
-    /** Nút "Tập trung" cuối cụm nút. */
     focusControl?: FocusControl | undefined;
   }
 >(function SvgPanZoom({ bounds, children, label, overlay, onLocateMe, focusControl }, ref) {
@@ -137,7 +130,6 @@ export const SvgPanZoom = forwardRef<
         );
       }}
       onPointerUp={() => {
-        // Giữ cờ "đã kéo" đến hết sự kiện click để không chọn nhầm người sau khi kéo.
         window.setTimeout(() => {
           drag.current = null;
         });
@@ -208,14 +200,8 @@ export const SvgPanZoom = forwardRef<
   );
 });
 
-/** Lề quanh nội dung khi cắt ảnh sát nội dung (chừa nét viền, viền chữ). */
 const EXPORT_MARGIN = 16;
 
-/**
- * Bản vẽ tĩnh của cùng nội dung SVG để xuất ảnh: phóng 100%, không nút bấm, không lớp phủ.
- * Khung ảnh cắt sát phần đã vẽ (đo bằng getBBox), không theo khung dự trù `bounds`, để ảnh
- * không thừa khoảng trống.
- */
 export function SvgExportFrame({
   bounds,
   exportMode,

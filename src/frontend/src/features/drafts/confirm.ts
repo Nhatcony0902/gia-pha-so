@@ -4,10 +4,6 @@ import { RuleWarningsDeclined, withRuleWarnings } from "../rules/rule-warnings";
 
 type Confirm = (title: string, message: string, labels?: ConfirmLabels) => Promise<boolean>;
 
-/**
- * Ghi bản nháp (xuất bản hoặc duyệt): máy chủ báo trường bị người khác sửa (DRAFT_CONFLICTS)
- * thì hỏi có ghi đè không; báo cảnh báo quy tắc thì hỏi như các màn hình khác.
- */
 export async function withDraftConfirmations<T>(
   confirm: Confirm,
   run: (options: { acceptWarnings: boolean; acceptConflicts: boolean }) => Promise<T>,

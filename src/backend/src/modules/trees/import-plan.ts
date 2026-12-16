@@ -7,13 +7,6 @@ import { assertProfileWrite } from "../profile/profile-data.js";
 import { forbidden, TreeAccess } from "../access/tree-access.service.js";
 import { TreeGraph } from "../access/tree-graph.js";
 
-/**
- * Kế hoạch lưu một lần nhập người (Task 22), hàm thuần để kiểm thử: kiểm tra yêu cầu, bỏ quan hệ
- * đã có, và xếp thứ tự ghi sao cho mỗi bước là một thao tác đơn lẻ được phép (như "Thêm thành viên"
- * gắn vào một người thân, hay "Thêm quan hệ") trên cây lúc đó. Người không phải trưởng họ vì vậy
- * chỉ thêm được người nối vào nhánh mình quản lý, kể cả qua người mới khác trong cùng lần nhập.
- */
-
 export const IMPORT_MAX_PERSONS = 100;
 export const IMPORT_MAX_RELATIONSHIPS = 300;
 const REF_MAX_LENGTH = 40;
@@ -24,14 +17,10 @@ export type ImportStep =
 
 export type ImportPlan = {
   steps: ImportStep[];
-  /** ref -> id hồ sơ có sẵn. */
   existing: Map<string, string>;
-  /** ref -> hồ sơ tạo mới (chỉ các trường được phép), theo thứ tự trong yêu cầu. */
   profiles: Map<string, ImportPersonProfile>;
   relationships: NormalizedImportRelationship[];
-  /** Chỉ số các quan hệ bỏ qua vì đã có trong cây hoặc gửi trùng. */
   skipped: number[];
-  /** Thứ tự con của từng người con (ref), lấy từ quan hệ có ghi số. */
   childOrder: Map<string, number>;
   nameOf: (ref: string) => string;
 };
@@ -84,9 +73,6 @@ function pickProfile(value: unknown, label: string): ImportPersonProfile {
 const edgeKey = (type: string, from: string, to: string) =>
   type === "SPOUSE" ? `SPOUSE:${[from, to].sort().join("|")}` : `${type}:${from}|${to}`;
 
-/**
- * @param existingNames họ tên của các hồ sơ có sẵn được chọn (để báo lỗi dễ hiểu).
- */
 export function planImport(
   access: TreeAccess,
   body: unknown,
@@ -167,7 +153,6 @@ export function planImport(
     });
   }
 
-  // Quan hệ đã có trong cây (giữa hai hồ sơ có sẵn) hoặc gửi trùng thì bỏ qua, không báo lỗi.
   const seen = new Set(
     access.graph.relationships.map((edge) => edgeKey(edge.typeCode, edge.fromPersonId, edge.toPersonId)),
   );
@@ -193,7 +178,6 @@ export function planImport(
   if (!profiles.size && !pending.length)
     throw invalid("Không có gì mới để lưu: mọi người và quan hệ đã có trong cây");
 
-  // Mô phỏng từng bước trên cây trong bộ nhớ để xét quyền như khi làm tay từng thao tác.
   const steps: ImportStep[] = [];
   const placed = new Set(existing.keys());
   let personIds = [...access.graph.personIds];
@@ -222,17 +206,14 @@ export function planImport(
     });
     steps.push({ kind: "relationship", index });
   };
-  // Trưởng họ thêm được người đứng riêng: tạo mọi người trước rồi nối quan hệ.
   if (access.isOwner) {
     for (const ref of profiles.keys()) place(ref);
     rebuild();
   }
-  /** Nối hai người đã có trên cây: như "Thêm quan hệ". */
   const canLink = (relationship: NormalizedImportRelationship) =>
     relationship.type === "PARENT_CHILD"
       ? current.canEditParentsOf(idOf(relationship.toRef))
       : current.canEditAround(idOf(relationship.fromRef)) || current.canEditAround(idOf(relationship.toRef));
-  /** Thêm người mới gắn vào một người trên cây: như "Thêm thành viên" (con, vợ/chồng, bố/mẹ của). */
   const canAttach = (relationship: NormalizedImportRelationship, anchorRef: string) => {
     const anchor = idOf(anchorRef);
     const newIsParent = relationship.type === "PARENT_CHILD" && relationship.toRef === anchorRef;

@@ -23,18 +23,10 @@ import {
 } from "../family-tree/person-style";
 import { cardTone, type CardTone } from "./CardHeader";
 
-/**
- * Khối thống kê ở trang Tổng quan: các chỉ số chính, bảng thành viên theo đời, biểu đồ giới tính,
- * còn sống/đã mất, tháp tuổi, số con mỗi gia đình, kỷ lục tuổi và số người sinh theo thập niên.
- * Màu giới tính, màu đời lấy từ cài đặt sơ đồ của tài khoản.
- */
-
 const headingClass = "mt-0 mb-3 text-sm font-bold text-ink-label";
-/** Ô biểu đồ: cao bằng ô cùng hàng (h-full), nội dung dồn lên trên. */
 const panelClass = "flex h-full flex-col rounded-xl border border-neutral-250 bg-white p-4";
 const noteClass = "mt-auto mb-0 pt-3 text-xs text-ink-subtle";
 const LIVING_COLOR = "#3aa56d";
-// Màu theo theme (biến CSS): chỉ dùng trong style, không qua thuộc tính SVG hay tint.
 const DECEASED_COLOR = "var(--color-neutral-600)";
 const BAR_COLOR = "var(--color-focus)";
 const EMPTY_BAR = "var(--color-neutral-350)";
@@ -77,7 +69,6 @@ function Tile({
   );
 }
 
-/** Ba số nam / nữ / khác, mỗi số tô màu giới tính. */
 function GenderTriple({
   counts,
   colors,
@@ -99,7 +90,6 @@ function GenderTriple({
   );
 }
 
-/** Bảng theo đời: thanh tỷ lệ theo giới tính, cột Nam/Nữ/Khác, Còn sống/Đã mất và Tổng. */
 function GenerationTable({ stats }: { stats: TreeStats }) {
   const { colors } = useDiagramPreferences().preferences;
   const max = Math.max(1, ...stats.generations.map((row) => row.count));
@@ -175,7 +165,6 @@ function GenerationTable({ stats }: { stats: TreeStats }) {
 
 type Segment = { label: string; value: number; color: string };
 
-/** Biểu đồ vòng: các phần theo tỷ lệ, giữa vòng là phần trăm của phần đầu tiên. */
 function Donut({ title, segments }: { title: string; segments: Segment[] }) {
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
   if (!total) return null;
@@ -234,7 +223,6 @@ function Donut({ title, segments }: { title: string; segments: Segment[] }) {
   );
 }
 
-/** Tháp tuổi người còn sống: nam bên trái, nữ và khác bên phải, mỗi hàng một nhóm 10 tuổi. */
 function AgePyramid({ stats }: { stats: TreeStats }) {
   const { colors } = useDiagramPreferences().preferences;
   if (!stats.ageGroups.length) return null;
@@ -302,7 +290,6 @@ function AgePyramid({ stats }: { stats: TreeStats }) {
   );
 }
 
-/** Biểu đồ cột dọc dùng chung: nhãn dưới cột, số trên cột. */
 function Columns({
   items,
   height = 88,
@@ -332,7 +319,6 @@ function Columns({
   );
 }
 
-/** Số gia đình theo số con: 1, 2, 3, 4, 5+ con. */
 function ChildrenChart({ stats }: { stats: TreeStats }) {
   if (!stats.childrenDistribution.length) return null;
   const buckets = [1, 2, 3, 4, 5].map((children) => ({
@@ -360,7 +346,6 @@ function ChildrenChart({ stats }: { stats: TreeStats }) {
   );
 }
 
-/** Người cao tuổi nhất còn sống và người sống thọ nhất. */
 function Records({ stats, treeId }: { stats: TreeStats; treeId: string }) {
   const rows = [
     stats.oldestLiving && {
@@ -440,13 +425,11 @@ function BirthDecades({ stats }: { stats: TreeStats }) {
   );
 }
 
-/** Các ô số liệu chính (thẻ "Số liệu" ở cột phải trang Tổng quan). */
 export function StatsTiles({
   stats,
   spouseLabel,
 }: {
   stats: TreeStats;
-  /** Từ chỉ quan hệ vợ chồng theo bộ xưng hô đang dùng, viết thường. */
   spouseLabel: string;
 }) {
   const largest = stats.generations.reduce<TreeStats["generations"][number] | null>(
@@ -527,7 +510,6 @@ export function StatsTiles({
   );
 }
 
-/** Các biểu đồ thống kê (dưới bốn thẻ chính của trang Tổng quan). Null khi chưa có ai. */
 export function StatsCharts({ stats, treeId }: { stats: TreeStats; treeId: string }) {
   const { colors } = useDiagramPreferences().preferences;
   if (!stats.personCount) return null;

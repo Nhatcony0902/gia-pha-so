@@ -1,10 +1,3 @@
-/**
- * Danh sách quy tắc gia phả. Quy tắc tùy chỉnh có mức mặc định, trưởng họ đổi
- * được sang Áp dụng, Cảnh báo hoặc Tắt. Quy tắc cố định luôn áp dụng: một số có bộ kiểm tra trong
- * `checkTree` (luôn ở mức Áp dụng), số còn lại được kiểm tra ở chỗ ghi dữ liệu.
- */
-
-/** ENFORCE: áp dụng, dữ liệu vi phạm không lưu được. WARN: hỏi lại, vẫn lưu được. OFF: không kiểm tra. */
 export type RuleLevel = "ENFORCE" | "WARN" | "OFF";
 
 export const ruleLevelLabel: Record<RuleLevel, string> = {
@@ -13,7 +6,6 @@ export const ruleLevelLabel: Record<RuleLevel, string> = {
   OFF: "Tắt",
 };
 
-/** Quy tắc tùy chỉnh (có bộ kiểm tra trong `checkTree`), theo thứ tự hiển thị. */
 export const CONFIGURABLE_RULES = [
   "LIFESPAN_LIMIT",
   "PARENT_BORN_BEFORE_CHILD",
@@ -24,7 +16,6 @@ export const CONFIGURABLE_RULES = [
   "CONCURRENT_MARRIAGE",
 ] as const;
 
-/** Quy tắc cố định có bộ kiểm tra trong `checkTree`: luôn ở mức Áp dụng, không đổi được. */
 export const ENFORCED_RULES = [
   "DATE_NOT_FUTURE",
   "DEATH_AFTER_BIRTH",
@@ -37,20 +28,13 @@ export type ConfigurableRuleCode = (typeof CONFIGURABLE_RULES)[number];
 export type EnforcedRuleCode = (typeof ENFORCED_RULES)[number];
 export type RuleCode = ConfigurableRuleCode | EnforcedRuleCode;
 
-/** Mọi quy tắc có bộ kiểm tra trong `checkTree`. */
 export const CHECKED_RULES: readonly RuleCode[] = [...ENFORCED_RULES, ...CONFIGURABLE_RULES];
 
-/** Tham số chỉnh được của quy tắc (mốc tuổi, số năm, số tháng). */
 export interface RuleParams {
-  /** Tuổi thọ tối đa (năm). */
   maxLifespan: number;
-  /** Ngày sinh của bố/mẹ (ruột hoặc nuôi) trước ngày sinh của con tối thiểu (năm). */
   minParentAge: number;
-  /** Ngày sinh của bố/mẹ ruột trước ngày sinh của con tối đa (năm). */
   maxParentAge: number;
-  /** Ngày mất của bố ruột trước ngày sinh của con tối đa (tháng). Mẹ ruột: quy tắc cố định. */
   maxFatherDeathMonths: number;
-  /** Ngày sinh của anh/chị ruột trước ngày sinh của em ruột tối thiểu (tháng). */
   minSiblingGapMonths: number;
 }
 
@@ -62,7 +46,6 @@ export const DEFAULT_RULE_PARAMS: RuleParams = {
   minSiblingGapMonths: 9,
 };
 
-/** Tên (dùng trong thông báo lỗi), đơn vị và khoảng giá trị cho phép của từng tham số. */
 export const RULE_PARAM_META: Record<
   keyof RuleParams,
   { label: string; unit: string; min: number; max: number }
@@ -95,12 +78,9 @@ export const RULE_PARAM_META: Record<
 };
 
 export interface RuleDefinition {
-  /** Nội dung quy tắc (không kèm dấu hai chấm). Quy tắc có tham số thì ô nhập đứng ngay sau nhãn. */
   label: string;
-  /** Giải thích thêm. `{x}` được thay bằng giá trị tham số đang nhập (xem `ruleDescription`). */
   description: string;
   defaultLevel: RuleLevel;
-  /** Tham số chỉnh được của quy tắc này. */
   param?: keyof RuleParams;
 }
 
@@ -147,16 +127,11 @@ export const RULES: Record<ConfigurableRuleCode, RuleDefinition> = {
   },
 };
 
-/**
- * Mô tả của quy tắc với `{x}` thay bằng `value` (giá trị đang nhập). Ô trống thì giữ "x" để câu
- * vẫn đọc được.
- */
 export function ruleDescription(code: ConfigurableRuleCode, value?: number | string): string {
   const text = value === undefined ? "" : String(value).trim();
   return RULES[code].description.split("{x}").join(text || "x");
 }
 
-/** Quy tắc cố định: luôn áp dụng, chỉ hiển thị ở trang cài đặt để mọi người biết. */
 export const FIXED_RULES: readonly string[] = [
   "Trong một gia phả, mỗi tài khoản liên kết với tối đa 1 thành viên",
   "Phải gỡ liên kết tài khoản trước khi xóa thành viên khỏi gia phả",
@@ -167,7 +142,6 @@ export const FIXED_RULES: readonly string[] = [
   "Ngày mất của mẹ không trước ngày sinh của con",
 ];
 
-/** Mức và tham số của các quy tắc tùy chỉnh trong một gia phả. Chỉ lưu phần khác mặc định. */
 export interface RuleSettings {
   levels: Partial<Record<ConfigurableRuleCode, RuleLevel>>;
   params: Partial<RuleParams>;
@@ -176,7 +150,6 @@ export interface RuleSettings {
 export const isConfigurableRule = (value: unknown): value is ConfigurableRuleCode =>
   typeof value === "string" && (CONFIGURABLE_RULES as readonly string[]).includes(value);
 
-/** Mức đang dùng của một quy tắc. Quy tắc cố định luôn ở mức Áp dụng. */
 export const ruleLevel = (settings: RuleSettings, code: RuleCode): RuleLevel =>
   isConfigurableRule(code) ? (settings.levels[code] ?? RULES[code].defaultLevel) : "ENFORCE";
 
@@ -187,16 +160,11 @@ export const ruleParams = (settings: RuleSettings): RuleParams => ({
 
 const LEVELS: readonly RuleLevel[] = ["ENFORCE", "WARN", "OFF"];
 
-/**
- * Đọc một mức đã lưu (cài đặt, nhật ký). Dữ liệu cũ ghi mức Áp dụng là "BLOCK" nên vẫn nhận.
- * Không phải mức hợp lệ thì trả về null.
- */
 export function readRuleLevel(value: unknown): RuleLevel | null {
   if (value === "BLOCK") return "ENFORCE";
   return LEVELS.includes(value as RuleLevel) ? (value as RuleLevel) : null;
 }
 
-/** Đọc cài đặt đã lưu (JSON). Không bao giờ báo lỗi: phần sai thì bỏ, phần thiếu dùng mặc định. */
 export function normalizeRuleSettings(input: unknown): RuleSettings {
   const value = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const levels: RuleSettings["levels"] = {};
@@ -225,10 +193,6 @@ export function normalizeRuleSettings(input: unknown): RuleSettings {
   return { levels, params };
 }
 
-/**
- * Kiểm tra cài đặt người dùng gửi lên (trang Cài đặt quy tắc). Trả về lý do sai đầu tiên, hoặc
- * null nếu hợp lệ. Khác `normalizeRuleSettings`: ở đây sai là báo lỗi, không lặng lẽ bỏ qua.
- */
 export function ruleSettingsError(input: unknown): string | null {
   if (typeof input !== "object" || input === null) return "Cài đặt quy tắc không hợp lệ";
   const value = input as Record<string, unknown>;
@@ -249,14 +213,9 @@ export function ruleSettingsError(input: unknown): string | null {
     if (typeof param !== "number" || !Number.isInteger(param) || param < meta.min || param > meta.max)
       return `${meta.label} phải là số nguyên từ ${meta.min} đến ${meta.max} ${meta.unit}`;
   }
-  // Khoảng của mốc tối thiểu (0–30 năm) luôn dưới khoảng của mốc tối đa (từ 35 năm) nên không cần so thêm.
   return null;
 }
 
-/**
- * Quy tắc trở nên chặt hơn ở mức Áp dụng khi đổi cài đặt từ `before` sang `after`: vừa chuyển
- * sang Áp dụng, hoặc đang Áp dụng mà tham số đổi. Các quy tắc này phải không còn vi phạm trong cây.
- */
 export function tightenedEnforcedRules(
   before: RuleSettings,
   after: RuleSettings,

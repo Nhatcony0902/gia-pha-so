@@ -38,7 +38,7 @@ describe("thông tin trên trang cho AI viết giúp", () => {
   });
 
   it("hồ sơ người còn sống: không gửi nơi mất dù ô còn chữ", () => {
-    assert.deepEqual(personContext(person()), {
+    assert.deepEqual(personContext(person({ burialPlace: "Nghĩa trang" })), {
       name: "Lê Đình Khang",
       gender: "Nam",
       born: "1905",

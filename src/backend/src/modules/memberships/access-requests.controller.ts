@@ -10,7 +10,6 @@ export class RejectAccessRequestDto {
   @IsOptional() @IsString() @MaxLength(1000) reason?: string | null;
 }
 
-/** Yêu cầu phân quyền và lời mời chờ trưởng họ duyệt. */
 @Controller("trees/:treeId/access-requests")
 @UseGuards(JwtAuthGuard)
 export class AccessRequestsController {
@@ -40,7 +39,6 @@ export class AccessRequestsController {
     return this.requests.reject(treeId, requestId, request.user.userId, body);
   }
 
-  /** Người gửi rút lại yêu cầu đang chờ. */
   @Delete(":requestId")
   cancel(
     @Param("treeId") treeId: string,

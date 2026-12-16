@@ -44,16 +44,13 @@ import { chartOptions, treeDirectionOptions } from "./DiagramToolbar";
 import type { TreeDirection } from "./layout";
 import { DialogShell } from "./ManagementDialogs";
 
-/** Ảnh xem trước tối đa (px CSS), chụp gấp đôi cho nét trên màn hình mật độ cao. */
 const PREVIEW_WIDTH = 520;
 const PREVIEW_HEIGHT = 340;
-/** Lề quanh sơ đồ trong ảnh. */
 const STAGE_PADDING = 32;
 
 const number = (value: number) => value.toLocaleString("vi-VN");
 const sameArea = (a: DiagramArea, b: DiagramArea) =>
   a.minX === b.minX && a.minY === b.minY && a.width === b.width && a.height === b.height;
-/** Ô caro chỉ dùng làm biểu tượng của lựa chọn nền Trong suốt. */
 const checkerboard: CSSProperties = {
   backgroundColor: "#fff",
   backgroundImage: "repeating-conic-gradient(#e6ebe8 0% 25%, transparent 0% 50%)",
@@ -63,7 +60,6 @@ const checkerboard: CSSProperties = {
 type Size = { width: number; height: number };
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; disabled?: boolean };
 
-/** Nhóm nút chọn một trong nhiều. */
 function OptionCards<T extends string>({
   label,
   value,
@@ -106,7 +102,6 @@ function OptionCards<T extends string>({
   );
 }
 
-/** Chọn nền: mặc định (như màn hình), trong suốt (trừ JPG), hoặc màu tùy chỉnh. */
 function BackgroundPicker({
   value,
   format,
@@ -186,12 +181,9 @@ export function ExportDialog({
 }: {
   treeName: string;
   chart: DiagramChart;
-  /** Hướng sơ đồ cây đang xem, chọn sẵn trong hộp thoại. */
   treeDirection: TreeDirection;
   sunburst?: SunburstView;
-  /** Còn đang tải thông tin hồ sơ để hiện trên thẻ. */
   preparing: boolean;
-  /** Vẽ sơ đồ ở chế độ xuất ảnh (đặt ngoài màn hình để chụp), theo hướng đã chọn (sơ đồ cây). */
   renderChart: (mode: ChartExportMode, direction: TreeDirection) => ReactNode;
   onClose: () => void;
 }) {
@@ -205,7 +197,6 @@ export function ExportDialog({
   const [fileName, setFileName] = useState(() => `${treeName} - ${chartLabel}`);
   const [date] = useState(() => exportDateText());
 
-  // Bản vẽ ngoài màn hình báo sẵn sàng (vẽ xong) thì mới đo và chụp được.
   const [chartArea, setChartArea] = useState<DiagramArea | null>(null);
   const onReady = useCallback(
     (_element: HTMLElement, area: DiagramArea) =>
@@ -217,8 +208,6 @@ export function ExportDialog({
     [sunburst, onReady],
   );
 
-  // Ảnh gồm tiêu đề (tên gia phả, ngày xuất) và toàn bộ sơ đồ, nên tỉ lệ ảnh theo đúng
-  // tỉ lệ sơ đồ (sơ đồ dài ngang thì ảnh dài ngang).
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<Size | null>(null);
   useLayoutEffect(() => {
@@ -236,7 +225,6 @@ export function ExportDialog({
   const background = backgroundColor(options);
   const ready = Boolean(stageSize) && !preparing;
 
-  // Xem trước chụp nền trong suốt; màu nền hiện bằng CSS phía sau nên đổi nền không phải chụp lại.
   const [preview, setPreview] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   useEffect(() => {
@@ -245,7 +233,6 @@ export function ExportDialog({
     const element = stageRef.current;
     if (!stageSize || preparing || !element) return;
     let cancelled = false;
-    // Chờ một nhịp để hộp thoại vẽ xong và vẫn bấm đóng được ngay.
     const timer = window.setTimeout(() => {
       const scale = Math.min(
         2,
@@ -267,7 +254,6 @@ export function ExportDialog({
     };
   }, [stageSize, preparing]);
 
-  // Mỗi lần xuất có một số thứ tự; đóng hộp thoại là bỏ kết quả của lần đang chạy.
   const runId = useRef(0);
   useEffect(
     () => () => {
@@ -325,7 +311,6 @@ export function ExportDialog({
     }
   };
 
-  // Đổi hướng là vẽ lại sơ đồ ngoài màn hình: bỏ kích thước cũ để chờ bản vẽ mới báo sẵn sàng.
   const changeDirection = (next: TreeDirection) => {
     if (next === direction || busy) return;
     setChartArea(null);
@@ -452,7 +437,6 @@ export function ExportDialog({
             className="flex w-max flex-col items-center font-sans text-ink"
             style={{ padding: STAGE_PADDING, gap: 20 }}
           >
-            {/* Tên gia phả luôn ở trên cùng, chính giữa; ngày xuất ngay bên dưới. */}
             <header className="flex w-full max-w-full flex-col items-center gap-1 text-center">
               <h1 className="m-0 font-display text-[30px] leading-tight font-bold text-ink">
                 {treeName}

@@ -42,10 +42,6 @@ import {
   useAssetActions,
 } from "./AssetViewer";
 
-/**
- * Hộp thông tin của một tài liệu hoặc liên kết: hiện giữa màn hình thay vì trình xem toàn màn
- * hình. Tài liệu xem trước được (PDF, văn bản) thì bấm "Xem trước" để mở ngay trong hộp.
- */
 export function AssetDetailDialog({
   asset,
   onClose,
@@ -233,8 +229,6 @@ export function AssetDetailDialog({
               </button>
             </div>
           ) : (
-            // Hàng trên: thao tác chính (mở, xem trước). Hàng dưới: sửa, hiển thị, xóa; các nút
-            // trong một hàng rộng bằng nhau.
             <div className="grid gap-2">
               <div className="flex flex-wrap gap-2">
                 {previewable && (

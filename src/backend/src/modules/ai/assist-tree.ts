@@ -7,16 +7,9 @@ import {
   lunarAnniversaryOf,
   solarToLunar,
 } from "@family-tree/shared-types/person";
-import { normalizeText, type FamilyGraph } from "./family-graph.js";
-import { describeDay, vietnamDay } from "./time-tools.js";
+import { paddedWords, type FamilyGraph } from "./family-graph.js";
+import { describeDay, personsNamedIn, vietnamDay } from "./time-tools.js";
 import type { SnapshotEventCategory, SnapshotPerson } from "./tree-snapshot.js";
-
-/**
- * Dữ liệu gia phả cho bản nháp tiểu sử (Task 16, LMS-015): vị trí trong dòng họ, bố mẹ, anh chị em,
- * vợ chồng, con cháu và các sự kiện có người này. Lấy từ ảnh chụp đã lọc theo quyền xem của người
- * hỏi, nên trường Riêng tư của người thân mà người hỏi không được xem (ví dụ năm sinh) không có ở đây.
- * Thông tin của chính người này lấy từ form đang sửa (có thể chưa lưu), không lặp lại ở đây.
- */
 
 export const BIO_MAX_LISTED = 12;
 const BIO_MAX_EVENTS = 8;
@@ -38,14 +31,9 @@ const describe = (person: SnapshotPerson, extra: Array<string | false | null | u
   return parts.length ? `${person.fullName} (${parts.join(", ")})` : person.fullName;
 };
 
-/** "Vợ" của người nam, "Chồng" của người nữ: để AI không chép nguyên nhãn "vợ/chồng". */
 const spouseLabel = (person: SnapshotPerson) =>
   person.gender === "MALE" ? "Vợ" : person.gender === "FEMALE" ? "Chồng" : "Vợ/chồng";
 
-/**
- * Con theo thứ tự sinh: năm sinh trước (con của nhiều đời vợ được đánh số riêng theo từng mẹ, nên
- * chỉ xếp theo số thứ tự sẽ xen kẽ sai), thiếu năm sinh thì theo số thứ tự.
- */
 function childrenInOrder(graph: FamilyGraph, personId: string) {
   return [...graph.childrenOf(personId)]
     .map((edge) => ({ edge, child: graph.person(edge.personId) }))
@@ -58,13 +46,11 @@ function childrenInOrder(graph: FamilyGraph, personId: string) {
     );
 }
 
-/** Danh sách tên, quá nhiều thì ghi "và N người khác" để model không tưởng đó là tất cả. */
 const listed = (items: string[]) =>
   items.length > BIO_MAX_LISTED
     ? `${items.slice(0, BIO_MAX_LISTED).join("; ")}; và ${items.length - BIO_MAX_LISTED} người khác`
     : items.join("; ");
 
-/** Con cháu (mọi đời) của một người, kèm đời tính từ người đó (con = 1, cháu = 2…). */
 function descendantsOf(graph: FamilyGraph, personId: string) {
   const depth = new Map<string, number>();
   const queue = graph.childrenOf(personId).map((c) => ({ id: c.personId, level: 1 }));
@@ -80,7 +66,6 @@ function descendantsOf(graph: FamilyGraph, personId: string) {
 const descendantsCount = (graph: FamilyGraph, personId: string) =>
   descendantsOf(graph, personId).size;
 
-/** "Hà Nội (5 người); Nam Định (3 người)": giá trị hay gặp nhất, bỏ ô trống. */
 function common(values: Array<string | null | undefined>, top = 3) {
   const counts = new Map<string, { label: string; count: number }>();
   for (const raw of values) {
@@ -98,7 +83,6 @@ function common(values: Array<string | null | undefined>, top = 3) {
     .join("; ");
 }
 
-/** Số người, còn sống / đã mất, nam / nữ, năm sinh sớm nhất – muộn nhất, quê, nghề hay gặp. */
 function groupFacts(graph: FamilyGraph, people: SnapshotPerson[], label: string) {
   const facts: string[] = [];
   const living = people.filter((p) => !p.isDeceased).length;
@@ -133,11 +117,6 @@ function groupFacts(graph: FamilyGraph, people: SnapshotPerson[], label: string)
 
 const GENERATION_NAME = ["", "con", "cháu", "chắt", "chút", "chít"];
 
-/**
- * Dữ liệu cho bản tóm tắt một nhánh (Task 17): người đứng đầu nhánh, con cháu theo từng đời, các
- * nhánh con, số liệu chung. Chỉ tính con cháu theo huyết thống (và con nuôi); vợ/chồng lấy vào
- * nhánh đếm riêng.
- */
 export function branchFacts(graph: FamilyGraph, rootId: string): string[] {
   const root = graph.person(rootId);
   const facts: string[] = [];
@@ -172,10 +151,6 @@ export function branchFacts(graph: FamilyGraph, rootId: string): string[] {
   return facts;
 }
 
-/**
- * Dữ liệu cho lời giới thiệu cuốn gia phả và nguồn gốc dòng họ (Task 17): tên, quê gốc, tổ tiên
- * đời đầu, số đời, số người theo đời, các nhánh chính, số liệu chung, và đoạn nguồn gốc đã viết.
- */
 export function treeFacts(
   graph: FamilyGraph,
   tree: { originPlace: string | null; originStory: string | null },
@@ -190,7 +165,6 @@ export function treeFacts(
   const roots = people.filter(
     (p) => !graph.parentsOf(p.id).length && graph.childrenOf(p.id).length && graph.generation(p.id) === 1,
   );
-  // Cụ tổ kèm vợ/chồng, không kể vợ/chồng thành một tổ tiên riêng.
   const listedRoots = new Set<string>();
   const ancestors: string[] = [];
   for (const root of [...roots].sort((a, b) => Number(b.gender === "MALE") - Number(a.gender === "MALE"))) {
@@ -286,7 +260,7 @@ export function biographyFacts(graph: FamilyGraph, personId: string): string[] {
     .filter(
       (event) =>
         event.guests.some((guest) => guest.personId === person.id) ||
-        `${event.title} ${event.description ?? ""}`.includes(person.fullName),
+        personsNamedIn(graph, event).has(person.id),
     )
     .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
     .slice(0, BIO_MAX_EVENTS)
@@ -296,24 +270,18 @@ export function biographyFacts(graph: FamilyGraph, personId: string): string[] {
   return facts;
 }
 
-// ── Nội dung sự kiện (Task 18) ───────────────────────────────────────────
-
 const EVENT_MAX_PEOPLE = 5;
 
-/** Chữ đã bỏ dấu, dấu câu thay bằng khoảng trắng, có khoảng trắng hai đầu để so nguyên cụm từ. */
-const words = (text: string) => ` ${normalizeText(text).replace(/[^a-z0-9]+/g, " ").trim()} `;
+const words = paddedWords;
 
-/** Người trong gia phả được nêu đủ họ tên trong tên hoặc mô tả sự kiện (tên dài trước). */
 export function peopleNamedIn(graph: FamilyGraph, text: string) {
   const haystack = words(text);
   const named = graph.persons.filter((p) => haystack.includes(words(p.fullName)));
-  // "Lê Đình Khang" khớp thì không tính thêm người tên ngắn hơn nằm trong đó.
   return named.filter(
     (p) => !named.some((q) => q !== p && q.fullName.length > p.fullName.length && words(q.fullName).includes(words(p.fullName))),
   );
 }
 
-/** "2026-12-06T09:00" (ô ngày giờ của form) → ngày. Sai định dạng thì null. */
 export function parseLocalDay(value: string | null | undefined) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
   if (!match) return null;
@@ -321,7 +289,6 @@ export function parseLocalDay(value: string | null | undefined) {
   return day.month >= 1 && day.month <= 12 && day.day >= 1 && day.day <= 31 ? day : null;
 }
 
-/** Thông tin một người được nêu tên trong sự kiện, kèm lần giỗ thứ mấy nếu là sự kiện giỗ. */
 function namedPersonFact(
   graph: FamilyGraph,
   person: SnapshotPerson,
@@ -337,11 +304,15 @@ function namedPersonFact(
   const lunar = person.isDeceased ? lunarAnniversaryOf(person) : null;
   if (lunar) lines.push(`Ngày giỗ hằng năm của ${person.fullName}: ${formatLunar(lunar.day, lunar.month, false)}.`);
   if (category === "DEATH_ANNIVERSARY" && lunar && start) {
-    const eventLunarYear = solarToLunar(start.day, start.month, start.year).year;
+    const startLunarYear = solarToLunar(start.day, start.month, start.year).year;
+    const distance = (day: { year: number; month: number; day: number }) =>
+      Math.abs(Date.UTC(day.year, day.month - 1, day.day) - Date.UTC(start.year, start.month - 1, start.day));
+    const { year: eventLunarYear, day: exact } = [startLunarYear - 1, startLunarYear, startLunarYear + 1]
+      .map((year) => ({ year, day: anniversaryInYear(lunar.day, lunar.month, year) }))
+      .reduce((best, item) => (distance(item.day) < distance(best.day) ? item : best));
     const deathYear = deathDateLunar(person.deathDate)?.year;
     if (deathYear && eventLunarYear > deathYear)
       lines.push(`Sự kiện này là giỗ lần thứ ${eventLunarYear - deathYear} của ${person.fullName}.`);
-    const exact = anniversaryInYear(lunar.day, lunar.month, eventLunarYear);
     const exactDay = describeDay(exact);
     if (exactDay.date !== describeDay(start).date)
       lines.push(`Đúng ngày giỗ năm đó là ${exactDay.display}; sự kiện đặt vào ngày khác.`);
@@ -363,11 +334,6 @@ function namedPersonFact(
   return lines;
 }
 
-/**
- * Dữ liệu cho mô tả sự kiện (Task 18): thứ và ngày âm của ngày bắt đầu; người trong gia phả được
- * nêu đủ họ tên trong tên hay mô tả (người được giỗ: ngày giỗ âm lịch, giỗ lần thứ mấy, nơi an
- * táng, con cháu; đám cưới, sinh nhật: cha mẹ, vợ chồng, tuổi); khách đã mời nếu sự kiện đã có.
- */
 export function eventFacts(
   graph: FamilyGraph,
   input: {
@@ -378,7 +344,6 @@ export function eventFacts(
     eventId: string | null;
   },
 ): string[] {
-  // Không đưa quê gốc của dòng họ: model dễ gộp nhầm vào địa điểm tổ chức.
   const facts = [`Gia phả: ${graph.snapshot.treeName}.`];
   const start = parseLocalDay(input.start);
   if (start) {

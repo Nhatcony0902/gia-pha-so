@@ -9,7 +9,6 @@ import type {
 type Conversation = ConversationRow & { treeId: string; userId: string };
 type Message = ChatMessageRow & { conversationId: string };
 
-/** ChatStore trong bộ nhớ cho test, cùng hành vi với bản Prisma (lọc theo gia phả + chủ). */
 export class MemoryChatStore implements ChatStorePort {
   conversations: Conversation[] = [];
   messagesById = new Map<string, Message>();
@@ -17,7 +16,6 @@ export class MemoryChatStore implements ChatStorePort {
   private tick = 0;
   private nextId = 0;
 
-  /** Thời điểm tăng dần để thứ tự tin nhắn luôn rõ ràng. */
   constructor(private readonly start = new Date("2026-11-29T08:00:00Z")) {}
 
   private now() {

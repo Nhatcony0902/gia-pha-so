@@ -39,7 +39,6 @@ export const categoryIcon: Record<EventCategory, LucideIcon> = {
   OTHER: CalendarDays,
 };
 
-/** Biểu tượng của mọi loại dấu mốc trên dòng thời gian, gồm cả ngày sinh, ngày mất. */
 export const timelineIcon: Record<EventCategory | "BIRTH" | "DEATH", LucideIcon> = {
   ...categoryIcon,
   BIRTH: Baby,

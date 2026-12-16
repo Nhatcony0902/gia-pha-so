@@ -1,30 +1,20 @@
 import type { MarriageStatus } from "@family-tree/shared-types";
 import { pairKey, type FamilyModel } from "./model";
 
-/**
- * Cây hậu duệ cho sơ đồ tròn. Mỗi người trong họ (có cha mẹ trong cây, hoặc là thủy tổ) là một
- * nhánh; vợ/chồng đi kèm nhánh đó, con xếp theo từng vợ/chồng. Ai cũng chỉ là nhánh một lần:
- * con có cả cha lẫn mẹ là người trong họ thì theo người "chính" (có cha mẹ trong cây, nam, mã nhỏ).
- */
-
 export type PartnerGroup = {
-  /** Vợ/chồng; null là nhóm con chỉ có một cha/mẹ trong cây. */
   partnerId: string | null;
   marriageStatus: MarriageStatus | "CO_PARENT" | null;
   children: FamilyBranch[];
-  /** Phần góc của nhóm, tính theo số "chỗ" (lá) bên trong. */
   weight: number;
 };
 
 export type FamilyBranch = {
   personId: string;
-  /** Độ sâu trong cây hậu duệ, gốc là 0. */
   depth: number;
   groups: PartnerGroup[];
   weight: number;
 };
 
-/** Chỗ dành cho một vợ/chồng không có con (để vẫn nhìn thấy được). */
 const EMPTY_PARTNER_WEIGHT = 0.6;
 
 export function buildDescendantForest(model: FamilyModel): FamilyBranch[] {
@@ -53,7 +43,6 @@ export function buildDescendantForest(model: FamilyModel): FamilyBranch[] {
   for (const union of model.unions.values())
     statusOf.set(union.key, union.relationship?.marriageStatus ?? "CO_PARENT");
 
-  // Người đã là một nhánh, và người đã xuất hiện (nhánh hoặc vợ/chồng đi kèm).
   const branched = new Set<string>();
   const placed = new Set<string>();
   const build = (personId: string, depth: number): FamilyBranch => {
@@ -99,7 +88,6 @@ export function buildDescendantForest(model: FamilyModel): FamilyBranch[] {
     };
   };
 
-  // Thủy tổ: không có cha mẹ trong cây và không phải dâu/rể của người trong họ.
   const rootCandidates = [...people.keys()]
     .filter(
       (id) =>
@@ -109,17 +97,14 @@ export function buildDescendantForest(model: FamilyModel): FamilyBranch[] {
     .sort((a, b) => primaryScore(a) - primaryScore(b));
   const forest: FamilyBranch[] = [];
   for (const id of rootCandidates) if (!placed.has(id)) forest.push(build(id, 0));
-  // Người trong họ chưa thành nhánh (cha mẹ nằm ngoài cây đang xét) cũng thành gốc.
   for (const id of [...people.keys()].sort((a, b) => primaryScore(a) - primaryScore(b)))
     if (isBlood(id) && !branched.has(id) && !(parentsByChild.get(id) ?? []).some((p) => people.has(p)))
       forest.push(build(id, 0));
-  // Người chưa có chỗ (dữ liệu vòng lặp hoặc con riêng của dâu/rể) thành gốc riêng.
   for (const id of [...people.keys()].sort((a, b) => primaryScore(a) - primaryScore(b)))
     if (!placed.has(id)) forest.push(build(id, 0));
   return forest;
 }
 
-/** Duyệt mọi nhánh (gồm cả nhánh gốc). */
 export function eachBranch(forest: FamilyBranch[], visit: (branch: FamilyBranch) => void) {
   const stack = [...forest];
   while (stack.length) {
@@ -137,7 +122,6 @@ export function findBranch(forest: FamilyBranch[], personId: string) {
   return found as FamilyBranch | null;
 }
 
-/** Độ sâu lớn nhất bên dưới một nhánh (0 nếu không có con). */
 export function branchHeight(branch: FamilyBranch): number {
   let height = 0;
   for (const group of branch.groups)

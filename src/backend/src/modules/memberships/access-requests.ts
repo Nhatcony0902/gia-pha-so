@@ -10,14 +10,12 @@ import type { PrismaService } from "../database/prisma.service.js";
 import { audit } from "../access/audit.js";
 import { linkedPersons, personLabel } from "../access/person-code.js";
 
-/** Giao/thu hồi nhánh, bật/tắt chế độ duyệt của người khác. Nhánh thu hồi lưu kèm gốc để còn tên khi quyền đã mất. */
 export interface AccessChangePayload {
   addBranchIds: string[];
   removeGrants: Array<{ id: string; personId: string }>;
   requiresApproval?: boolean;
 }
 
-/** Lời mời sẽ gửi khi được duyệt. */
 export interface InvitationPayload {
   email: string;
   personId: string | null;
@@ -25,7 +23,6 @@ export interface InvitationPayload {
   expiresInDays: number;
 }
 
-/** Số yêu cầu đang chờ tối đa của một tài khoản trong một gia phả. */
 export const ACCESS_REQUEST_MAX_PENDING = 50;
 
 export const accessRequestUrl = (treeId: string, requestId: string) =>
@@ -51,7 +48,6 @@ export const invitationPayload = (row: AccessRequest): InvitationPayload => {
   };
 };
 
-/** Mọi yêu cầu phải cùng một gia phả. */
 export async function accessRequestViews(
   db: PrismaService,
   treeId: string,
@@ -127,7 +123,6 @@ export async function accessRequestViews(
   });
 }
 
-/** Một dòng mô tả yêu cầu, dùng trong thông báo. */
 export function describeAccessRequest(view: AccessRequestView) {
   if (view.invitation) {
     const parts = [
@@ -149,10 +144,6 @@ export function describeAccessRequest(view: AccessRequestView) {
   return `${parts.join(", ")} cho ${target}`;
 }
 
-/**
- * Lưu yêu cầu của tài khoản đang bị bật chế độ duyệt (đã kiểm tra hợp lệ như khi tự làm), ghi
- * nhật ký và báo trưởng họ. Chưa thay đổi quyền, chưa gửi email.
- */
 export async function createAccessRequest(
   db: PrismaService,
   input: {

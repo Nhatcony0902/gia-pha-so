@@ -13,11 +13,6 @@ import { loadAskData } from "../tree-extras.js";
 import { resolveAskContext } from "../tree-snapshot.js";
 import { loadUserGuide } from "../user-guide.js";
 
-/**
- * Dựng mọi thứ một lượt hỏi cần, theo tài khoản đang hỏi. Dùng chung cho ai:chat và ai:eval.
- * Mặc định search_content chạy trên pgvector như server. `memory: true` giữ vector trong bộ nhớ
- * (cache ra file), dùng khi DB chưa có migration person_embeddings.
- */
 export async function createSession(
   options: { noSearch?: boolean; memory?: boolean } = {},
 ) {
@@ -76,16 +71,8 @@ export function parseArgs(argv: string[]) {
   return { flags, rest };
 }
 
-/**
- * Số lần gọi model chat tối đa mỗi phút ở CLI. Free tier của bản Lite là 15 request/phút,
- * để dư một chút cho người khác cùng dùng key. Đổi bằng `--rpm`.
- */
 export const DEFAULT_CLI_RPM = 12;
 
-/**
- * Tham số gọi model dùng chung cho ai:chat và ai:eval: chờ lâu, có model dự phòng, và giãn nhịp
- * để không vượt hạn mức request/phút (một model giãn nhịp dùng chung cho cả lượt chạy).
- */
 export function agentModelOptions(
   gemini: ReturnType<typeof createGemini>,
   rpm = DEFAULT_CLI_RPM,

@@ -32,15 +32,9 @@ import {
 } from "./retry.js";
 import { loadTreeSnapshot, viewerFromAccess } from "./tree-snapshot.js";
 
-/** Mỗi model được chờ tối đa ngần này; quá thì coi như quá tải và chuyển model dự phòng. */
 export const EXTRACT_TIMEOUT_MS = 75_000;
-/**
- * Không thử lại cùng model: mỗi lần đọc tài liệu có thể mất cả phút và model đọc tài liệu chỉ có
- * vài chục lượt mỗi ngày. Lỗi tạm thời thì chuyển ngay sang model dự phòng.
- */
 export const EXTRACT_RETRY: RetryPolicy = { attempts: 1, baseDelayMs: 1_000, maxRateLimitWaitMs: 0 };
 
-/** Gửi file cho model, yêu cầu JSON theo schema, gom chữ trả về. Quá `timeoutMs` thì báo lỗi 504. */
 export async function generateExtraction(
   model: ChatModel,
   modelName: string,
@@ -54,7 +48,6 @@ export async function generateExtraction(
     return await streamExtraction(model, modelName, file, userText, controller.signal);
   } catch (error) {
     if (controller.signal.aborted)
-      // Lỗi tạm thời (như máy chủ quá tải) để withModelFallback chuyển sang model dự phòng.
       throw Object.assign(new Error(`${modelName} không trả lời trong ${timeoutMs / 1000} giây`), { status: 504 });
     throw error;
   } finally {
@@ -74,7 +67,6 @@ async function streamExtraction(
     contents: [
       {
         role: "user",
-        // File đặt trước chữ theo khuyến nghị của Gemini cho câu hỏi về một tài liệu.
         parts: [{ inlineData: { mimeType: file.mimeType, data: file.data } }, { text: userText }],
       },
     ],
@@ -94,11 +86,6 @@ async function streamExtraction(
   return text;
 }
 
-/**
- * Trích người và quan hệ từ ảnh, PDF gia phả (Task 21). Chỉ người thêm được thành viên (trưởng họ,
- * người quản lý nhánh) dùng được, vì kết quả để nhập vào cây. File không được lưu. Mỗi lần trừ một
- * lượt hỏi và một lượt ảnh trong ngày; model lỗi thì trả lại. Không ghi nội dung file vào log.
- */
 @Injectable()
 export class ExtractService {
   private readonly logger = new Logger(ExtractService.name);
@@ -109,7 +96,6 @@ export class ExtractService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
-  /** Quyền nhập người và ảnh chụp dòng họ (lọc theo quyền xem) để đối chiếu hồ sơ có sẵn. */
   protected async treeData(userId: string, treeId: string) {
     const access = await this.access.load(treeId, userId);
     const viewer = viewerFromAccess(access);

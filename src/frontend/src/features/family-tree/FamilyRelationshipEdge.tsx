@@ -3,11 +3,6 @@ import type { FamilyEdgeData } from "./layout";
 
 type FamilyRelationshipRouteEdge = Edge<FamilyEdgeData, "relationship-route">;
 
-/**
- * Đường vợ chồng đi vòng ngoài hàng thẻ khi có người khác đứng giữa hai thẻ. Dọc: ra cạnh phải
- * thẻ trước, vòng xuống dưới hàng thẻ rồi vào cạnh trái thẻ sau. Ngang: cùng đường đó nhưng đổi
- * trục, ra cạnh dưới, vòng sang phải cột thẻ rồi vào cạnh trên.
- */
 export function FamilyRelationshipEdge({
   id,
   sourceX,
@@ -27,7 +22,6 @@ export function FamilyRelationshipEdge({
   interactionWidth,
 }: EdgeProps<FamilyRelationshipRouteEdge>) {
   const horizontal = Boolean(data?.horizontal);
-  // Tính như sơ đồ dọc theo (main, cross), rồi đổi trục khi ngang.
   const [sourceMain, sourceCross, targetMain, targetCross] = horizontal
     ? [sourceY, sourceX, targetY, targetX]
     : [sourceX, sourceY, targetX, targetY];

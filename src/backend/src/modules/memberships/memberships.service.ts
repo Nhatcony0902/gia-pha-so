@@ -52,7 +52,6 @@ import type {
   MemberPermissionsDto,
 } from "./memberships.dto.js";
 
-/** Nhật ký không hiện trong lịch sử phân quyền (bản ghi cũ trước khi thôi ghi các việc này). */
 const HIDDEN_AUDIT_ACTIONS = ["FACE_ASSIGN", "FACE_UNASSIGN", "TREE_VISIBILITY_CHANGED"];
 
 const DEFAULT_EXPIRES_IN_DAYS = 14;
@@ -78,10 +77,6 @@ const grantInclude = {
 
 type GrantRow = Prisma.TreeGrantGetPayload<{ include: typeof grantInclude }>;
 
-/**
- * Ai bật/tắt được chế độ duyệt của một tài khoản: OWNER, hoặc người đã giao nhánh cho tài
- * khoản đó mà chính mình không bị bật chế độ duyệt.
- */
 export function canChangeApprovalOf(
   access: Pick<TreeAccess, "isOwner" | "requiresApproval" | "userId">,
   targetGrants: ReadonlyArray<{ grantedById: string | null }>,
@@ -91,10 +86,6 @@ export function canChangeApprovalOf(
   return targetGrants.some((grant) => grant.grantedById === access.userId);
 }
 
-/**
- * Quyền của một tài khoản cần duyệt, xét như khi không cần duyệt: dùng để kiểm tra yêu cầu
- * trước khi lưu, và để thực hiện yêu cầu khi trưởng họ duyệt.
- */
 function withoutApproval(access: TreeAccess): TreeAccess {
   if (!access.requiresApproval) return access;
   return new TreeAccess(
@@ -133,7 +124,6 @@ const outsideBranch = () =>
     "Bạn chỉ giao được nhánh nằm trong nhánh mình đang quản lý",
   );
 
-/** Giá trị rỗng của một cột Person khi xóa dữ liệu trường Riêng tư. */
 const emptyColumn = (column: string): unknown =>
   column === "deathLeap" ? false : null;
 
@@ -147,7 +137,6 @@ export class MembershipsService {
     @Inject(MailOutboxService) private readonly outbox: MailOutboxService,
   ) {}
 
-  /** Tên kèm mã số của người trong lời mời, theo từng gia phả của lời mời. */
   private async invitationViews(rows: InvitationRow[]) {
     const idsByTree = new Map<string, Set<string>>();
     for (const row of rows) {
@@ -182,8 +171,6 @@ export class MembershipsService {
       };
     });
   }
-
-  // ── Thành viên và quyền ────────────────────────────────────────────────
 
   private memberViews(
     rows: Array<{
@@ -234,10 +221,6 @@ export class MembershipsService {
     }));
   }
 
-  /**
-   * OWNER thấy đầy đủ, kèm mọi quyền. Người có quyền tạo sự kiện cần danh sách để mời khách,
-   * nên thấy tên và email nhưng không thấy quyền. Người khác không xem được.
-   */
   async members(treeId: string, userId: string): Promise<TreeMemberListResponse> {
     const me = await this.access.membership(treeId, userId);
     const isOwner = me.role === "OWNER";
@@ -266,10 +249,6 @@ export class MembershipsService {
     };
   }
 
-  /**
-   * Tài khoản người quản lý nhánh giao quyền được: người đã liên kết với ai đó trong nhánh,
-   * người đã nhận lời mời của mình, và người mình đã từng giao quyền.
-   */
   private async delegationCandidates(access: TreeAccess) {
     const { treeId, userId } = access;
     const [mapped, invited, granted] = await Promise.all([
@@ -303,7 +282,6 @@ export class MembershipsService {
     return ids;
   }
 
-  /** Màn hình giao quyền cho người quản lý nhánh (không phải OWNER). */
   async delegation(treeId: string, userId: string): Promise<DelegationResponse> {
     const access = await this.access.load(treeId, userId);
     if (access.isOwner || !access.managesAnyBranch)
@@ -336,7 +314,6 @@ export class MembershipsService {
           visible: covered.has(grant.personId),
           canRevoke: grant.grantedById === userId,
         }),
-        // Người đang cần duyệt vẫn đổi được, nhưng thành yêu cầu chờ trưởng họ duyệt.
         (row) => canChangeApprovalOf(withoutApproval(access), row.grants),
       ),
     };
@@ -354,7 +331,6 @@ export class MembershipsService {
     return target;
   }
 
-  /** OWNER gỡ người khác, hoặc thành viên tự rời gia phả. OWNER không rời được. */
   async removeMember(treeId: string, targetUserId: string, userId: string) {
     if (targetUserId !== userId) await this.access.owner(treeId, userId);
     const target = await this.targetMembership(treeId, targetUserId);
@@ -376,7 +352,6 @@ export class MembershipsService {
         );
         await this.wipeHiddenIfLastLink(tx, target.personId, treeId);
       }
-      // Nhánh người này đã giao tiếp cho người khác vẫn giữ (chuyển cho người giao phía trên).
       await this.access.handOverGrants(treeId, targetUserId, tx);
       await tx.membership.delete({
         where: { treeId_userId: { treeId, userId: targetUserId } },
@@ -389,7 +364,6 @@ export class MembershipsService {
         entityType: "MEMBERSHIP",
         entityId: targetUserId,
       });
-      // Dọn quyền đã mất gốc (quyền đã chuyển ở trên vẫn hợp lệ nên không bị xóa).
       await this.access.pruneGrants(treeId, tx);
       if (targetUserId === userId) await this.notifyOwnerMemberLeft(tx, treeId, userId);
       else await this.emailAccessRemoved(tx, treeId, userId, targetUserId);
@@ -404,12 +378,6 @@ export class MembershipsService {
     return { success: true };
   }
 
-  /**
-   * Tài khoản tự xóa: rời mọi gia phả như khi tự rời (gỡ liên kết hồ sơ, xóa trường Riêng tư nếu
-   * là liên kết cuối, dọn quyền đã giao), ghi nhật ký và báo trưởng họ. Chạy trong giao dịch xóa
-   * tài khoản, trước khi xóa User. Người gọi đã chặn trường hợp tài khoản là trưởng họ.
-   * Trả về các gia phả đã rời.
-   */
   async detachDeletedAccount(
     tx: Prisma.TransactionClient,
     user: { id: string; name: string },
@@ -437,10 +405,8 @@ export class MembershipsService {
         );
         wipedFields = await this.wipeHiddenIfLastLink(tx, membership.personId, treeId);
       }
-      // Nhánh người này đã giao tiếp cho người khác vẫn giữ (chuyển cho người giao phía trên).
       await this.access.handOverGrants(treeId, user.id, tx);
       await tx.membership.delete({ where: { treeId_userId: { treeId, userId: user.id } } });
-      // Tài khoản sắp bị xóa nên không để actorId (sẽ thành null) và lưu tên để còn đọc được.
       await audit(tx, {
         treeId,
         actorId: null,
@@ -474,7 +440,6 @@ export class MembershipsService {
     return memberships.map(({ treeId }) => treeId);
   }
 
-  /** Thành viên tự rời gia phả: báo trưởng họ (chỉ trong ứng dụng). */
   private async notifyOwnerMemberLeft(
     tx: Prisma.TransactionClient,
     treeId: string,
@@ -501,7 +466,6 @@ export class MembershipsService {
     });
   }
 
-  /** Trưởng họ gỡ một tài khoản khỏi gia phả: email cho người bị gỡ (thông báo trong app gửi riêng). */
   private async emailAccessRemoved(
     tx: Prisma.TransactionClient,
     treeId: string,
@@ -525,16 +489,6 @@ export class MembershipsService {
     );
   }
 
-  /**
-   * Sửa quyền của một tài khoản trong một lần lưu: giao thêm nhánh, thu hồi nhánh, bật/tắt quyền
-   * tạo sự kiện. Chạy trong một giao dịch và gửi đúng một thông báo cho người được sửa quyền.
-   *
-   * - OWNER giao được mọi nhánh, thu hồi mọi quyền, bật/tắt quyền tạo sự kiện.
-   * - Người quản lý nhánh giao được nhánh con trong nhánh của mình cho người trong danh sách
-   *   giao quyền, và chỉ thu hồi được quyền do chính mình giao.
-   * - Không giao nhánh đã nằm trong một nhánh khác của người đó (nhánh cha đã bao trùm).
-   * - Quyền người bị thu hồi đã giao tiếp cho người khác mất theo.
-   */
   async updateAccess(
     treeId: string,
     targetUserId: string,
@@ -547,11 +501,9 @@ export class MembershipsService {
       canExport?: boolean;
       requiresApproval?: boolean;
     },
-    /** Trưởng họ đang duyệt một yêu cầu của `userId`: thực hiện ngay, ghi người duyệt vào nhật ký. */
     approval?: { approvedById: string; requestId: string },
   ): Promise<{ success: true; cascadedCount: number; requestId?: string }> {
     const loaded = await this.access.load(treeId, userId);
-    // Xét quyền như tài khoản không cần duyệt; người cần duyệt thì cuối cùng lưu thành yêu cầu.
     const needsApproval = loaded.requiresApproval && !approval;
     const access = withoutApproval(loaded);
     const target = await this.targetMembership(treeId, targetUserId);
@@ -616,7 +568,6 @@ export class MembershipsService {
             "Chỉ giao được cho người đã liên kết trong nhánh của bạn hoặc người bạn đã mời",
           );
       }
-      // Nhánh mới không được nằm trong nhánh khác người đó vẫn giữ (sau khi thu hồi).
       const keptRoots = current
         .filter((grant) => !removeIds.includes(grant.id))
         .map((grant) => grant.personId);
@@ -649,7 +600,6 @@ export class MembershipsService {
     )
       return { success: true, cascadedCount: 0 };
 
-    // Tài khoản cần duyệt: chưa đổi gì, lưu yêu cầu cho trưởng họ.
     if (needsApproval) {
       const payload: AccessChangePayload = {
         addBranchIds: addIds,
@@ -796,10 +746,6 @@ export class MembershipsService {
     return { success: true, cascadedCount: cascaded.length };
   }
 
-  /**
-   * Báo trong ứng dụng cho tài khoản khi quyền của họ trong gia phả thay đổi. Không gửi email, trừ
-   * khi bị gỡ khỏi gia phả (`emailAccessRemoved`).
-   */
   private async notifyAccessChanged(
     treeId: string,
     actorId: string,
@@ -877,10 +823,6 @@ export class MembershipsService {
     });
   }
 
-  /**
-   * Gỡ liên kết tài khoản với hồ sơ: OWNER hoặc chính tài khoản đó. Nếu đây là liên kết cuối cùng
-   * của người này trên mọi gia phả, dữ liệu các trường đang ẩn bị xóa vĩnh viễn.
-   */
   async unlink(treeId: string, targetUserId: string, userId: string) {
     if (targetUserId !== userId) await this.access.owner(treeId, userId);
     const target = await this.targetMembership(treeId, targetUserId);
@@ -891,7 +833,6 @@ export class MembershipsService {
       });
     const personId = target.personId;
     const wiped = await this.prisma.$transaction(async (tx) => {
-      // Ghi trước khi gỡ để còn email của tài khoản trong lịch sử. Người làm là người bấm gỡ.
       await this.recordAccountLink(tx, treeId, userId, null, personId, "ACCOUNT_UNLINKED", targetUserId);
       const wipedFields = await this.wipeHiddenIfLastLink(tx, personId, treeId);
       await tx.membership.update({
@@ -911,6 +852,8 @@ export class MembershipsService {
         details: { wipedFieldCount: wipedFields },
       });
       await this.access.pruneGrants(treeId, tx);
+      if (targetUserId === userId)
+        await this.notifyOwnerSelfUnlinked(tx, treeId, userId, personId, wipedFields);
       return wipedFields;
     });
     if (targetUserId !== userId) {
@@ -933,10 +876,42 @@ export class MembershipsService {
     return { success: true, wipedFieldCount: wiped };
   }
 
-  /**
-   * Ghi vào lịch sử thay đổi gia phả (mọi thành viên xem được) khi một tài khoản liên kết hoặc gỡ
-   * liên kết với hồ sơ. Email luôn công khai nên ghi kèm.
-   */
+  private async notifyOwnerSelfUnlinked(
+    tx: Prisma.TransactionClient,
+    treeId: string,
+    userId: string,
+    personId: string,
+    wipedFields: number,
+  ) {
+    const [owner, user, persons] = await Promise.all([
+      tx.membership.findFirst({
+        where: { treeId, role: "OWNER" },
+        select: { userId: true, tree: { select: { name: true } } },
+      }),
+      tx.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
+      linkedPersons(tx, treeId, [personId]),
+    ]);
+    if (!owner || owner.userId === userId) return;
+    const person = persons.get(personId);
+    const label = person ? personLabel(person) : "hồ sơ";
+    await tx.notification.create({
+      data: {
+        userId: owner.userId,
+        type: "FAMILY_TREE_MEMBER_UNLINKED",
+        sourceType: "FAMILY_TREE",
+        sourceName: owner.tree.name,
+        title: `${user?.name ?? "Một thành viên"} đã tự gỡ liên kết với hồ sơ ${label}`,
+        message: [
+          `${user?.email ?? "Tài khoản này"} chuyển thành Khách, vẫn xem được gia phả.`,
+          wipedFields
+            ? "Các trường Riêng tư của hồ sơ đã bị xóa. Trưởng họ sửa được hồ sơ này."
+            : "Hồ sơ vẫn giữ nguyên, trưởng họ sửa được hồ sơ này.",
+        ].join(" "),
+        actionUrl: `/trees/${treeId}/persons/${personId}`,
+      },
+    });
+  }
+
   private async recordAccountLink(
     tx: Prisma.TransactionClient,
     treeId: string,
@@ -980,7 +955,6 @@ export class MembershipsService {
     );
   }
 
-  /** Xóa giá trị các trường Riêng tư nếu người này không còn map với tài khoản nào khác. */
   private async wipeHiddenIfLastLink(
     tx: Prisma.TransactionClient,
     personId: string,
@@ -1004,7 +978,6 @@ export class MembershipsService {
     return columns.length;
   }
 
-  /** Lịch sử thay đổi, lọc theo khoảng thời gian (mốc ISO do trình duyệt tính theo giờ địa phương). */
   async auditLog(
     treeId: string,
     userId: string,
@@ -1022,7 +995,6 @@ export class MembershipsService {
       await this.prisma.auditLog.findMany({
         where: {
           treeId,
-          // Gắn khuôn mặt, đổi chế độ xem không thuộc lịch sử phân quyền (bản ghi cũ vẫn còn trong bảng).
           action: { notIn: HIDDEN_AUDIT_ACTIONS },
           ...(from || to
             ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } }
@@ -1033,7 +1005,6 @@ export class MembershipsService {
         take: 500,
       })
     ).filter(
-      // Dọn quyền "sửa hồ sơ riêng" cũ khi chuyển sang chỉ còn quản lý nhánh: không phải thao tác của ai.
       (row) =>
         (row.details as { reason?: string } | null)?.reason !==
         "PERSON_SCOPE_REMOVED",
@@ -1048,7 +1019,6 @@ export class MembershipsService {
         })
       : [];
     const targetById = new Map(targets.map((user) => [user.id, user]));
-    // Mã số hồ sơ tài khoản đang liên kết, để phân biệt người trùng tên.
     const accountIds = [
       ...new Set([...targetIds, ...rows.flatMap((row) => (row.actor ? [row.actor.id] : []))]),
     ];
@@ -1078,23 +1048,13 @@ export class MembershipsService {
     };
   }
 
-  // ── Lời mời ─────────────────────────────────────────────────────────────
-
-  /**
-   * Lời mời đích danh qua email.
-   * Kèm `personId`: map tài khoản vào người đó (OWNER, hoặc người quản lý nhánh phủ người đó).
-   * Kèm `branchGrantIds`: giao quản lý các nhánh đó khi chấp nhận, trong phạm vi người mời.
-   * Không kèm gì: mời làm người xem, chỉ OWNER. Quyền tạo sự kiện chỉ OWNER cấp.
-   */
   async createInvitation(
     treeId: string,
     userId: string,
     body: CreateInvitationDto,
-    /** Trưởng họ đang duyệt yêu cầu mời của `userId`: gửi ngay, ghi người duyệt vào nhật ký. */
     approval?: { approvedById: string; requestId: string },
   ): Promise<CreateInvitationResult> {
     const loaded = await this.access.load(treeId, userId);
-    // Xét như tài khoản không cần duyệt; người cần duyệt thì cuối cùng lưu thành yêu cầu.
     const needsApproval = loaded.requiresApproval && !approval;
     const access = withoutApproval(loaded);
     const email = body.email.trim().toLowerCase();
@@ -1144,7 +1104,6 @@ export class MembershipsService {
         message: "Tài khoản này đã liên kết với một hồ sơ khác trong gia phả",
       });
 
-    // Tài khoản cần duyệt: chưa gửi email, lưu yêu cầu cho trưởng họ. Hạn tính từ lúc duyệt.
     if (needsApproval) {
       const payload: InvitationPayload = { email, personId, branchGrantIds, expiresInDays };
       const request = await createAccessRequest(this.prisma, {
@@ -1158,7 +1117,6 @@ export class MembershipsService {
     }
 
     const invitation = await this.prisma.$transaction(async (tx) => {
-      // Mời lại cùng một email thì chỉ lời mời mới nhất còn dùng được.
       await tx.invitation.updateMany({
         where: { treeId, email, status: "PENDING" },
         data: { status: "CANCELLED", respondedAt: new Date() },
@@ -1203,13 +1161,11 @@ export class MembershipsService {
       },
     });
     const [view] = await this.invitationViews([invitation]);
-    // Trưởng họ vừa duyệt lời mời này thì không cần báo lại.
     if (!access.isOwner && !approval)
       await this.notifyOwnerOfInvitation(treeId, userId, view!);
     return view!;
   }
 
-  /** Gửi email (link chỉ là địa chỉ trang) và thông báo trong app nếu email đã có tài khoản. */
   private async deliver(
     invitation: InvitationRow & { tree: { name: string } },
   ) {
@@ -1252,7 +1208,6 @@ export class MembershipsService {
         ? `${invitation.createdBy.name} mời bạn liên kết với hồ sơ ${invitation.person.fullName}.`
         : `${invitation.createdBy.name} mời bạn tham gia gia phả.`,
     };
-    // Gửi lại thì làm mới thông báo cũ thay vì tạo thêm một thông báo trùng.
     const refreshed = await this.prisma.notification.updateMany({
       where: { userId: user.id, type: "FAMILY_TREE_INVITATION", actionUrl },
       data: { ...content, readAt: null, createdAt: new Date() },
@@ -1298,7 +1253,6 @@ export class MembershipsService {
     });
   }
 
-  /** OWNER thấy mọi lời mời, người khác thấy lời mời do mình gửi. */
   async invitations(
     treeId: string,
     userId: string,
@@ -1346,7 +1300,6 @@ export class MembershipsService {
         where: { id: invitationId },
         data: { status: "CANCELLED", respondedAt: new Date() },
       });
-      // Lời mời đã hủy thì thông báo của người được mời không còn cần xử lý.
       await this.prisma.notification.updateMany({
         where: {
           type: "FAMILY_TREE_INVITATION",
@@ -1382,7 +1335,6 @@ export class MembershipsService {
       where: { id: invitationId },
       data: {
         lastSentAt: new Date(),
-        // Gửi lại thì gia hạn nếu lời mời đã hết hạn.
         ...(invitation.expiresAt <= new Date()
           ? { expiresAt: new Date(Date.now() + DEFAULT_EXPIRES_IN_DAYS * DAY_MS) }
           : {}),
@@ -1393,8 +1345,6 @@ export class MembershipsService {
     const [view] = await this.invitationViews([updated]);
     return view!;
   }
-
-  // ── Lời mời gửi tới tài khoản đang đăng nhập ───────────────────────────
 
   private async verifiedUser(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -1467,7 +1417,6 @@ export class MembershipsService {
     },
   } as const;
 
-  /** Lời mời đang chờ gửi tới email đã xác thực của tài khoản. */
   async myInvitations(userId: string): Promise<MyInvitationListResponse> {
     const user = await this.verifiedUser(userId);
     if (!user.emailVerifiedAt) return { invitations: [] };
@@ -1483,7 +1432,6 @@ export class MembershipsService {
     return { invitations: await this.myInvitationViews(userId, rows) };
   }
 
-  /** Chỉ người nhận (đúng email) xem được lời mời. Người khác nhận 404. */
   async myInvitation(invitationId: string, userId: string) {
     const user = await this.verifiedUser(userId);
     const row = await this.prisma.invitation.findUnique({
@@ -1537,7 +1485,6 @@ export class MembershipsService {
   ): Promise<AcceptInvitationResponse> {
     const invitation = await this.pendingForMe(invitationId, userId);
     const { treeId, personId } = invitation;
-    // Route này không có :treeId nên TreeStatusGuard không chặn: kiểm tra riêng.
     await assertTreeActive(this.prisma, treeId);
     const result = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.invitation.updateMany({
@@ -1602,7 +1549,6 @@ export class MembershipsService {
           canContributeArchive: invitation.canContributeArchive,
         },
       });
-      // Trang cá nhân ghi đè hồ sơ vừa liên kết (chưa có trang cá nhân thì tạo từ hồ sơ).
       const overwritten = personId
         ? await this.profiles.mergeOnMap(tx, userId, personId)
         : [];
@@ -1618,14 +1564,12 @@ export class MembershipsService {
         });
       if (personId) {
         await this.recordAccountLink(tx, treeId, userId, role, personId, "ACCOUNT_LINKED");
-        // Liên kết không kèm quyền quản lý nhánh: quyền nào cũng phải được giao.
         await tx.invitation.updateMany({
           where: { treeId, personId, status: "PENDING" },
           data: { status: "CANCELLED", respondedAt: new Date() },
         });
       }
       if (role !== "OWNER" && invitation.branchGrantIds.length) {
-        // Người mời không phải OWNER: chỉ giao những nhánh họ vẫn còn quản lý lúc này.
         let inviter: TreeAccess | null = null;
         try {
           inviter = await this.access.load(treeId, invitation.createdById, tx);

@@ -19,10 +19,6 @@ import {
   type GraphData,
 } from "./model";
 
-/**
- * ELK chạy trong Web Worker để sắp xếp cây lớn không làm đơ trang (bấm, đóng hộp thoại vẫn
- * được). Trình duyệt không tạo được worker thì chạy bản gộp ngay trên trang.
- */
 let elkInstance: Promise<ELK> | null = null;
 const getElk = () =>
   (elkInstance ??= (async () => {
@@ -34,29 +30,15 @@ const getElk = () =>
     }
   })());
 
-/**
- * Hướng sơ đồ cây. Dọc: các đời từ trên xuống, anh chị em từ trái sang phải. Ngang: các đời từ
- * trái sang phải, anh chị em từ trên xuống.
- *
- * Bố cục tính theo hai trục rồi mới đổi ra toạ độ màn hình:
- * - trục "trong đời" (main): x khi dọc, y khi ngang. Anh chị em, vợ chồng xếp dọc theo trục này.
- * - trục "giữa các đời" (cross): y khi dọc, x khi ngang.
- * Các tên "trái/phải", "hàng" trong mã dưới đây là theo trục main/cross, đúng nghĩa khi dọc.
- */
 export type TreeDirection = ChartDirection;
 
 const JUNCTION_SIZE = 1;
-/** Khoảng cách theo hướng. Ngang thì vợ chồng, anh em xếp dọc nên khít hơn. */
 const SPACING: Record<
   TreeDirection,
   {
-    /** Giữa hai thẻ vợ chồng (đủ chỗ cho nhãn tình trạng hôn nhân). */
     partner: number;
-    /** Giữa hai anh chị em. */
     family: number;
-    /** Giữa hai nhà khác cha mẹ. */
     familyGroup: number;
-    /** Khoảng trống giữa hai đời (từ cạnh thẻ đời trước tới cạnh thẻ đời sau). */
     generation: number;
   }
 > = {
@@ -67,9 +49,7 @@ export const generationSpacing = (direction: TreeDirection) =>
   SPACING[direction].generation;
 const LOWERED_PAIR_TOP_GAP = 22;
 const LOWERED_PAIR_LANE_GAP = 18;
-/** Điểm rẽ tới các con, tính từ cạnh hàng thẻ của cha mẹ (phía các con). */
 const BRANCH_DROP = 50;
-/** Tâm nút thu gọn/mở, tính từ cạnh hàng thẻ (hoặc từ đường vợ chồng đi vòng ngoài thẻ). */
 const TOGGLE_DROP = 16;
 const DEFAULT_CARD_HEIGHT = 80;
 
@@ -81,16 +61,11 @@ export type FamilyEdgeData = {
   personIds: string[];
   kind?: "pair" | "family";
   relationshipKey?: string;
-  /**
-   * Đường vợ chồng đi vòng ngoài hàng thẻ (có người khác đứng giữa hai thẻ): toạ độ theo trục
-   * giữa các đời (y khi dọc, x khi ngang) của đoạn đi vòng.
-   */
   route?: number;
   horizontal?: boolean;
 };
 type FamilyEdge = Edge<FamilyEdgeData>;
 
-/** Màu, nét và nhãn của đường nối vợ chồng theo tình trạng hôn nhân (dùng chung các sơ đồ). */
 export function relationshipPresentation(status?: MarriageStatus) {
   switch (status) {
     case "DIVORCED":
@@ -124,7 +99,6 @@ export function relationshipPresentation(status?: MarriageStatus) {
     default:
       return {
         label: "Có con chung",
-        // Xám theo theme. Là biến CSS nên chỉ dùng trong style, không qua tint/thuộc tính SVG.
         color: "var(--color-neutral-750)",
         dash: "2 5",
         className: "co-parents",
@@ -195,19 +169,12 @@ type PositionedComponent = {
   width: number;
   parentGroupKey: string | null;
   siblingOrder: number;
-  /** Ngày sinh của người con trong nhóm, để xếp anh chị em khi thiếu thứ tự sinh. */
   birthDate: PartialDate | null;
   desiredStart: number;
   sortAnchor: number;
   elkCenter: number;
 };
 
-/**
- * Finds the closest non-overlapping starts to the requested starts while
- * preserving component order. This is a one-dimensional isotonic regression:
- * siblings that request the same center spread equally around that center,
- * while crowded family groups move only as much as necessary.
- */
 function packComponents(components: PositionedComponent[], gaps: number[]) {
   if (!components.length) return [];
 
@@ -257,10 +224,6 @@ function packComponents(components: PositionedComponent[], gaps: number[]) {
   return starts;
 }
 
-/**
- * Thứ tự anh chị em: thứ tự sinh đã nhập đi trước (nhỏ là lớn tuổi hơn), rồi tới ngày sinh
- * (chưa rõ xếp sau), cuối cùng theo vị trí thuật toán gợi ý.
- */
 function compareSiblings(first: PositionedComponent, second: PositionedComponent) {
   const firstKnown = Number.isFinite(first.siblingOrder);
   const secondKnown = Number.isFinite(second.siblingOrder);
@@ -274,20 +237,11 @@ function compareSiblings(first: PositionedComponent, second: PositionedComponent
   return first.sortAnchor - second.sortAnchor || first.elkCenter - second.elkCenter;
 }
 
-/** Điểm đặt nút thu gọn/mở cho các con chung của một cặp: giữa hai thẻ, ngay sau hàng thẻ. */
 export type UnionAnchor = { x: number; y: number };
 
-/**
- * Bố cục cây theo đời. Mọi thẻ cùng bề ngang `cards.width`; chiều cao theo từng đời
- * (`cards.rowHeights`). Đổi cỡ thẻ hay hướng thì tính lại toàn bộ.
- * Trả thêm `generation` (đời tính từ 0), `generationStart`/`generationExtent` (vị trí và bề dày
- * hàng/cột thẻ của từng đời theo trục giữa các đời) cho dải nền đời, `cardHeights` (chiều cao thẻ
- * của từng đời) và `unionAnchors` cho nút thu gọn/mở.
- */
 export async function layoutGraph(
   graph: GraphData,
   cards: CardSizes,
-  /** Đời tính sẵn trên cả cây, để thu gọn nhánh không làm đổi đời của người còn hiện. */
   knownGenerations?: ReadonlyMap<string, number>,
   direction: TreeDirection = "vertical",
 ) {
@@ -299,10 +253,8 @@ export async function layoutGraph(
     generation: GENERATION_SPACING,
   } = SPACING[direction];
   const heightOf = (row: number) => cards.rowHeights.get(row) ?? DEFAULT_CARD_HEIGHT;
-  /** Cỡ thẻ của một đời theo trục trong đời và theo trục giữa các đời. */
   const mainOf = (row: number) => (horizontal ? heightOf(row) : cards.width);
   const crossOf = (row: number) => (horizontal ? cards.width : heightOf(row));
-  /** Đổi toạ độ (main, cross) sang toạ độ màn hình. */
   const toFlow = ({ x, y }: { x: number; y: number }) =>
     horizontal ? { x: y, y: x } : { x, y };
   const junctionPosition = (centerMain: number, centerCross: number) =>
@@ -348,12 +300,9 @@ export async function layoutGraph(
       )
     : calculateGenerations(graph, unions);
   const mainOfPerson = (personId: string) => mainOf(generation.get(personId) ?? 0);
-  /** Bề dài một chuỗi vợ chồng (cùng đời) theo trục trong đời. */
   const componentWidth = (personIds: string[]) =>
     personIds.length * mainOfPerson(personIds[0]!) +
     (personIds.length - 1) * PARTNER_GAP;
-  // Vị trí hàng thẻ của mọi đời (kể cả đời đang thu gọn hết), để mở/thu gọn không đẩy các đời
-  // khác đi.
   const maxRow = Math.max(0, ...generation.values(), ...cards.rowHeights.keys());
   const rowTops = new Map<number, number>();
   for (let row = 0, top = 0; row <= maxRow; row++) {
@@ -362,7 +311,6 @@ export async function layoutGraph(
   }
   const rowTopOf = (row: number) => rowTops.get(row) ?? 0;
   const elk = await getElk();
-  // ELK chỉ gợi ý thứ tự trong từng đời, nên luôn chạy theo chiều DOWN với thẻ đã đổi trục.
   const elkResult = await elk.layout({
     id: "root",
     layoutOptions: { "elk.algorithm": "layered", "elk.direction": "DOWN" },
@@ -392,7 +340,6 @@ export async function layoutGraph(
   const elkGraphCenter = Number.isFinite(elkBounds.left)
     ? (elkBounds.left + elkBounds.right) / 2
     : 0;
-  /** Vị trí thẻ theo (main, cross), đặt tên x/y như khi dọc. */
   const positions = new Map<string, { x: number; y: number }>();
   const generations = new Map<number, string[]>();
   for (const person of graph.nodes) {
@@ -508,7 +455,6 @@ export async function layoutGraph(
           siblingOrderByChild.get(personId) ?? Number.POSITIVE_INFINITY,
       ),
     );
-  /** Ngày sinh của người con (người có cha mẹ trong cây) trong chuỗi vợ chồng. */
   const siblingBirthDate = (component: string[]) => {
     const childId =
       component.find((personId) => parentsByChild.get(personId)?.length) ??
@@ -821,8 +767,6 @@ export async function layoutGraph(
       ...childIds.map((id) => positions.get(id)!.y),
     );
     const branchId = `branch-${union.key}`;
-    // Điểm rẽ cách cạnh hàng thẻ một khoảng cố định (xa hơn nút thu gọn/mở), không phụ thuộc
-    // cỡ thẻ; đường vợ chồng đi vòng ngoài thẻ thì rẽ xa hơn đường đó.
     const branchY = Math.min(
       Math.max(
         rowBottom + BRANCH_DROP,
@@ -902,7 +846,6 @@ export async function layoutGraph(
       });
     }
   }
-  // Chỉ các đời đang có người hiện.
   const visibleRows = orderedGenerations.map(([row]) => row);
   const generationStart = new Map(visibleRows.map((row) => [row, rowTopOf(row)]));
   const generationExtent = new Map(visibleRows.map((row) => [row, crossOf(row)]));

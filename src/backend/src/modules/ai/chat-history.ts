@@ -11,30 +11,21 @@ import {
   HISTORY_TEXT_MAX_LENGTH,
 } from "./chat.dto.js";
 
-/**
- * Hàm thuần cho lịch sử chatbot lưu ở máy chủ (Task 6): đặt tên cuộc trò chuyện, dựng ngữ cảnh
- * gửi cho model từ các tin nhắn đã lưu, đổi bản ghi DB thành dạng của API.
- */
-
-/** Một dòng ChatMessage như đọc từ DB. */
 export type ChatMessageRow = {
   id: string;
   role: "USER" | "ASSISTANT";
   text: string;
   status: "DONE" | "ERROR" | "STOPPED";
   hasImage: boolean;
-  /** Tên tệp gửi kèm câu hỏi (tệp không được lưu). */
   fileName?: string | null;
   replyToId: string | null;
   persons: unknown;
   choices: unknown;
-  /** Tham chiếu ảnh có mặt người được nhận ra: [{ assetId, personId }]. */
   photos?: unknown;
   feedback: "UP" | "DOWN" | null;
   createdAt: Date;
 };
 
-/** Tham chiếu ảnh đã lưu của một câu trả lời (đường dẫn và quyền xem tính lại khi đọc). */
 export const asPhotoRefs = (value: unknown): Array<{ assetId: string; personId: string }> =>
   Array.isArray(value)
     ? value.flatMap((item) =>
@@ -51,15 +42,11 @@ export type ConversationRow = {
   updatedAt: Date;
 };
 
-/** Ghi chú thay cho ảnh trong ngữ cảnh: ảnh không được lưu (ADR-0006). */
 export const IMAGE_HISTORY_NOTE = "[Kèm 1 ảnh]";
-/** Ghi chú thay cho tệp trong ngữ cảnh: tệp không được lưu, chỉ còn tên. */
 export const fileHistoryNote = (fileName: string) => `[Kèm tệp "${fileName}", nay không còn nội dung]`;
-/** Số tin nhắn gần nhất đọc từ DB để dựng ngữ cảnh (dư cho các cặp bị lỗi, bị dừng). */
 export const HISTORY_SCAN_MESSAGES = 20;
 const AUTO_TITLE_MAX_LENGTH = 60;
 
-/** Tên tự đặt cho cuộc trò chuyện: câu hỏi đầu tiên, gộp khoảng trắng, cắt gọn theo từ. */
 export function titleFrom(question: string) {
   const text = question.replace(/\s+/g, " ").trim();
   if (text.length <= AUTO_TITLE_MAX_LENGTH) return text || "Cuộc trò chuyện";
@@ -68,12 +55,10 @@ export function titleFrom(question: string) {
   return `${(atWord > 30 ? cut.slice(0, atWord) : cut).trimEnd()}…`;
 }
 
-/** Tên người dùng đặt: gộp khoảng trắng, không quá giới hạn. */
 export function cleanTitle(title: string) {
   return title.replace(/\s+/g, " ").trim().slice(0, CONVERSATION_TITLE_MAX_LENGTH);
 }
 
-/** Chỉ giữ vài lượt gần nhất, cắt bớt chữ, và lịch sử phải bắt đầu bằng lượt của người dùng. */
 export function trimHistory(history: HistoryTurn[] = []): HistoryTurn[] {
   const recent = history
     .slice(-HISTORY_MAX_TURNS)
@@ -104,21 +89,12 @@ const asPersons = (value: unknown): ChatPersonRef[] =>
       )
     : [];
 
-/**
- * Chữ của câu trả lời trong ngữ cảnh. Câu hỏi lại kèm các lựa chọn, để người dùng gõ
- * "người thứ hai" thay vì bấm nút thì chatbot vẫn hiểu.
- */
 export function answerHistoryText(row: Pick<ChatMessageRow, "text" | "choices">) {
   const choices = asChoices(row.choices);
   if (!choices.length) return row.text;
   return `${row.text}\nLựa chọn: ${choices.map((c, i) => `${i + 1}. ${c.label}`).join("; ")}`;
 }
 
-/**
- * Ngữ cảnh cho model từ tin nhắn đã lưu (sắp theo thời gian): chỉ các cặp hỏi – đáp đã trả lời
- * xong, ghép theo replyToId (không theo thứ tự liền kề, nên hai tab hỏi cùng lúc vẫn đúng cặp).
- * Lấy từ DB chứ không nhận từ client, nên người dùng không chèn được lượt giả.
- */
 export function buildHistory(rows: ChatMessageRow[]): HistoryTurn[] {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const turns: HistoryTurn[] = [];

@@ -6,7 +6,6 @@ const px = (value: string) => value.split(" ").map((part) => Number.parseFloat(p
 
 describe("faceCropStyle", () => {
   it("ô vuông quanh mặt: tâm mặt nằm giữa ô", () => {
-    // Ảnh 1000×500, mặt 100×100 px ở (400, 200).
     const box = { x: 0.4, y: 0.4, w: 0.1, h: 0.2 };
     const size = 80;
     const style = faceCropStyle(box, 1000, 500, size);
@@ -15,7 +14,6 @@ describe("faceCropStyle", () => {
     const scale = size / (100 * CROP_PADDING);
     assert.equal(bgW, Math.round(1000 * scale * 100) / 100);
     assert.equal(bgH, Math.round(500 * scale * 100) / 100);
-    // Tâm mặt (450, 250) sau khi dời phải nằm ở giữa ô.
     assert.ok(Math.abs(450 * scale + left! - size / 2) < 0.02);
     assert.ok(Math.abs(250 * scale + top! - size / 2) < 0.02);
   });
@@ -23,7 +21,10 @@ describe("faceCropStyle", () => {
   it("không biết kích thước ảnh thì coi ảnh vuông", () => {
     const style = faceCropStyle({ x: 0, y: 0, w: 0.5, h: 0.5 }, null, null, 100);
     const [bgW, bgH] = px(style.backgroundSize);
-    assert.equal(bgW, bgH);
+    assert.equal(bgW, 125);
+    assert.equal(bgH, 125);
+    assert.deepEqual(faceCropStyle({ x: 0, y: 0, w: 0.5, h: 0.5 }, 0, -5, 100), style);
+    assert.deepEqual(style, { backgroundSize: "125px 125px", backgroundPosition: "18.75px 18.75px" });
   });
 });
 

@@ -1,7 +1,3 @@
-/**
- * Kiểm tra ảnh trong manifest còn tải được từ Wikimedia (cần mạng, không nằm trong `npm test`):
- *   npx tsx prisma/seed-data/face-fixtures/check-photos.ts   (trong src/backend)
- */
 import { DEFAULT_USER_AGENT } from "../../../src/modules/faces/image-fetch.js";
 import { FACE_PHOTOS } from "./manifest.js";
 

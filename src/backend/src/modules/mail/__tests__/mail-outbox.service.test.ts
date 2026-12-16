@@ -25,7 +25,6 @@ type Row = {
   sentAt: Date | null;
 };
 
-/** Bảng MailOutbox giả, đủ cho các truy vấn của MailOutboxService. */
 function fakeDb() {
   const rows: Row[] = [];
   let seq = 0;
@@ -149,7 +148,6 @@ describe("MailOutboxService", () => {
     assert.equal(row.status, "PENDING");
     assert.equal(row.lastError, "SMTP down");
     assert.equal(row.nextAttemptAt.getTime(), now.getTime() + RETRY_DELAYS_MS[0]!);
-    // Chưa đến hạn thì chưa thử lại.
     assert.deepEqual(await outbox.processOutbox(new Date(now.getTime() + 1_000)), { sent: 0, failed: 0 });
     assert.deepEqual(
       await outbox.processOutbox(new Date(now.getTime() + RETRY_DELAYS_MS[0]!)),
@@ -193,5 +191,136 @@ describe("MailOutboxService", () => {
     state.rows[0]!.nextAttemptAt = new Date(0);
     await outbox.processOutbox(new Date(31 * 24 * 3600_000));
     assert.deepEqual(state.rows.map((row) => row.toEmail), ["new@example.com"]);
+  });
+});
+
+const LEASE_MS = 5 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+const outboxWith = (send: (input: MailMessage) => Promise<void>) =>
+  new MailOutboxService(state.db as unknown as PrismaService, { send } as unknown as MailService);
+
+describe("MailOutboxService: hẹn lại, lease, cờ running, dọn dẹp", () => {
+  it("mỗi lần lỗi hẹn lại đúng RETRY_DELAYS_MS[attempt - 1]", async () => {
+    assert.equal(RETRY_DELAYS_MS.length, MAX_ATTEMPTS - 1);
+    await outbox.enqueue(message("a@example.com"));
+    failNext = MAX_ATTEMPTS;
+    const row = state.rows[0]!;
+    let now = 5_000;
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
+      assert.deepEqual(await outbox.processOutbox(new Date(now)), { sent: 0, failed: 1 });
+      assert.equal(row.attempts, attempt);
+      assert.equal(row.status, "PENDING");
+      assert.equal(row.nextAttemptAt.getTime(), now + RETRY_DELAYS_MS[attempt - 1]!);
+      assert.deepEqual(
+        await outbox.processOutbox(new Date(row.nextAttemptAt.getTime() - 1)),
+        { sent: 0, failed: 0 },
+      );
+      now = row.nextAttemptAt.getTime();
+    }
+    await outbox.processOutbox(new Date(now));
+    assert.equal(row.status, "FAILED");
+    assert.equal(row.attempts, MAX_ATTEMPTS);
+  });
+
+  it("email đã nhận nhưng worker treo: worker khác chỉ nhận lại khi hết LEASE_MS", async () => {
+    await outbox.enqueue(message("a@example.com"));
+    const row = state.rows[0]!;
+    const hang = gate();
+    let firstCalls = 0;
+    const stuck = outboxWith(async () => {
+      firstCalls += 1;
+      await hang.promise;
+    });
+    const now = 10_000;
+    const running = stuck.processOutbox(new Date(now));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(firstCalls, 1);
+    assert.equal(row.nextAttemptAt.getTime(), now + LEASE_MS);
+    const recovered: string[] = [];
+    const other = outboxWith(async (input) => {
+      recovered.push(input.to);
+    });
+    assert.deepEqual(await other.processOutbox(new Date(now + LEASE_MS - 1)), { sent: 0, failed: 0 });
+    assert.deepEqual(recovered, []);
+    assert.deepEqual(await other.processOutbox(new Date(now + LEASE_MS)), { sent: 1, failed: 0 });
+    assert.deepEqual(recovered, ["a@example.com"]);
+    assert.equal(row.attempts, 2);
+    hang.open();
+    await running;
+  });
+
+  it("một instance đang chạy thì lần gọi chồng lên trả 0 ngay", async () => {
+    await outbox.enqueue(message("a@example.com"));
+    const hang = gate();
+    const sentTo: string[] = [];
+    const single = outboxWith(async (input) => {
+      await hang.promise;
+      sentTo.push(input.to);
+    });
+    let findMany = 0;
+    const original = state.db.mailOutbox.findMany;
+    state.db.mailOutbox.findMany = async (args) => {
+      findMany += 1;
+      return original(args);
+    };
+    const running = single.processOutbox(new Date(1_000));
+    assert.deepEqual(await single.processOutbox(new Date(1_000)), { sent: 0, failed: 0 });
+    assert.equal(findMany, 1);
+    hang.open();
+    assert.deepEqual(await running, { sent: 1, failed: 0 });
+    await outbox.enqueue(message("b@example.com"));
+    assert.deepEqual(await single.processOutbox(new Date(2_000)), { sent: 1, failed: 0 });
+    assert.deepEqual(sentTo, ["a@example.com", "b@example.com"]);
+  });
+
+  it("dọn tối đa một lần mỗi giờ; email SENT 29 ngày tuổi được giữ", async () => {
+    await outbox.enqueue([
+      message("old@example.com"),
+      message("recent@example.com"),
+      message("failed@example.com"),
+    ]);
+    const now = 100 * DAY_MS;
+    const [old, recent, failedRow] = state.rows;
+    Object.assign(old!, { status: "SENT", sentAt: new Date(now - 30 * DAY_MS - 1) });
+    Object.assign(recent!, { status: "SENT", sentAt: new Date(now - 29 * DAY_MS) });
+    Object.assign(failedRow!, { status: "FAILED", sentAt: null });
+    let cleanups = 0;
+    const original = state.db.mailOutbox.deleteMany;
+    state.db.mailOutbox.deleteMany = async (args) => {
+      cleanups += 1;
+      return original(args);
+    };
+    await outbox.processOutbox(new Date(now));
+    assert.equal(cleanups, 1);
+    assert.deepEqual(state.rows.map((row) => row.toEmail), ["recent@example.com", "failed@example.com"]);
+
+    await outbox.enqueue(message("older@example.com"));
+    Object.assign(state.rows.at(-1)!, { status: "SENT", sentAt: new Date(0) });
+    await outbox.processOutbox(new Date(now + HOUR_MS - 1));
+    assert.equal(cleanups, 1);
+    assert.ok(state.rows.some((row) => row.toEmail === "older@example.com"));
+
+    await outbox.processOutbox(new Date(now + HOUR_MS));
+    assert.equal(cleanups, 2);
+    assert.deepEqual(state.rows.map((row) => row.toEmail), ["recent@example.com", "failed@example.com"]);
+  });
+
+  it("lastError được cắt còn 1000 ký tự", async () => {
+    await outbox.enqueue(message("a@example.com"));
+    const long = outboxWith(async () => {
+      throw new Error("E".repeat(2500));
+    });
+    await long.processOutbox(new Date(1_000));
+    assert.equal(state.rows[0]!.lastError, "E".repeat(1000));
   });
 });

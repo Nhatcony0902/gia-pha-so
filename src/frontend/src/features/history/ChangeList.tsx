@@ -37,10 +37,6 @@ const kindMeta: Record<TreeChangeKind, { icon: LucideIcon; tone: string }> = {
 const timeOf = (iso: string) =>
   new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 
-/**
- * Danh sách lịch sử thay đổi: theo ngày, mỗi lần ghi (một lô) là một khối, trong khối là từng
- * thay đổi và giá trị trước/sau. Tên người còn trong gia phả dẫn tới hồ sơ của họ.
- */
 export function ChangeList({ treeId, entries }: { treeId: string; entries: TreeChangeEntry[] }) {
   const people = useTreePeople(treeId);
   const days: Array<{ day: string; batches: Array<{ batch: ChangeBatch; index: number }> }> = [];
@@ -56,7 +52,6 @@ export function ChangeList({ treeId, entries }: { treeId: string; entries: TreeC
         <section key={group.day} className="grid gap-2">
           <h3 className="m-0 text-xs font-bold text-ink-subtle first-letter:uppercase">{group.day}</h3>
           {group.batches.map(({ batch, index }) => (
-            // `data-post-index`: thứ tự khối, để thanh trượt ngày biết đang xem khối nào và nhảy tới.
             <div
               key={`${batch.batchId}-${batch.entries[0]!.id}`}
               data-post-index={index}
@@ -83,7 +78,6 @@ function BatchCard({
   const first = batch.entries[0]!;
   return (
     <article className="grid gap-3 rounded-xl border border-border-default bg-white p-3">
-      {/* Ảnh đại diện cùng cỡ (size-8) và cùng cột với biểu tượng từng thay đổi bên dưới. */}
       <header className="flex items-center gap-3 text-[0.8rem] text-ink-muted">
         <Avatar name={first.actor.name} size="sm" />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -120,7 +114,6 @@ function ChangeRow({
   const meta = kindMeta[entry.kind];
   const Icon = meta.icon;
   const lines = fieldChanges(entry);
-  /** Giá trị một trường; trường là người thì dẫn tới hồ sơ. */
   const value = (text: string, personId: string | undefined) =>
     personId ? (
       <PersonText treeId={treeId} parts={[{ label: text, personId }]} people={people} />

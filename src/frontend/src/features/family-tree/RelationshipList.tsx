@@ -37,16 +37,13 @@ type Column = {
   label: string;
   default?: boolean;
   enumValues?: Array<[string, string]>;
-  /** Luôn hiện, không bỏ chọn được. */
   locked?: boolean;
 };
 type Filter = ColumnFilter;
 
-/** Cột của bảng. Tên loại quan hệ và trạng thái đi theo bộ xưng hô của người xem. */
 function relationshipColumns(terms: KinshipTerms): Column[] {
   const parent = capitalize(terms.parentWord);
   const types = [terms.typeLabel("PARENT_CHILD"), terms.typeLabel("SPOUSE")];
-  // Thứ tự cột: hai người trước, rồi loại và trạng thái quan hệ.
   return [
     { key: "firstPerson", label: "Thành viên thứ nhất", default: true, locked: true },
     { key: "secondPerson", label: "Thành viên thứ hai", default: true, locked: true },
@@ -95,10 +92,6 @@ function buildRows(
   }));
 }
 
-/**
- * Sheet "Quan hệ" của file Excel: mọi quan hệ, theo các cột `keys` (mặc định: mọi cột). Người
- * được ghi kèm mã số ("#8 Nguyễn Văn A") để đối chiếu với sheet Thành viên.
- */
 export function relationshipSheet(
   persons: PersonNode[],
   relationships: PrimitiveRelationship[],
@@ -200,7 +193,6 @@ export function RelationshipList({
   draftChanges = null,
   exportRef,
 }: {
-  /** Đang xem bản nháp: đánh dấu quan hệ Mới / Đã sửa / Sẽ xóa. */
   draftChanges?: DraftChanges | null;
   persons: PersonNode[];
   relationships: PrimitiveRelationship[];
@@ -210,9 +202,7 @@ export function RelationshipList({
   onEdit: (relationship: PrimitiveRelationship) => void;
   onDelete: (relationship: PrimitiveRelationship) => void;
   readOnly?: boolean;
-  /** Quan hệ nào người xem sửa được. Không truyền: sửa được tất cả. */
   canEdit?: (relationship: PrimitiveRelationship) => boolean;
-  /** Gắn hàm tạo sheet Excel: mọi quan hệ, chỉ gồm các cột đang bật. */
   exportRef?: MutableRefObject<(() => SheetData) | null>;
 }) {
   const terms = useKinshipTerms();
@@ -229,9 +219,7 @@ export function RelationshipList({
     columns.filter((column) => column.default).map((column) => column.key),
   );
   const [filters, setFilters] = useState<Partial<Record<Key, Filter>>>({});
-  /** Bật/tắt cột ngay khi tick. Ẩn cột thì bỏ luôn bộ lọc, sắp xếp của cột đó. */
   const applyVisible = (next: Key[]) => {
-    // Cột khóa (hai thành viên, loại quan hệ) luôn được giữ, kể cả khi bỏ "Chọn tất cả".
     const keys = [
       ...columns.filter((column) => column.locked).map((column) => column.key),
       ...next.filter((key) => !columns.find((column) => column.key === key)?.locked),
@@ -296,7 +284,6 @@ export function RelationshipList({
     const sorted = columns.find((column) => filters[column.key]?.sort);
     if (sorted) {
       const direction = filters[sorted.key]!.sort === "asc" ? 1 : -1;
-      // Ô trống (ví dụ "Con thứ" của quan hệ vợ chồng) luôn ở cuối, dù tăng hay giảm dần.
       result.sort((left, right) =>
         compareForSort(valueOf(left, sorted.key), valueOf(right, sorted.key), direction),
       );
@@ -332,7 +319,6 @@ export function RelationshipList({
                 <Columns3 size={17} /> Cột ({activeColumns.length}/{columns.length})
               </button>
               {open === "columns" && (
-                // Tick / bỏ tick là áp dụng ngay.
                 <div className="absolute top-full right-0 z-30 mt-2 flex max-h-96 w-72 flex-col rounded-xl border border-border-control bg-white p-2">
                   <div className="grid min-h-0 gap-1 overflow-auto">
                     <StyledCheckbox

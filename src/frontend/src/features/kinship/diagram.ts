@@ -1,14 +1,9 @@
 import type { KinshipKey } from "@family-tree/shared-types/kinship";
 
-/** Một ô trên sơ đồ: một người, có thể kèm vợ/chồng của người đó. "SELF" là ô của chính mình. */
 export type DiagramCard = { key: KinshipKey; partners?: KinshipKey[] };
 export type DiagramGroup = { title: string; cards: DiagramCard[] };
 export type DiagramRow = { title: string; groups: DiagramGroup[] };
 
-/**
- * Sơ đồ mẫu theo đời, từ tổ tiên xuống con cháu. Mỗi khóa xưng hô xuất hiện đúng một lần
- * (kiểm tra trong diagram.test.ts), để sửa bảng từ nào cũng thấy được vị trí trên sơ đồ.
- */
 export const KINSHIP_DIAGRAM: DiagramRow[] = [
   { title: "5 đời trở lên", groups: [{ title: "Tổ tiên", cards: [{ key: "ANCESTOR" }] }] },
   {
@@ -138,7 +133,6 @@ export const KINSHIP_DIAGRAM: DiagramRow[] = [
   },
 ];
 
-/** Mọi khóa trên sơ đồ, theo thứ tự xuất hiện. */
 export const diagramKeys = (): KinshipKey[] =>
   KINSHIP_DIAGRAM.flatMap((row) =>
     row.groups.flatMap((group) =>

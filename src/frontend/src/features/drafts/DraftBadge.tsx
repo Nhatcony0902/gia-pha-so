@@ -3,7 +3,6 @@ import { AlertTriangle } from "lucide-react";
 import { fieldLabel, formatChangeValue } from "../history/describe";
 import { draftDetailOf, markLabel, markTone } from "./marks";
 
-/** Nhãn nhỏ "Mới" / "Đã sửa" / "Sẽ xóa" của bản nháp. */
 export function DraftBadge({ mark, className = "" }: { mark: DraftMark; className?: string }) {
   return (
     <span
@@ -14,7 +13,6 @@ export function DraftBadge({ mark, className = "" }: { mark: DraftMark; classNam
   );
 }
 
-/** Dấu thay đổi bị xung đột (người khác đã sửa) hoặc không còn ghi được. */
 export function ProblemBadge({ problem }: { problem: "CONFLICT" | "STALE" }) {
   return (
     <span
@@ -27,10 +25,6 @@ export function ProblemBadge({ problem }: { problem: "CONFLICT" | "STALE" }) {
   );
 }
 
-/**
- * Ở chế độ bản nháp: nhãn của hồ sơ và các trường đã sửa (giá trị gốc → đề xuất).
- * Hồ sơ của cây thật thì không hiện gì.
- */
 export function DraftChangeNote({ person }: { person: PersonSidebarDetail }) {
   const detail = draftDetailOf(person);
   const change = detail?.draftChange;

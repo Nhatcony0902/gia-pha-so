@@ -1,14 +1,7 @@
 import type { TreeChangeKind } from "@family-tree/shared-types";
 import { PROFILE_FIELDS, sameValue } from "../change-sets/ops.js";
 
-/**
- * Giá trị trước/sau cho lịch sử thay đổi, hàm thuần. Không bao giờ lưu giá trị của trường đang
- * Riêng tư (trước hoặc sau khi sửa): chỉ ghi tên trường vào `privateFields`.
- */
-
-/** Một thay đổi chờ ghi vào lịch sử, gom từ các bước ghi trong cùng giao dịch. */
 export type PendingChange = {
-  /** Gia phả ghi lịch sử. Mặc định là gia phả đang sửa; hồ sơ ở nhiều gia phả ghi ở cả các gia phả kia. */
   treeId?: string;
   kind: TreeChangeKind;
   entityType: "PERSON" | "RELATIONSHIP";
@@ -20,10 +13,8 @@ export type PendingChange = {
   details?: Record<string, unknown>;
 };
 
-/** Trường Riêng tư mà một trường hồ sơ thuộc về (vị trí địa chỉ đi cùng địa chỉ). */
 const privacyKeyOf = (field: string) => (field === "addressLocation" ? "address" : field);
 
-/** Trường hồ sơ ghi vào lịch sử: bỏ public id của ảnh (chỉ dùng nội bộ). */
 const HISTORY_FIELDS = PROFILE_FIELDS.filter((field) => field !== "avatarPublicId");
 
 type Profile = Record<string, unknown> & { privateFields?: unknown };
@@ -31,7 +22,6 @@ type Profile = Record<string, unknown> & { privateFields?: unknown };
 const privateSet = (profile: Profile | null) =>
   new Set(Array.isArray(profile?.privateFields) ? (profile!.privateFields as string[]) : []);
 
-/** Hồ sơ đầy đủ (lúc tạo hoặc ngay trước khi xóa) đã bỏ giá trị các trường Riêng tư. */
 export function publicProfile(profile: Profile) {
   const hidden = privateSet(profile);
   const values: Record<string, unknown> = {};
@@ -48,10 +38,6 @@ export function publicProfile(profile: Profile) {
   return { values, privateFields };
 }
 
-/**
- * Các trường đã đổi giữa hai lần đọc hồ sơ. Trường Riêng tư ở trước hoặc sau chỉ ghi tên.
- * Trả về null nếu không có gì đổi.
- */
 export function profileDiff(before: Profile, after: Profile) {
   const hidden = new Set([...privateSet(before), ...privateSet(after)]);
   const changedBefore: Record<string, unknown> = {};
@@ -90,7 +76,6 @@ type Edge = {
   marriageOrder: number | null;
 };
 
-/** Quan hệ cho lịch sử: chỉ các thuộc tính có nghĩa với loại quan hệ. */
 export function relationshipSnapshot(edge: Edge) {
   const parentChild = edge.typeCode === "PARENT_CHILD";
   return {
@@ -116,10 +101,6 @@ export function relationshipDiff(before: Edge, after: Edge) {
   return Object.keys(changedAfter).length ? { before: changedBefore, after: changedAfter } : null;
 }
 
-/**
- * Ẩn giá trị khi đọc: trường đang Riêng tư (theo hồ sơ hiện tại) với người không sửa được hồ sơ
- * đó. Dùng cho bản ghi cũ lưu lúc trường còn Công khai.
- */
 export function redactChangeValues(
   values: Record<string, unknown> | null,
   currentPrivate: ReadonlySet<string>,

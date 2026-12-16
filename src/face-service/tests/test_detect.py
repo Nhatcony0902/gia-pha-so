@@ -1,5 +1,3 @@
-"""Chạy trong container: docker compose run --rm face-service python -m pytest -q"""
-
 from __future__ import annotations
 
 import io
@@ -38,7 +36,6 @@ def vector(face: dict) -> np.ndarray:
 
 @pytest.fixture(scope="module")
 def group_photo():
-    """Ảnh nhóm mẫu đi kèm thư viện InsightFace (nhiều người)."""
     return get_image("t1")
 
 
@@ -70,7 +67,6 @@ def test_same_person_is_closer_than_other_people(client, group_photo):
     target, others = faces[0], faces[1:]
     height, width = group_photo.shape[:2]
     box = target["bbox"]
-    # Cắt quanh mặt đầu tiên (thêm lề), lật ngang và phóng to: cùng người nhưng ảnh khác.
     margin_x, margin_y = box["w"] * 0.6, box["h"] * 0.6
     x1 = max(0, int((box["x"] - margin_x) * width))
     y1 = max(0, int((box["y"] - margin_y) * height))
@@ -93,11 +89,11 @@ def test_image_without_faces(client):
     assert detect(client, jpeg(image))["faces"] == []
 
 
-def test_png_with_exif_rotation_reports_oriented_size(client):
+def test_jpeg_with_exif_rotation_reports_oriented_size(client):
     buffer = io.BytesIO()
     image = Image.new("RGB", (300, 200), (200, 180, 160))
     exif = Image.Exif()
-    exif[0x0112] = 6  # xoay 90 độ
+    exif[0x0112] = 6
     image.save(buffer, format="JPEG", exif=exif)
     result = detect(client, buffer.getvalue())
     assert (result["width"], result["height"]) == (200, 300)
@@ -113,3 +109,102 @@ def test_rejects_empty_body(client):
     response = client.post("/detect", content=b"")
     assert response.status_code == 400
     assert response.json()["code"] == "IMAGE_REQUIRED"
+
+
+@pytest.fixture
+def bare_client():
+    yield TestClient(app, raise_server_exceptions=False)
+
+
+def test_rejects_declared_content_length_over_max_bytes(bare_client, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "MAX_BYTES", 10)
+    response = bare_client.post("/detect", content=b"x" * 11, headers={"content-type": "application/octet-stream"})
+    assert response.status_code == 413
+    assert response.json() == {"code": "IMAGE_TOO_LARGE", "message": "Ảnh quá lớn"}
+
+
+def test_rejects_streamed_body_over_max_bytes(bare_client, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "MAX_BYTES", 10)
+
+    def chunks():
+        yield b"12345"
+        yield b"67890"
+        yield b"X"
+
+    response = bare_client.post("/detect", content=chunks(), headers={"content-type": "application/octet-stream"})
+    assert "content-length" not in {key.lower() for key in response.request.headers}
+    assert response.status_code == 413
+    assert response.json()["code"] == "IMAGE_TOO_LARGE"
+
+
+def test_body_at_max_bytes_is_not_too_large(bare_client, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "MAX_BYTES", 19)
+    response = bare_client.post("/detect", content=b"not an image at all")
+    assert response.status_code != 413
+
+
+def png(width: int, height: int) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), (120, 130, 140)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_decode_image_rejects_too_many_pixels(monkeypatch):
+    import app.engine as engine
+
+    monkeypatch.setattr(engine, "MAX_PIXELS", 100)
+    with pytest.raises(engine.InvalidImage, match="Ảnh quá lớn"):
+        engine.decode_image(png(11, 10))
+    _, width, height = engine.decode_image(png(10, 10))
+    assert (width, height) == (10, 10)
+
+
+def test_decode_image_scales_down_to_max_side(monkeypatch):
+    import app.engine as engine
+
+    monkeypatch.setattr(engine, "MAX_SIDE", 50)
+    array, width, height = engine.decode_image(png(200, 100))
+    assert (width, height) == (200, 100)
+    assert array.shape == (25, 50, 3)
+
+
+def test_too_many_pixels_returns_invalid_image(client, monkeypatch):
+    import app.engine as engine
+
+    monkeypatch.setattr(engine, "MAX_PIXELS", 100)
+    response = client.post("/detect", content=png(20, 20))
+    assert response.status_code == 400
+    assert response.json() == {"code": "INVALID_IMAGE", "message": "Ảnh quá lớn"}
+
+
+def test_normalized_box_clamps_to_image():
+    from app.engine import normalized_box
+
+    assert normalized_box([-10, -20, 110, 220, 0.9], 100, 200) == {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+    assert normalized_box(np.array([25.0, 50.0, 75.0, 150.0]), 100, 200) == {
+        "x": 0.25,
+        "y": 0.25,
+        "w": 0.5,
+        "h": 0.5,
+    }
+    assert normalized_box([150, 300, 200, 400], 100, 200) == {"x": 1.0, "y": 1.0, "w": 0.0, "h": 0.0}
+    assert normalized_box([1, 1, 2, 2], 3, 3) == {"x": 0.333333, "y": 0.333333, "w": 0.333333, "h": 0.333333}
+
+
+def test_unit_vector_normalizes_and_keeps_zero_vector():
+    from app.engine import unit_vector
+
+    result = unit_vector([[3.0, 4.0]])
+    assert result.dtype == np.float32
+    assert result.shape == (2,)
+    assert np.allclose(result, [0.6, 0.8])
+    zero = unit_vector(np.zeros(512))
+    assert zero.shape == (512,)
+    assert not np.isnan(zero).any()
+    assert np.all(zero == 0)

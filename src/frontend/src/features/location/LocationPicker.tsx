@@ -12,18 +12,10 @@ import {
 } from "./geo";
 import { LocationMap } from "./LocationMap";
 
-/** Chờ người dùng ngừng gõ một chút rồi mới gợi ý, để không gửi yêu cầu theo từng phím. */
 const SUGGEST_DELAY_MS = 350;
 const SUGGEST_MIN_LENGTH = 3;
-/** Chờ ghim đứng yên một chút rồi mới tra địa chỉ, bấm liên tiếp chỉ tra lần cuối. */
 const REVERSE_DELAY_MS = 500;
 
-/**
- * Chọn vị trí trên bản đồ: gõ địa chỉ là hiện gợi ý ngay (Enter để tìm kỹ hơn), bấm vào bản
- * đồ, kéo ghim, hoặc dùng vị trí hiện tại của thiết bị. Mỗi lần ghim đổi chỗ thì báo địa chỉ
- * dạng chữ của ghim qua `onAddressSuggest` (chọn gợi ý thì lấy luôn tên gợi ý, bấm hoặc kéo
- * ghim thì tra ngược), để ô địa chỉ của trang chứa luôn khớp với ghim.
- */
 export function LocationPicker({
   value,
   onChange,
@@ -39,18 +31,12 @@ export function LocationPicker({
 }: {
   value: GeoPoint | null;
   onChange: (value: GeoPoint | null) => void;
-  /** Gợi ý sẵn trong ô tìm (thường là địa chỉ đã nhập). Không tự tìm khi mới mở. */
   initialQuery?: string;
   onAddressSuggest?: (address: string) => void;
   mapClassName?: string;
   mapLabel?: string;
   placeholder?: string;
-  /**
-   * Báo mỗi lần chữ trong ô đổi (gõ, xóa, chọn gợi ý, tra ngược từ ghim). Có prop này thì ô tìm
-   * cũng là ô địa chỉ của trang chứa: chữ gõ tay không cần chọn gợi ý vẫn được giữ.
-   */
   onQueryChange?: (text: string) => void;
-  /** Địa điểm hay dùng (ví dụ địa điểm của dòng họ), hiện khi bấm vào ô lúc chưa gõ. */
   presets?: Array<{ label: string; description?: string; point: GeoPoint | null }>;
   presetsTitle?: string;
   maxLength?: number;
@@ -61,7 +47,6 @@ export function LocationPicker({
     onQueryChange?.(text);
   };
   const [presetOpen, setPresetOpen] = useState(false);
-  /** Chỉ gợi ý sau khi người dùng đã gõ, không gợi ý theo chữ điền sẵn. */
   const [typed, setTyped] = useState(false);
   const [results, setResults] = useState<PlaceResult[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -71,7 +56,6 @@ export function LocationPicker({
   const [error, setError] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  /** Lần tra địa chỉ của ghim đang chờ hoặc đang chạy; ghim đổi tiếp thì hủy lần cũ. */
   const reverseRef = useRef<{ timer: number; controller: AbortController } | null>(null);
   const cancelReverse = () => {
     if (!reverseRef.current) return;
@@ -91,7 +75,6 @@ export function LocationPicker({
     [],
   );
 
-  /** Ghim ở điểm người dùng bấm, kéo tới hoặc vị trí hiện tại, rồi tra địa chỉ của điểm đó. */
   const pinAt = (point: GeoPoint) => {
     onChange(point);
     cancelReverse();
@@ -151,7 +134,6 @@ export function LocationPicker({
     }
   };
 
-  // Gợi ý theo chữ đang gõ.
   useEffect(() => {
     const text = query.trim();
     if (!typed) return;
@@ -253,7 +235,6 @@ export function LocationPicker({
                 event.preventDefault();
                 setActive((index) => Math.max(index - 1, 0));
               } else if (event.key === "Enter") {
-                // Ô tìm nằm trong form: Enter là chọn gợi ý hoặc tìm kỹ, không gửi form.
                 event.preventDefault();
                 if (shown?.[active]) pick(shown[active]);
                 else if (query.trim()) void run(query.trim(), searchPlaces, true);

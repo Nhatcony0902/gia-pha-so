@@ -6,7 +6,6 @@ import {
 } from "@family-tree/shared-types/diagram";
 import { PrismaService } from "../database/prisma.service.js";
 
-/** Cài đặt sơ đồ gia phả của từng tài khoản, lưu trong User.diagramPreferences. */
 @Injectable()
 export class DiagramPreferencesService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}

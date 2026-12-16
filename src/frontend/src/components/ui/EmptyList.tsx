@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-/** Thẻ danh sách trống: biểu tượng mờ và một dòng chữ. */
 export function EmptyList({
   Icon,
   children,

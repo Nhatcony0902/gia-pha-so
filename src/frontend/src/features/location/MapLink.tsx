@@ -5,7 +5,6 @@ import { directionsUrl, googleMapsUrl } from "./geo";
 const linkClass =
   "inline-flex items-center gap-1 text-sm text-accent-deep no-underline hover:underline";
 
-/** Liên kết mở vị trí dòng họ trên Google Maps, dùng ở nơi bản đồ không phải nội dung chính. */
 export function MapLink({ point, directions = false }: { point: GeoPoint; directions?: boolean }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">

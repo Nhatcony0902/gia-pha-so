@@ -18,14 +18,12 @@ import type {
 } from "@family-tree/shared-types";
 import { apiDelete, apiGet, apiPatch, apiPost } from "../../lib/api/client";
 
-/** Chọn cảm xúc cho sự kiện (null là bỏ cảm xúc). */
 export const setEventReaction = (treeId: string, eventId: string, type: ReactionType | null) =>
   type
     ? apiPost<ReactionSummary>(`/trees/${treeId}/events/${eventId}/reaction`, {
         type,
       } satisfies ReactionInput)
     : apiDelete<ReactionSummary>(`/trees/${treeId}/events/${eventId}/reaction`);
-/** Ai đã bày tỏ cảm xúc với sự kiện, hoặc với bình luận `commentId`. */
 export const getReactionList = (treeId: string, eventId: string, commentId?: string) =>
   apiGet<ReactionListResponse>(
     commentId
@@ -117,7 +115,6 @@ export const deleteEventCover = (treeId: string, eventId: string) =>
 export const uploadEventFile = async (treeId: string, eventId: string, file: File) =>
   uploadSigned(await getEventUploadSignature(treeId, eventId), file);
 
-/** Tải tệp đính kèm bình luận lên Cloudinary (thư mục bình luận của sự kiện). */
 export const uploadCommentFile = async (
   treeId: string,
   eventId: string,

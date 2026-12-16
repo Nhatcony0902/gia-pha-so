@@ -26,7 +26,6 @@ import {
   GrantDto,
   MemberAccessDto,
   MemberPermissionsDto,
-  VisibilityDto,
 } from "./memberships.dto.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
@@ -75,7 +74,6 @@ export class TreeMembershipsController {
     );
   }
 
-  /** Sửa quyền trong một lần lưu: một giao dịch, một thông báo cho người được sửa. */
   @Put("members/:userId/access")
   updateAccess(
     @Param("treeId") treeId: string,
@@ -193,7 +191,6 @@ export class TreeMembershipsController {
   }
 }
 
-/** Lời mời gửi tới tài khoản đang đăng nhập. Link trong email trỏ tới /invitations/:id. */
 @Controller("invitations")
 @UseGuards(JwtAuthGuard)
 export class InvitationsController {
@@ -246,7 +243,6 @@ export class MeController {
     return this.profile.profile(request.user.userId);
   }
 
-  /** Lưu các trường của trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
   @Patch("profile")
   saveProfile(
     @Body(
@@ -268,14 +264,5 @@ export class MeController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.profile.updateAccount(request.user.userId, body);
-  }
-
-  @Put("persons/:personId/visibility")
-  updateVisibility(
-    @Param("personId") personId: string,
-    @Body() body: VisibilityDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.profile.updateVisibility(request.user.userId, personId, body);
   }
 }

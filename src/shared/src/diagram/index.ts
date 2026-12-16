@@ -1,24 +1,10 @@
-/**
- * Cài đặt sơ đồ gia phả của từng tài khoản: trường hiện trên thẻ, kiểu sơ đồ, bảng màu.
- * Module có mã chạy được, dùng chung cho frontend và backend qua "@family-tree/shared-types/diagram".
- */
-
 export const DIAGRAM_PREFERENCES_VERSION = 1;
 
 export type DiagramChart = "tree" | "radial" | "sunburst";
 export const DIAGRAM_CHARTS: readonly DiagramChart[] = ["tree", "radial", "sunburst"];
 
-/**
- * Phần đầu thẻ, luôn hiện (không tắt được): ảnh đại diện, mã số, năm sinh – năm mất, và email
- * nếu hồ sơ có (cùng họ tên). Vẫn là trường hợp lệ để cài đặt đã lưu kiểu cũ không bị báo lỗi.
- */
 export const DIAGRAM_HEADER_FIELDS = ["avatar", "code", "lifespan", "email"] as const;
 
-/**
- * Trường hồ sơ hiện thành từng hàng dưới tên, người dùng chọn bật/tắt. Không có tiểu sử, ghi chú
- * (dài) và mạng xã hội (không hợp với thẻ). Cài đặt đã lưu có trường đã bỏ thì
- * `normalizeDiagramPreferences` bỏ qua.
- */
 export const DIAGRAM_DETAIL_FIELDS = [
   "gender",
   "age",
@@ -47,16 +33,13 @@ export const isDiagramDetailField = (field: string): field is DiagramDetailField
   (DIAGRAM_DETAIL_FIELDS as readonly string[]).includes(field);
 
 export interface DiagramColors {
-  /** Màu từng đời, theo thứ tự đời 1, 2, 3… Hết màu thì lặp lại từ đầu. */
   generations: string[];
   male: string;
   female: string;
-  /** Giới tính khác (gồm cả chưa xác định). */
   other: string;
 }
 
 export type DiagramColorPresetId = "default" | "pastel" | "contrast";
-/** Bộ màu đang dùng: một bộ có sẵn, hoặc "custom" là bộ người dùng tự điều chỉnh. */
 export type DiagramColorChoice = DiagramColorPresetId | "custom";
 const COLOR_CHOICES: readonly DiagramColorChoice[] = ["default", "pastel", "contrast", "custom"];
 
@@ -65,12 +48,7 @@ export interface DiagramPreferences {
   fields: DiagramField[];
   chart: DiagramChart;
   colorPreset: DiagramColorChoice;
-  /** Bảng màu đang dùng (của bộ có sẵn, hoặc bằng `customColors` khi tự điều chỉnh). */
   colors: DiagramColors;
-  /**
-   * Bộ màu tự điều chỉnh, giữ lại cả khi chuyển sang bộ có sẵn để quay lại không bị mất.
-   * Null khi chưa điều chỉnh lần nào.
-   */
   customColors: DiagramColors | null;
 }
 
@@ -123,7 +101,6 @@ export const presetColors = (id: DiagramColorPresetId): DiagramColors =>
 
 export const DEFAULT_DIAGRAM_PREFERENCES: DiagramPreferences = {
   version: DIAGRAM_PREFERENCES_VERSION,
-  // Phần đầu thẻ luôn hiện; trong phần thông tin hồ sơ mặc định chỉ bật quê quán và nghề nghiệp.
   fields: ["hometown", "occupation"],
   chart: "tree",
   colorPreset: "default",
@@ -175,10 +152,6 @@ function checkColors(input: unknown, label: string): ColorsCheck {
 
 type Result = { ok: true; value: DiagramPreferences } | { ok: false; error: string };
 
-/**
- * Kiểm tra chặt dữ liệu người dùng gửi lên. Sai là báo lỗi, không tự sửa. Bảng màu đang dùng
- * luôn được tính lại từ bộ màu đã chọn, nên không thể lệch với bộ màu đó.
- */
 export function validateDiagramPreferences(input: unknown): Result {
   if (!isRecord(input)) return { ok: false, error: "Cài đặt sơ đồ không hợp lệ" };
   const { fields, chart, colorPreset, customColors } = input;
@@ -216,12 +189,6 @@ export function validateDiagramPreferences(input: unknown): Result {
   };
 }
 
-/**
- * Đọc cài đặt đã lưu (DB, localStorage). Không bao giờ báo lỗi: phần nào sai hoặc của
- * phiên bản lạ thì dùng giá trị mặc định cho phần đó, để dữ liệu cũ không làm hỏng trang.
- * Bản lưu cũ chưa có `colorPreset`: bảng màu trùng một bộ có sẵn thì chọn bộ đó, còn lại
- * (kể cả các bộ đã bỏ) giữ nguyên thành bộ tự điều chỉnh.
- */
 export function normalizeDiagramPreferences(input: unknown): DiagramPreferences {
   const fallback = DEFAULT_DIAGRAM_PREFERENCES;
   if (!isRecord(input) || input.version !== DIAGRAM_PREFERENCES_VERSION) return fallback;

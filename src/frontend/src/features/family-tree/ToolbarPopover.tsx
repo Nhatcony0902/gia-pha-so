@@ -12,26 +12,18 @@ import {
 
 export const toolbarButtonClass =
   "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-[0.8rem] font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-/** Nút không có chữ nhưng có hơn một biểu tượng (biểu tượng kèm mũi tên hoặc công tắc). */
 export const toolbarCompactButtonClass =
   "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-control border px-2 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-/** Nút vuông chỉ có biểu tượng (tên nút nằm ở title và aria-label). */
 export const toolbarIconButtonClass =
   "inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-control border transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 export const toolbarIdleClass =
   "border-border-control bg-white text-ink-soft hover:not-disabled:border-focus";
 export const toolbarActiveClass = "border-focus bg-neutral-200 text-ink";
-/**
- * Thanh công cụ hẹp thì chữ trên nút chọn kiểu sơ đồ ẩn đi, chỉ còn biểu tượng (vẫn đọc được
- * bằng trình đọc màn hình). Thanh công cụ (`group/toolbar`) tự đo xem các nút có vừa không rồi
- * đặt `data-labels`, `data-wrap` (xem `useToolbarFit` trong DiagramToolbar), không đoán theo bề ngang.
- */
 export const toolbarLabelClass = "group-data-[labels=hidden]/toolbar:sr-only";
 
 const EDGE_GAP = 12;
 const panelShadow = "shadow-[0_12px_32px_rgba(24,51,46,0.16)]";
 
-/** Bấm ra ngoài `rootRef` hoặc nhấn Esc thì gọi `onClose` (chỉ khi đang mở). */
 function useDismiss(open: boolean, rootRef: RefObject<HTMLElement>, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
@@ -50,10 +42,6 @@ function useDismiss(open: boolean, rootRef: RefObject<HTMLElement>, onClose: () 
   }, [open, rootRef, onClose]);
 }
 
-/**
- * Nút trên thanh công cụ sơ đồ (biểu tượng và mũi tên, tên nằm ở title và aria-label), bấm thì
- * mở bảng tùy chọn ngay bên dưới.
- */
 export function ToolbarPopover({
   label,
   icon,
@@ -72,7 +60,6 @@ export function ToolbarPopover({
   const rootRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, rootRef, close);
-  // Bảng mở sát mép trái nút; tràn ra ngoài màn hình thì dịch sang trái cho vừa.
   useLayoutEffect(() => {
     if (!open || !rootRef.current) return;
     const left = rootRef.current.getBoundingClientRect().left;
@@ -115,7 +102,6 @@ export function PanelHeading({ children }: { children: ReactNode }) {
   );
 }
 
-/** Nhóm nút chọn một trong nhiều (kiểu sơ đồ, trạng thái…). */
 export function Segmented<T extends string>({
   value,
   options,
@@ -151,11 +137,6 @@ export function Segmented<T extends string>({
   );
 }
 
-/**
- * Ô chọn dạng danh sách thả xuống, mỗi lựa chọn có biểu tượng. Nút hiện biểu tượng và tên của
- * lựa chọn đang dùng (thanh hẹp thì chỉ còn biểu tượng).
- * Bàn phím: mũi tên lên/xuống mở và di chuyển, Enter hoặc Space để chọn, Esc để đóng.
- */
 export function ToolbarSelect<T extends string>({
   label,
   value,

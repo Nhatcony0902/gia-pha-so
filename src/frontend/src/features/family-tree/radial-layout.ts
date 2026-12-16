@@ -1,27 +1,19 @@
 import type { MarriageStatus } from "@family-tree/shared-types";
 import { branchHeight, type FamilyBranch } from "./hierarchy";
 
-/**
- * Cây tỏa tròn: gốc ở giữa, mỗi vòng là một đời hậu duệ. Góc của mỗi nhánh tỷ lệ với số "chỗ"
- * (lá) bên trong; vợ/chồng là nút nhỏ đứng cạnh người trong họ trên cùng vòng.
- */
-
 export type RadialNode = {
   id: string;
   kind: "blood" | "partner" | "center";
   x: number;
   y: number;
-  /** Góc (radian) dùng để xoay nhãn; nút ở giữa thì null (nhãn nằm ngang). */
   angle: number | null;
   depth: number;
-  /** Người trong họ mà vợ/chồng này đi kèm. */
   hostId?: string;
 };
 
 export type RadialLink = {
   kind: "child" | "partner";
   path: string;
-  /** Người ở hai đầu, để tô sáng hoặc làm mờ. */
   parentIds: string[];
   childId?: string;
   marriageStatus?: MarriageStatus | "CO_PARENT" | null;
@@ -32,7 +24,6 @@ export type RadialLayout = {
   links: RadialLink[];
   rings: Array<{ depth: number; radius: number; sampleId: string }>;
   radius: number;
-  /** Nhiều gốc thì có nút ảo ở giữa. */
   virtualCenter: boolean;
 };
 
@@ -56,7 +47,6 @@ function curve(
 ) {
   const to = point(toRadius, toAngle);
   const middle = (fromRadius + toRadius) / 2;
-  // Xuất phát từ cụm ở giữa thì không có hướng riêng: uốn theo hướng của con.
   const c1 = point(middle, fromRadius <= CENTER_PARTNER_RADIUS + 1 ? toAngle : fromAngle);
   const c2 = point(middle, toAngle);
   return `M${round(from.x)} ${round(from.y)}C${round(c1.x)} ${round(c1.y)} ${round(c2.x)} ${round(c2.y)} ${round(to.x)} ${round(to.y)}`;
@@ -102,7 +92,6 @@ export function radialLayout(forest: FamilyBranch[]): RadialLayout {
         parentIds: parent.ids,
         childId: branch.personId,
       });
-    // Vợ/chồng xếp xen kẽ hai bên người trong họ.
     const partnerGroups = branch.groups.filter((group) => group.partnerId);
     const partnerPoint = new Map<string, { x: number; y: number; angle: number }>();
     partnerGroups.forEach((group, index) => {

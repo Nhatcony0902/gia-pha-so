@@ -71,10 +71,6 @@ const dialogText: Record<
 };
 
 type ColumnKey = "tree" | "owner" | "status" | "data" | "createdAt" | "actions";
-/**
- * Gia phả và trưởng họ (ai chịu trách nhiệm) ở bên trái, rồi trạng thái, dữ liệu, ngày tạo.
- * Cột Thao tác luôn ở cuối. Độ rộng vừa đủ cho nội dung thường gặp trên một dòng.
- */
 const columns: ResizableColumn<ColumnKey>[] = [
   { key: "tree", label: "Gia phả", width: 260, min: 180 },
   { key: "owner", label: "Trưởng họ", width: 240, min: 180 },
@@ -83,7 +79,6 @@ const columns: ResizableColumn<ColumnKey>[] = [
   { key: "createdAt", label: "Ngày tạo", width: 150, min: 130 },
   { key: "actions", label: "Thao tác", width: 120, min: 110 },
 ];
-/** Độ rộng cột STT. */
 const STT_WIDTH = 64;
 
 const cellClass = `${tdClass} overflow-hidden`;
@@ -94,7 +89,6 @@ export function AdminTreesPage() {
   const client = useQueryClient();
   const notice = useNotifications();
   const [search, setSearch] = useState("");
-  // Tự áp dụng khi ngừng gõ; đổi từ khóa thì về trang 1.
   const q = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<"" | TreeStatus>("");
   const [visibility, setVisibility] = useState<"" | TreeVisibility>("");
@@ -145,7 +139,6 @@ export function AdminTreesPage() {
             >
               <VisibilityIcon size={15} aria-hidden />
             </span>
-            {/* Gia phả công khai, không bị khóa: tên mở trang công khai ở tab mới (cùng kiểu link tên ở các trang khác). */}
             {isPublic && tree.status === "ACTIVE" ? (
               <Link
                 to={`/public/trees/${tree.id}`}

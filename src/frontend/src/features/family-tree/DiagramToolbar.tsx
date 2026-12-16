@@ -78,7 +78,6 @@ export const treeDirectionOptions: ReadonlyArray<{
   { value: "horizontal", label: "Ngang", icon: <ArrowRight size={15} /> },
 ];
 
-/** Dạng sơ đồ trong ô chọn của thanh công cụ: kiểu sơ đồ, gộp cả hướng của cây phả hệ. */
 export type DiagramView = "tree-vertical" | "tree-horizontal" | Exclude<DiagramChart, "tree">;
 
 const diagramViewOptions: ReadonlyArray<{
@@ -96,7 +95,6 @@ const diagramViewOptions: ReadonlyArray<{
   { value: "sunburst", label: "Vòng hậu duệ", icon: <SunMedium size={15} /> },
 ];
 
-/** Người khớp chuỗi tìm (họ tên, tên thường gọi, mã số), không phân biệt dấu. */
 export function searchPeople(model: FamilyModel, query: string) {
   const text = normalizeSearch(query.replace(/^#/, ""));
   if (!text) return [];
@@ -303,7 +301,6 @@ function DisplayPanel({
   onChange: (change: PreferencesChange) => void;
 }) {
   const fields = new Set(preferences.fields);
-  // Cập nhật theo bản mới nhất, để bấm liên tiếp nhiều ô không mất lựa chọn trước.
   const toggle = (field: DiagramField) =>
     onChange((current) => ({
       ...current,
@@ -315,7 +312,6 @@ function DisplayPanel({
     <div className="grid gap-3">
       <div>
         <PanelHeading>Phần đầu thẻ</PanelHeading>
-        {/* Luôn hiện trên thẻ: đánh dấu sẵn và khóa. */}
         <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
           {HEADER_FIELD_ORDER.map((field) => (
             <StyledCheckbox
@@ -400,10 +396,6 @@ function Swatches({ colors }: { colors: DiagramColors }) {
   );
 }
 
-/**
- * Bộ màu: ba bộ có sẵn và "Điều chỉnh" (bộ người dùng tự chỉnh). Bộ tự chỉnh được giữ lại khi
- * chuyển sang bộ có sẵn, bấm "Điều chỉnh" là quay lại đúng các màu đã chỉnh.
- */
 function ColorPanel({
   preferences,
   onChange,
@@ -450,7 +442,6 @@ function ColorPanel({
           aria-checked={custom}
           onClick={() =>
             onChange((current) => {
-              // Lần đầu điều chỉnh thì bắt đầu từ bộ đang dùng.
               const base = current.customColors ?? current.colors;
               return { ...current, colorPreset: "custom", colors: base, customColors: base };
             })
@@ -527,19 +518,12 @@ function ColorPanel({
   );
 }
 
-/** Các mức gọn của thanh công cụ, thử lần lượt tới khi mọi nút nằm trong thanh. */
 const FIT_LEVELS = [
   { labels: "", wrap: "" },
   { labels: "hidden", wrap: "" },
   { labels: "hidden", wrap: "true" },
 ] as const;
 
-/**
- * Đo thật thay vì đoán theo bề ngang: đặt từng mức gọn lên thanh (thuộc tính data-*, các nút
- * đọc qua `group-data-*`) và giữ mức đầu tiên mà nhóm nút cuối không vượt mép phải của thanh.
- * Chạy lại sau mỗi lần vẽ (nút đổi theo kiểu sơ đồ, quyền) và khi khung chứa đổi cỡ.
- * Đo vị trí nhóm nút cuối chứ không đo scrollWidth, để bảng tùy chọn đang mở không bị tính là tràn.
- */
 function useToolbarFit() {
   const rootRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -561,7 +545,6 @@ function useToolbarFit() {
     if (!container) return;
     const observer = new ResizeObserver(() => fit());
     observer.observe(container);
-    // Phông chữ tải xong làm chữ rộng ra: đo lại.
     void document.fonts?.ready.then(() => fit());
     return () => observer.disconnect();
   }, [fit]);
@@ -585,10 +568,8 @@ export function DiagramToolbar({
   treeDirection,
   onTreeDirectionChange,
 }: {
-  /** Hướng sơ đồ cây (chỉ hiện nút khi đang xem Cây phả hệ). */
   treeDirection: TreeDirection;
   onTreeDirectionChange: (direction: TreeDirection) => void;
-  /** Bảng thông tin bên phải đang mở (ẩn/hiện như menu). Không truyền thì không có nút. */
   panelOpen?: boolean | undefined;
   onPanelToggle?: (() => void) | undefined;
   model: FamilyModel;
@@ -613,8 +594,6 @@ export function DiagramToolbar({
     } else onPreferencesChange({ chart: next });
   };
   return (
-    // Rộng: một hàng, ô chọn dạng sơ đồ có cả tên. Hẹp dần: ô chọn chỉ còn biểu tượng, rồi ô tìm
-    // kiếm một hàng và các nút một hàng dàn đều (useToolbarFit đo thật).
     <div
       ref={rootRef}
       className="group/toolbar relative z-20 border-b border-border-default bg-surface-soft px-3 py-2"
@@ -653,7 +632,6 @@ export function DiagramToolbar({
             <ColorPanel preferences={preferences} onChange={onPreferencesChange} />
           </ToolbarPopover>
           {canMeView && (
-            // Công tắc: biểu tượng và rãnh gạt trong một nút, tên nằm ở title và aria-label.
             <button
               type="button"
               role="switch"

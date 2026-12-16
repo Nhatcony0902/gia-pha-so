@@ -59,10 +59,6 @@ const pageHeaderClass =
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Vui lòng thử lại";
 
-/**
- * Trang cá nhân: mọi tài khoản đều có hồ sơ đầy đủ như hồ sơ thành viên. Đã liên kết hồ sơ trong
- * gia phả thì sửa ở đây cập nhật luôn hồ sơ đó; gỡ liên kết thì hồ sơ ở đây vẫn còn.
- */
 export function ProfilePage() {
   const client = useQueryClient();
   const notice = useNotifications();
@@ -79,7 +75,6 @@ export function ProfilePage() {
   useEffect(() => {
     if (details && !editing) setForm(toProfileForm(details));
   }, [details, editing]);
-  // Họ và tên trên trang cá nhân là tên của tài khoản: cập nhật tên ở thanh trên sau khi lưu.
   const { updateUser } = useAuth();
   const account = profile.data?.user;
   useEffect(() => {
@@ -96,7 +91,6 @@ export function ProfilePage() {
       );
     },
     onSuccess: async () => {
-      // Tải lại trước rồi mới thoát chế độ sửa, để form không nháy về giá trị cũ.
       for (const key of ["my-profile", "person", "trees", "tree-graph", "tree-persons"])
         await client.invalidateQueries({ queryKey: [key] });
       setEditing(false);
@@ -303,7 +297,6 @@ export function ProfilePage() {
   );
 }
 
-/** Hồ sơ trong gia phả đang liên kết với tài khoản: xem trong gia phả, gỡ liên kết. */
 function LinkedPersonCard({
   linked,
   trees,

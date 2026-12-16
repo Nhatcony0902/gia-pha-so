@@ -7,8 +7,6 @@ import { usePublicView } from "../family-tree/usePublicView";
 import { getDraft, getDraftGraph, getDraftPerson, getDraftPersons } from "./api";
 import { isDraftId, type DraftGraphData, type DraftPersonData, type DraftPersonsData } from "./marks";
 
-// Lựa chọn Bản gốc / Bản nháp của từng gia phả, nhớ trong tab đang mở. Nhờ vậy bấm sang mục
-// menu khác (đường dẫn không có `?view=draft`) vẫn giữ chế độ đang xem.
 const viewStorageKey = (treeId: string) => `family-tree:view:${treeId}`;
 const viewListeners = new Set<() => void>();
 const subscribeView = (listener: () => void) => {
@@ -31,26 +29,18 @@ function storeDraft(treeId: string | undefined, draft: boolean) {
     if (draft) sessionStorage.setItem(viewStorageKey(treeId), "draft");
     else sessionStorage.removeItem(viewStorageKey(treeId));
   } catch {
-    // Trình duyệt chặn sessionStorage: chỉ còn giữ theo URL.
   }
   for (const listener of viewListeners) listener();
 }
 
-/**
- * Chế độ xem gia phả: bản gốc (cây thật) hay bản nháp (cây đã chồng bản nháp). Lấy theo URL
- * (`?view=draft`, trưởng họ xem bản nháp người khác: `&changeSet=<id>`); URL không ghi thì
- * dùng lựa chọn gần nhất của gia phả này trong tab.
- */
 export function useTreeView() {
   const { treeId } = useParams();
   const [params, setParams] = useSearchParams();
   const stored = useSyncExternalStore(subscribeView, () => readStoredDraft(treeId));
   const urlView = params.get("view");
-  // Người ngoài xem gia phả công khai không có bản nháp.
   const publicView = usePublicView(treeId);
   const isDraft = publicView !== true && (urlView === "draft" || (!urlView && stored));
   const changeSetId = urlView === "draft" ? params.get("changeSet") : null;
-  // Mở đường dẫn có sẵn `?view=draft` (bản nháp của mình) thì cũng nhớ lựa chọn này.
   useEffect(() => {
     if (urlView === "draft" && !changeSetId) storeDraft(treeId, true);
   }, [urlView, changeSetId, treeId]);
@@ -75,7 +65,6 @@ export function useTreeView() {
   return { isDraft, changeSetId, setDraft };
 }
 
-/** Thêm `view=draft` (và `changeSet`) vào một đường dẫn trong gia phả khi đang xem bản nháp. */
 export function viewHref(path: string, view: { isDraft: boolean; changeSetId: string | null }) {
   if (!view.isDraft) return path;
   const [pathname, query = ""] = path.split("?");
@@ -95,18 +84,15 @@ export const draftKeys = {
     ["draft", treeId, "person", personId, changeSetId] as const,
 };
 
-/** Bản nháp của mình vừa đổi: tải lại mọi dữ liệu ở chế độ bản nháp. */
 export const refreshDraft = (client: QueryClient, treeId: string) =>
   client.invalidateQueries({ queryKey: draftKeys.all(treeId) });
 
-/** Bản nháp vừa được ghi vào cây: tải lại cả cây thật lẫn bản nháp. */
 export function refreshTree(client: QueryClient, treeId: string) {
   for (const key of ["draft", "tree-graph", "person", "tree-persons", "trees", "tree-members", "delegation", "tree-changes"])
     void client.invalidateQueries({ queryKey: [key] });
   void refreshDraft(client, treeId);
 }
 
-/** Bản nháp đang mở của mình (đang soạn hoặc chờ duyệt). Người ngoài xem gia phả công khai: không có. */
 export function useMyDraft(treeId: string) {
   const publicView = usePublicView(treeId);
   return useQuery({
@@ -116,7 +102,6 @@ export function useMyDraft(treeId: string) {
   });
 }
 
-/** Cây theo chế độ đang xem. Ở chế độ bản nháp có thêm `changes`, `draft`, `readOnly`. */
 export function useTreeGraph(treeId: string) {
   const view = useTreeView();
   const query = useQuery<FamilyTreeGraph | DraftGraphData>({
@@ -136,7 +121,6 @@ export function useTreePersons(treeId: string, enabled = true) {
   });
 }
 
-/** Hồ sơ theo chế độ đang xem. Người mới trong bản nháp ("draft:…") luôn đọc từ bản nháp. */
 export function usePersonDetail(treeId: string, personId: string | null | undefined, enabled = true) {
   const view = useTreeView();
   const draft = view.isDraft || isDraftId(personId);
@@ -153,11 +137,6 @@ export function usePersonDetail(treeId: string, personId: string | null | undefi
 export const EDIT_LOCK_MESSAGE =
   "Đang xem bản gốc. Chuyển sang Bản nháp để sửa.";
 
-/**
- * Đã có bản nháp (đang soạn hoặc chờ duyệt) mà đang xem Bản gốc: mọi thao tác sửa cây bị khóa,
- * chỉ sửa tiếp được ở chế độ Bản nháp. Máy chủ tự xóa bản nháp rỗng, nên có bản nháp là có thay
- * đổi. Hồ sơ của chính mình không qua bản nháp nên không bị khóa (người gọi tự xét).
- */
 export function useEditLock(treeId: string) {
   const view = useTreeView();
   const mine = useMyDraft(treeId);

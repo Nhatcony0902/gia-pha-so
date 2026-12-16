@@ -15,7 +15,6 @@ export class RejectChangeRequestDto {
   @IsOptional() @IsString() @MaxLength(1000) reason?: string | null;
 }
 
-/** Trưởng họ xem, duyệt, từ chối bản nháp người khác gửi duyệt. */
 @Controller("trees/:treeId/change-requests")
 @UseGuards(JwtAuthGuard)
 export class ChangeRequestsController {

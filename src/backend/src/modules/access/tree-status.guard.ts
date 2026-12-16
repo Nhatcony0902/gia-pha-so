@@ -26,7 +26,6 @@ type TreeStatusReader = {
   };
 };
 
-/** Ném TREE_SUSPENDED nếu gia phả đang bị khóa. Gia phả không có thì để service trả 404 như cũ. */
 export async function assertTreeActive(db: TreeStatusReader, treeId: string) {
   const tree = await db.familyTree.findUnique({
     where: { id: treeId },
@@ -35,11 +34,6 @@ export async function assertTreeActive(db: TreeStatusReader, treeId: string) {
   if (tree?.status === "SUSPENDED") throw treeSuspended();
 }
 
-/**
- * Guard toàn cục: mọi route có tham số `:treeId` (API của gia phả `/trees/:treeId/...` và trang công
- * khai `/public/trees/:treeId`) bị chặn khi gia phả đang bị khóa, kể cả với trưởng họ.
- * Một điểm chặn duy nhất để không sót endpoint. Route quản trị dùng tham số `:id` nên không bị chặn.
- */
 @Injectable()
 export class TreeStatusGuard implements CanActivate {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}

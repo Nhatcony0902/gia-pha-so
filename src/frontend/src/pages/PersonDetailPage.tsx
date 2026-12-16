@@ -95,14 +95,10 @@ export function PersonDetailPage() {
   const client = useQueryClient();
   const notice = useNotifications();
   const query = usePersonDetail(treeId, personId, !isCreating);
-  // Khi xem hồ sơ cũng cần cây để tính "bạn gọi người này là…". Theo chế độ xem (bản nháp:
-  // người thân mới trong bản nháp cũng chọn được).
   const creationTree = useTreeGraph(treeId);
   const treeView = creationTree.view;
-  // Đã có bản nháp mà đang xem Bản gốc: chỉ sửa tiếp ở Bản nháp (trừ hồ sơ của chính mình).
   const editLock = useEditLock(treeId);
   const requiresApproval = creationTree.data?.permissions.requiresApproval ?? true;
-  // Người ngoài xem gia phả công khai: chỉ xem hồ sơ, không có bản nháp và lịch sử.
   const publicView = usePublicView(treeId) === true;
   const draftPerson = isDraftId(personId);
   const terms = useKinshipTerms();
@@ -111,8 +107,6 @@ export function PersonDetailPage() {
   const [relation, setRelation] = useState<RelationValue>(() =>
     initialRelation(pageSearchParams),
   );
-  // Mở trang với người thân có sẵn (từ nút "Thêm con/vợ chồng"): khi cây tải xong thì đặt người đó
-  // làm bố/mẹ (theo giới tính) và điền số thứ tự mặc định.
   const relationReady = useRef(false);
   useEffect(() => {
     if (!creationTree.data || relationReady.current) return;
@@ -122,7 +116,6 @@ export function PersonDetailPage() {
   const deletion = useDeletion(treeId, () =>
     navigate(viewHref(`/trees/${treeId}/members`, { isDraft: true, changeSetId: null })),
   );
-  // Thêm thành viên mới: giới tính chọn sẵn Nam.
   const [form, setForm] = useState<ProfileFormState>(() =>
     isCreating ? { ...emptyForm(), gender: "MALE" } : emptyForm(),
   );
@@ -170,7 +163,6 @@ export function PersonDetailPage() {
         );
         return { kind: "draft" as const, createdId: created.createdId };
       }
-      // Hồ sơ của chính mình: lưu thẳng vào trang cá nhân, không qua bản nháp hay duyệt.
       if (query.data?.mappedToMe) {
         await withRuleWarnings(notice.confirm, (acceptWarnings) =>
           updatePerson(treeId, personId, { ...payload, acceptWarnings }),
@@ -197,7 +189,6 @@ export function PersonDetailPage() {
       }
       await refreshDraft(client, treeId);
       if (isCreating) {
-        // Người mới mới ở bản nháp, chưa có hồ sơ thật để gắn ảnh: bỏ ảnh đã chọn và báo.
         const hadPhotos = Boolean(pendingAvatar) || pendingImages.length > 0;
         if (pendingAvatar) URL.revokeObjectURL(pendingAvatar.previewUrl);
         pendingImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
@@ -224,9 +215,7 @@ export function PersonDetailPage() {
       notice.alert("Không thể lưu", ruleErrorText(error));
     },
   });
-  /** Đổi Công khai/Riêng tư của một trường. */
   const togglePrivacy = (key: PersonPrivacyField) => togglePrivateField(key, setForm);
-  /** Ảnh đại diện: tải lên rồi chờ bấm Lưu. Ảnh, tài liệu khác thêm ở mục tư liệu của hồ sơ. */
   const upload = async (file: File) => {
     setUploading(true);
     try {
@@ -247,7 +236,6 @@ export function PersonDetailPage() {
       setUploading(false);
     }
   };
-  // Người ngoài không thêm được thành viên.
   if (isCreating && publicView)
     return (
       <main className="grid min-h-[calc(100vh-var(--app-header-h))] place-items-center bg-surface-page text-ink-muted">
@@ -458,10 +446,8 @@ export function PersonDetailPage() {
     );
   const person = query.data;
   const currentTree = person.visibleTrees.find((tree) => tree.id === treeId);
-  // Hồ sơ của chính mình lưu thẳng (không qua bản nháp) nên không bị khóa.
   const canEdit = person.canEditProfile && (!editLock.locked || person.mappedToMe);
   const canDelete = person.canDelete && !editLock.locked;
-  // Bị khóa vì đang xem Bản gốc: vẫn hiện nút nhưng không bấm được.
   const editLockedHere = person.canEditProfile && !canEdit;
   const hasActions = person.canEditProfile || person.canDelete;
   const relatives = [...(currentTree?.relatives ?? [])].sort((left, right) => {
@@ -494,7 +480,6 @@ export function PersonDetailPage() {
         >
           {(hasActions || !editing) && (
             <div className="flex w-full flex-wrap items-center gap-2 min-[801px]:w-auto">
-              {/* Người tạo trong bản nháp không có ở bản gốc nên không cho chuyển chế độ xem ở đây. */}
               {!editing && !draftPerson && !publicView && (
                 <DraftMenu treeId={treeId} requiresApproval={requiresApproval} />
               )}
@@ -602,7 +587,6 @@ export function PersonDetailPage() {
                     </>
                   )
                 }
-                // Người mới trong bản nháp chưa có hồ sơ thật để tải ảnh lên.
                 onPickAvatar={canEdit && !draftPerson ? (file) => void upload(file) : undefined}
                 uploading={uploading}
                 email={String(form.email ?? "").trim() || null}

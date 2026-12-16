@@ -15,9 +15,8 @@ import { TreesService } from "../trees/trees.service.js";
 import { summaryInclude, treeSummary } from "../access/tree-summary.js";
 import { UserProfileService } from "../profile/user-profile.service.js";
 import type { UpdatePersonDto } from "../trees/trees.dto.js";
-import type { AccountUpdateDto, VisibilityDto } from "./memberships.dto.js";
+import type { AccountUpdateDto } from "./memberships.dto.js";
 
-/** Trang cá nhân: tài khoản, các gia phả đã tham gia và hồ sơ đã liên kết. */
 @Injectable()
 export class ProfileService {
   constructor(
@@ -26,7 +25,6 @@ export class ProfileService {
     @Inject(UserProfileService) private readonly profiles: UserProfileService,
   ) {}
 
-  /** Lưu trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
   saveDetails(userId: string, body: UpdatePersonDto) {
     return this.profiles.save(userId, body);
   }
@@ -124,24 +122,5 @@ export class ProfileService {
       },
     });
     return this.authUser(user);
-  }
-
-  /** Chủ hồ sơ (tài khoản đã map) tự chọn trường nào ẩn. Áp dụng ở mọi gia phả chứa người này. */
-  async updateVisibility(
-    userId: string,
-    personId: string,
-    body: VisibilityDto,
-  ) {
-    const linked = await this.prisma.membership.findFirst({
-      where: { userId, personId },
-      select: { treeId: true },
-    });
-    if (!linked)
-      throw new NotFoundException({
-        code: "PERSON_NOT_LINKED",
-        message: "Hồ sơ này không liên kết với tài khoản của bạn",
-      });
-    await this.profiles.save(userId, { privateFields: body.privateFields });
-    return this.trees.person(linked.treeId, personId, userId);
   }
 }

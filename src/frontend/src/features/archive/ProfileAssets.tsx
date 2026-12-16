@@ -14,7 +14,6 @@ import { StyledCheckbox } from "../family-tree/ListFilterControls";
 import { CardHeader } from "../overview/CardHeader";
 import { UploadDialog } from "./UploadDialog";
 
-/** Giới hạn mặc định, khớp với máy chủ (máy chủ vẫn kiểm tra lại). */
 export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   imageBytes: 10 * 1024 * 1024,
   videoBytes: 20 * 1024 * 1024,
@@ -50,13 +49,8 @@ type DayGroup = {
 
 const isMedia = (asset: ArchiveAsset) => asset.kind === "IMAGE" || asset.kind === "VIDEO";
 
-/** Chọn nhiều chỉ để xóa; đổi Công khai/Riêng tư làm từng mục trong trình xem hoặc hộp chi tiết. */
 const selectable = (asset: ArchiveAsset) => asset.canDelete;
 
-/**
- * Gom theo ngày tải lên (giờ địa phương), ngày mới nhất trước. Trong mỗi ngày: ảnh, video
- * thành lưới; tài liệu, liên kết thành hàng ngang.
- */
 function groupByUploadDay(assets: ArchiveAsset[]): DayGroup[] {
   const groups = new Map<string, DayGroup>();
   const indexed = assets
@@ -76,7 +70,6 @@ function groupByUploadDay(assets: ArchiveAsset[]): DayGroup[] {
   return [...groups.values()];
 }
 
-/** Ô chọn tròn dùng cho hàng tài liệu, liên kết. */
 function SelectBox({
   selected,
   visible,
@@ -99,7 +92,6 @@ function SelectBox({
   );
 }
 
-/** Một tài liệu hoặc liên kết: hàng ngang gồm biểu tượng, tên, thông tin phụ. */
 function AssetRow({
   asset,
   onOpen,
@@ -161,11 +153,6 @@ function AssetRow({
   );
 }
 
-/**
- * Ảnh, video, tài liệu, liên kết trong một hồ sơ, gom theo ngày tải lên. Mặc định Riêng tư; chủ
- * hồ sơ chuyển sang Công khai thì mục đó có trong kho lưu trữ của các gia phả chứa hồ sơ. Chọn
- * nhiều mục để xóa cùng lúc.
- */
 export function ProfileAssets({
   target,
   assets,
@@ -188,16 +175,13 @@ export function ProfileAssets({
   footer?: ReactNode;
 }) {
   const notice = useNotifications();
-  /** Ảnh, video mở trong trình xem toàn màn hình (lướt qua lại giữa các ảnh, video). */
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  /** Tài liệu, liên kết mở trong hộp thông tin giữa màn hình. */
   const [detailId, setDetailId] = useState<string | null>(null);
   const media = assets.filter(isMedia);
   const detailAsset = detailId ? assets.find((asset) => asset.id === detailId) : undefined;
   const [uploading, setUploading] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  // Bỏ các mục đã không còn (vừa xóa, hoặc tải lại danh sách).
   const selected = assets.filter((asset) => selectedIds.has(asset.id));
   const selecting = selected.length > 0;
   const groups = groupByUploadDay(assets);
@@ -223,7 +207,6 @@ export function ProfileAssets({
   };
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
-  /** Chạy một thao tác cho các mục được phép, báo lại số mục bỏ qua hoặc lỗi. */
   const runBulk = async (
     allowed: ArchiveAsset[],
     action: (asset: ArchiveAsset) => Promise<unknown>,
@@ -316,7 +299,6 @@ export function ProfileAssets({
             return (
               <div key={group.day} className="grid gap-2">
                 <div className="flex items-center gap-3 border-b border-border-default pb-1.5">
-                  {/* Ô tick trước ngày: chọn hoặc bỏ chọn mọi mục của ngày đó. */}
                   {choosable.length > 0 ? (
                     <StyledCheckbox
                       className="min-w-0"

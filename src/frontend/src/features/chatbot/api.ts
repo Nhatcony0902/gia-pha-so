@@ -19,7 +19,6 @@ import {
 } from "../../lib/api/client";
 import { aboutParam } from "./about";
 
-/** Có `about` thì máy chủ trả kèm đối tượng đó và câu hỏi gợi ý về nó. */
 export const getChatContext = (treeId: string, about?: ChatAbout | null) =>
   apiGet<ChatContextResponse>(
     `/trees/${treeId}/chat${about ? `?about=${encodeURIComponent(aboutParam(about))}` : ""}`,
@@ -28,7 +27,6 @@ export const getChatContext = (treeId: string, about?: ChatAbout | null) =>
 const conversationsPath = (treeId: string) =>
   `/trees/${treeId}/chat/conversations`;
 
-/** Các cuộc trò chuyện của mình trong gia phả, mới nhất trước. */
 export const listConversations = (treeId: string) =>
   apiGet<ChatConversationListResponse>(conversationsPath(treeId));
 
@@ -52,7 +50,6 @@ export const deleteConversation = (treeId: string, conversationId: string) =>
     `${conversationsPath(treeId)}/${encodeURIComponent(conversationId)}`,
   );
 
-/** 👍 / 👎 cho một câu trả lời, null là bỏ phản hồi. */
 export const setChatFeedback = (
   treeId: string,
   messageId: string,
@@ -63,10 +60,6 @@ export const setChatFeedback = (
     { method: "PUT", body: JSON.stringify({ value }) },
   );
 
-/**
- * Tách luồng SSE thành từng sự kiện. Chỉ đọc dòng `data:` (JSON), bỏ qua comment `: ping`.
- * Không dùng EventSource vì nó không gửi được POST body và header Authorization.
- */
 export async function readSseEvents(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: ChatStreamEvent) => void,
@@ -84,7 +77,6 @@ export async function readSseEvents(
     try {
       onEvent(JSON.parse(data) as ChatStreamEvent);
     } catch {
-      // khung hỏng thì bỏ qua, không làm hỏng cả câu trả lời
     }
   };
   for (;;) {
@@ -98,7 +90,6 @@ export async function readSseEvents(
   if (buffer.trim()) flush(buffer);
 }
 
-/** Gửi câu hỏi, gọi `onEvent` cho từng sự kiện stream. Lỗi trước khi mở stream ném ApiError. */
 export async function streamChat(
   treeId: string,
   request: ChatRequest,

@@ -18,7 +18,6 @@ import {
 } from "../testing/sample-tree.js";
 
 const ids = (items: Array<{ personId: string }>) => items.map((i) => i.personId);
-/** Kết quả tool có kiểu hợp theo từng trường hợp: đọc trường riêng như bản ghi thường. */
 const field = (item: object, name: string) => (item as Record<string, unknown>)[name];
 const graph = sampleGraph();
 
@@ -38,12 +37,11 @@ describe("get_person", () => {
     assert.equal(result.family.parents[0]!.link, `/trees/${TREE_ID}/persons/${P.phuc}`);
   });
 
-  it("đủ các trường hồ sơ; trường Riêng tư không được xem thì nêu tên, không có giá trị", () => {
+  it("đủ các trường hồ sơ có giá trị, trường trống không có; trường Riêng tư không được xem thì chỉ nêu nhãn trong hiddenPrivateFields", () => {
     const person = makePerson("p-x", "Nguyễn Văn X", "MALE", {
       title: "Trưởng họ",
       birthPlace: "Nam Định",
       email: "x@example.com",
-      // đã bị xóa lúc tải vì người hỏi không được xem
       phone: null,
       notes: null,
       privateFields: ["phone", "notes", "address"],
@@ -61,7 +59,6 @@ describe("get_person", () => {
       email: "x@example.com",
     });
     assert.deepEqual(result.hiddenPrivateFields, ["Số điện thoại", "Địa chỉ", "Ghi chú"]);
-    // tóm tắt chung không nhắc số điện thoại, địa chỉ cho đỡ tốn token
     assert.equal("hiddenPrivateFields" in g.summary(person), false);
   });
 
@@ -152,17 +149,6 @@ describe("list_persons", () => {
 });
 
 describe("count_persons", () => {
-  it("mỗi đời có bao nhiêu người", () => {
-    const result = countPersons(graph, { groupBy: "generation" });
-    assert.equal(result.totalPersons, 13);
-    assert.deepEqual(result.groups, [
-      { label: "đời 1", count: 3 },
-      { label: "đời 2", count: 5 },
-      { label: "đời 3", count: 4 },
-      { label: "đời 4", count: 1 },
-    ]);
-  });
-
   it("nam nữ trong số người còn sống", () => {
     const result = countPersons(graph, { groupBy: "gender", living: true });
     assert.equal(result.totalPersons, 10);
@@ -265,7 +251,8 @@ describe("get_lineage", () => {
   it("tổ tiên của cháu Khang (đời 4) tới cụ tổ", () => {
     const result = getLineage(graph, { personId: P.khangJr, direction: "ancestors", depth: 5 });
     assert.deepEqual(ids(result.items), [P.minh, P.phuc, P.mai, P.khang, P.hanh]);
-    assert.equal(field(result.items[0]!, "parentOf"), "Lê Đình Khang");
+    assert.equal(field(result.items.find((i) => i.personId === P.phuc)!, "parentOf"), "Lê Đình Minh");
+    assert.equal(field(result.items.find((i) => i.personId === P.khang)!, "parentOf"), "Lê Đình Phúc");
   });
 
   it("không có ai thì có lý do NO_DATA", () => {

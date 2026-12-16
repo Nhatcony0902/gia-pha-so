@@ -1,35 +1,25 @@
 import type { KinshipKey } from "./catalog.js";
 import type { KinshipGender } from "./terms.js";
 
-/** Đồ thị tối thiểu mà engine cần. Backend (FamilyGraph) và frontend (graph.nodes/edges) đều dựng được. */
 export interface KinshipGraph {
   gender(id: string): KinshipGender;
   parentsOf(id: string): readonly string[];
   childrenOf(id: string): readonly string[];
   spousesOf(id: string): readonly string[];
-  /** a lớn hơn b (theo ngày sinh, thiếu thì theo thứ tự con trong nhà)? null nếu không biết. */
   isOlder(a: string, b: string): boolean | null;
 }
 
-/**
- * Kết quả xưng hô của "tôi" với một người. Nhiều khóa nghĩa là chưa đủ dữ liệu để chọn một
- * (chưa rõ ai lớn hơn, chưa rõ giới tính), hiển thị dạng "bác/chú".
- */
 export type KinshipResult = {
   keys: KinshipKey[];
-  /** blood: qua tổ tiên chung (kể cả con nuôi). marriage: có đi qua hôn nhân. */
   via: "blood" | "marriage";
 };
 
 type Ancestors = Map<string, { depth: number; child: string | null }>;
 
-/** Đường máu mủ: lên a đời tới tổ tiên chung rồi xuống b đời. */
 type Blood = {
   a: number;
   b: number;
-  /** [người gốc, cha/mẹ, …, tổ tiên chung], dài a + 1. */
   fromChain: string[];
-  /** [người kia, cha/mẹ, …, tổ tiên chung], dài b + 1. */
   toChain: string[];
 };
 
@@ -42,7 +32,6 @@ const pick = (
 
 const unique = (keys: KinshipKey[]) => [...new Set(keys)];
 
-/** Thứ bậc theo nhánh: nhánh người kia lớn hơn (upper) hay nhỏ hơn (lower). Không rõ thì cả hai. */
 const byRank = (
   targetBranchIsOlder: boolean | null,
   upper: KinshipKey[],
@@ -54,7 +43,6 @@ const byRank = (
       ? upper
       : lower;
 
-/** Vợ/chồng của một người ngang hàng anh chị em (ruột hoặc họ) hoặc ngang hàng bố mẹ. */
 const SPOUSE_OF: Partial<Record<KinshipKey, KinshipKey>> = {
   OLDER_BROTHER: "OLDER_BROTHER_WIFE",
   OLDER_SISTER: "OLDER_SISTER_HUSBAND",
@@ -74,7 +62,6 @@ const SPOUSE_OF: Partial<Record<KinshipKey, KinshipKey>> = {
   MOTHER_YOUNGER_SISTER: "MOTHER_YOUNGER_SISTER_HUSBAND",
 };
 
-/** Người ở đời trên bố mẹ (không phải tổ tiên trực hệ): ông/bà, cụ, kỵ, tổ tiên. */
 function elderGeneration(generationsUp: number, gender: KinshipGender): KinshipKey[] {
   if (generationsUp === 2) return pick(gender, ["GRAND_UNCLE"], ["GRAND_AUNT"]);
   if (generationsUp === 3)
@@ -84,14 +71,9 @@ function elderGeneration(generationsUp: number, gender: KinshipGender): KinshipK
   return ["ANCESTOR"];
 }
 
-/**
- * Tạo hàm tính xưng hô từ một người gốc ("tôi"). Tổ tiên của từng người được nhớ lại,
- * nên tính cho cả cây chỉ duyệt mỗi người một lần.
- */
 export function createKinshipResolver(graph: KinshipGraph, meId: string) {
   const ancestorCache = new Map<string, Ancestors>();
 
-  /** BFS đi lên: mọi tổ tiên (kể cả chính mình ở độ sâu 0) kèm người con trên đường đi. */
   const ancestorsOf = (id: string): Ancestors => {
     const cached = ancestorCache.get(id);
     if (cached) return cached;
@@ -117,7 +99,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
       reversed.push(node);
       node = ancestors.get(node)!.child;
     }
-    // Con trỏ child dẫn từ tổ tiên về đúng người gốc (child của gốc là null).
     return reversed.reverse();
   };
 
@@ -142,7 +123,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
     };
   };
 
-  /** Xưng hô theo đường máu mủ, nhìn từ fromChain[0]. */
   const classifyBlood = ({ a, b, fromChain, toChain }: Blood): KinshipKey[] | null => {
     const target = toChain[0]!;
     const gender = graph.gender(target);
@@ -171,7 +151,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
       return ["DESCENDANT"];
     }
 
-    // Họ hàng bàng hệ: so hai nhánh ngay dưới tổ tiên chung (với anh chị em ruột là chính hai người).
     const myBranch = fromChain[a - 1]!;
     const theirBranch = toChain[b - 1]!;
     const older = graph.isOlder(myBranch, theirBranch);
@@ -213,7 +192,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
     return ["NIBLING"];
   };
 
-  /** Người kia là vợ/chồng của một người có quan hệ máu mủ với gốc (relative). */
   const spouseOfRelative = (relativeBlood: Blood, target: string): KinshipKey[] | null => {
     const { a, b } = relativeBlood;
     const gender = graph.gender(target);
@@ -237,7 +215,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
     return pick(gender, ["NIBLING_HUSBAND"], ["NIBLING_WIFE"]);
   };
 
-  /** Người kia là người nhà của vợ/chồng (spouse) của gốc. */
   const relativeOfSpouse = (spouse: string, spouseBlood: Blood, target: string): KinshipKey[] | null => {
     const { a, b } = spouseBlood;
     const gender = graph.gender(target);
@@ -268,11 +245,9 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
       );
     }
     if (a === 0 && b === 1) return ["STEPCHILD"];
-    // Họ hàng xa hơn của vợ/chồng: gọi theo vợ/chồng.
     return classifyBlood(spouseBlood);
   };
 
-  /** Bố mẹ của con dâu / con rể. */
   const isCoParentInLaw = (target: string) =>
     graph
       .childrenOf(meId)
@@ -314,7 +289,6 @@ export function createKinshipResolver(graph: KinshipGraph, meId: string) {
   };
 }
 
-/** Tính một lần cho một cặp. Dùng createKinshipResolver khi cần tính cho nhiều người. */
 export function resolveKinship(graph: KinshipGraph, meId: string, targetId: string) {
   return createKinshipResolver(graph, meId)(targetId);
 }

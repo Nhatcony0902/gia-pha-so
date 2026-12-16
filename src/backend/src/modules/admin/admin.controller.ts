@@ -27,17 +27,9 @@ import {
 
 type AdminRequest = Request & { user: AuthenticatedUser };
 
-/**
- * Chỉ rõ kiểu DTO: chạy bằng tsx không có decorator metadata nên ValidationPipe toàn cục không biết
- * kiểu và bỏ qua kiểm tra (xem chat.controller.ts, archive.controller.ts).
- */
 const valid = (expectedType: new () => object) =>
   new ValidationPipe({ expectedType, whitelist: true, transform: true });
 
-/**
- * API quản trị hệ thống. Tham số đường dẫn là `:id` (không phải `:treeId`) để TreeStatusGuard
- * không chặn quản trị viên khi xử lý gia phả đang bị khóa.
- */
 @Controller("admin")
 @UseGuards(JwtAuthGuard, AdminGuard)
 @Throttle({ default: { limit: 120, ttl: 60_000 } })

@@ -1,9 +1,3 @@
-/**
- * Dữ liệu hệ thống: thông báo, hàng đợi email, nhật ký (quản trị viên và từng gia phả), bộ xưng
- * hô tự tạo, hội thoại chatbot và số lượt hỏi trong ngày.
- * Email trong hàng đợi chỉ ở trạng thái đã gửi hoặc lỗi hẳn, hoặc chờ gửi lại sau 2 ngày, để worker
- * của ứng dụng không gửi email thật ngay khi khởi động.
- */
 import { Prisma } from "@prisma/client";
 import { validateKinshipOverrides } from "@family-tree/shared-types/kinship";
 import { personLabel } from "../../src/modules/access/person-code.js";
@@ -25,8 +19,6 @@ import { ACCESS_REQUESTS, CHANGE_SETS, INVITATIONS } from "./workflows.js";
 
 const ADMIN = "seed-user-admin";
 
-// ── Thông báo ───────────────────────────────────────────────────────────────
-
 type NotificationSeed = {
   id: string;
   userId: string;
@@ -37,7 +29,6 @@ type NotificationSeed = {
   message?: string;
   actionUrl?: string;
   dedupeKey?: string;
-  /** Giờ trước hiện tại. */
   hoursAgo: number;
   read?: boolean;
 };
@@ -54,7 +45,6 @@ async function seedNotifications(env: SeedEnv) {
   const phamUrl = (path: string) => `/trees/${PHAM.id}${path}`;
 
   const rows: NotificationSeed[] = [
-    // Chào mừng khi đăng ký (các tài khoản mới đăng ký gần đây).
     ...[U.owner, U.member, U.delegate, U.guest, U.outsider, U.noTree, U.specialName, U.longName, U.unverified, U.phamDiep].map(
       (userId, index): NotificationSeed => ({
         id: `seed-ntf-welcome-${userId}`,
@@ -68,7 +58,6 @@ async function seedNotifications(env: SeedEnv) {
         read: index % 3 !== 0,
       }),
     ),
-    // ── Trưởng họ Trần: nhiều loại, hơn 20 thông báo ──
     {
       id: "seed-ntf-tran-ar-change",
       userId: U.tranOwner,
@@ -187,7 +176,6 @@ async function seedNotifications(env: SeedEnv) {
       hoursAgo: 24,
       read: true,
     },
-    // ── Người được mời ──
     ...INVITATIONS.filter((invitation) => invitation.status === "PENDING" && (invitation.expiresInDays ?? 1) > 0)
       .filter((invitation) => ["chua.co.cay@example.com", "chua.xacthuc@example.com", "ten.dacbiet@example.com"].includes(invitation.email))
       .map(
@@ -210,7 +198,6 @@ async function seedNotifications(env: SeedEnv) {
           hoursAgo: invitation.createdDaysAgo * 24,
         }),
       ),
-    // ── Người gửi yêu cầu, tác giả bản nháp ──
     {
       id: "seed-ntf-hong-ar-rejected",
       userId: U.tranHong,
@@ -301,7 +288,6 @@ async function seedNotifications(env: SeedEnv) {
       actionUrl: phamUrl(`/events/${EVENTS.phamAnniversary}`),
       hoursAgo: 24 * 6,
     },
-    // ── Họ Phạm ──
     {
       id: "seed-ntf-khanh-started",
       userId: U.phamKhanh,
@@ -354,7 +340,6 @@ async function seedNotifications(env: SeedEnv) {
       hoursAgo: 24 * 98,
       read: true,
     },
-    // ── Quản trị viên tác động ──
     {
       id: "seed-ntf-vu-suspended",
       userId: U.vuOwner,
@@ -394,7 +379,6 @@ async function seedNotifications(env: SeedEnv) {
       actionUrl: "/",
       hoursAgo: 24 * 18,
     },
-    // Khớp với nhật ký hệ thống: khóa rồi mở khóa google.only, khóa nhầm rồi mở khóa họ Trần, cấp / thu hồi quyền.
     {
       id: "seed-ntf-google-suspended",
       userId: U.googleOnly,
@@ -504,7 +488,6 @@ async function seedNotifications(env: SeedEnv) {
     },
   ];
 
-  // Nhắc sinh nhật, ngày giỗ đã qua của họ Trần (để trưởng họ có hơn 20 thông báo, cần cuộn trang).
   const reminders: Array<[string, string, "BIRTHDAY" | "DEATH_ANNIVERSARY", number]> = [
     [T.hung, "Trần Văn Hưng", "BIRTHDAY", 3],
     [T.hong, "Trần Thị Hồng", "BIRTHDAY", 5],
@@ -554,11 +537,8 @@ async function seedNotifications(env: SeedEnv) {
     };
     await prisma.notification.upsert({ where: { id: row.id }, update: data, create: { id: row.id, ...data } });
   }
-  // Bản seed cũ có thông báo "gỡ công khai" của họ Đặng; tính năng đã bỏ nên xóa khỏi máy đã seed trước đó.
   await prisma.notification.deleteMany({ where: { id: "seed-ntf-dang-unpublished" } });
 }
-
-// ── Hàng đợi email ──────────────────────────────────────────────────────────
 
 async function seedMailOutbox(env: SeedEnv) {
   const { prisma, now } = env;
@@ -604,7 +584,6 @@ async function seedMailOutbox(env: SeedEnv) {
       hoursAgo: 1,
     },
     {
-      // Hết số lần thử, không gửi nữa.
       id: "seed-mail-failed",
       mail: treeInvitationMail({
         email: "het.han@example.com",
@@ -620,7 +599,6 @@ async function seedMailOutbox(env: SeedEnv) {
       lastError: "550 5.1.1 Recipient address rejected: User unknown",
     },
     {
-      // Lỗi tạm thời, sẽ thử lại sau 2 ngày.
       id: "seed-mail-retry",
       mail: changeRejectedMail({
         email: "congtac.tran@example.com",
@@ -655,8 +633,6 @@ async function seedMailOutbox(env: SeedEnv) {
   }
 }
 
-// ── Nhật ký ─────────────────────────────────────────────────────────────────
-
 type AuditSeed = {
   id: string;
   treeId: string | null;
@@ -673,27 +649,21 @@ async function seedAuditLogs(env: SeedEnv) {
   const { prisma, now } = env;
   const ago = (days: number, hours = 0) => addHours(addDays(now, -days), hours);
   const rows: AuditSeed[] = [
-    // ── Quản trị viên ──
     { id: "seed-audit-admin-suspend-main", treeId: null, actorId: ADMIN, targetUserId: U.suspended, entityType: "USER", entityId: U.suspended, action: "ADMIN_USER_SUSPEND", details: { reason: "Đăng thông tin cá nhân của người khác khi chưa được đồng ý" }, at: ago(3) },
     { id: "seed-audit-admin-suspend-restored", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.restored, entityType: "USER", entityId: U.restored, action: "ADMIN_USER_SUSPEND", details: { reason: "Nghi là tài khoản tạo hàng loạt" }, at: ago(20) },
     { id: "seed-audit-admin-restore", treeId: null, actorId: ADMIN, targetUserId: U.restored, entityType: "USER", entityId: U.restored, action: "ADMIN_USER_RESTORE", details: { reason: "Đã xác minh chủ tài khoản qua điện thoại" }, at: ago(18) },
     { id: "seed-audit-admin-tree-vu", treeId: null, actorId: ADMIN, targetUserId: U.vuOwner, entityType: "TREE", entityId: VU.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Có báo cáo gia phả đăng số điện thoại của người khác ở trang công khai khi chưa được đồng ý", treeName: "Họ Vũ – Thái Bình" }, at: ago(5) },
     { id: "seed-audit-admin-tree-pham-suspend", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamOwner, entityType: "TREE", entityId: PHAM.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Kiểm tra báo cáo về ảnh có bản quyền", treeName: "Họ Phạm – Đông Ngạc" }, at: ago(100) },
     { id: "seed-audit-admin-tree-pham-restore", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamOwner, entityType: "TREE", entityId: PHAM.id, action: "ADMIN_TREE_RESTORE", details: { reason: "Đã xác minh, ảnh do gia đình tự chụp", treeName: "Họ Phạm – Đông Ngạc" }, at: ago(98) },
-    // Phân quyền hệ thống: quản trị viên phụ được cấp quyền ngay sau khi tạo tài khoản; khanh.pham được
-    // cấp quyền hỗ trợ một đợt kiểm duyệt rồi bị thu hồi (hiện là tài khoản thường).
     { id: "seed-audit-admin-grant-admin2", treeId: null, actorId: ADMIN, targetUserId: U.admin2, entityType: "USER", entityId: U.admin2, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Cần thêm người xử lý báo cáo vi phạm ngoài giờ hành chính" }, at: ago(199) },
     { id: "seed-audit-admin-grant-khanh", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.phamKhanh, entityType: "USER", entityId: U.phamKhanh, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Hỗ trợ kiểm duyệt ảnh trong đợt có nhiều báo cáo bản quyền" }, at: ago(60) },
     { id: "seed-audit-admin-grant-hoang", treeId: null, actorId: ADMIN, targetUserId: U.hoangOwner, entityType: "USER", entityId: U.hoangOwner, action: "ADMIN_USER_GRANT_ADMIN", details: { reason: "Thử nghiệm quy trình kiểm duyệt với một trưởng họ có gia phả lớn" }, at: ago(150) },
     { id: "seed-audit-admin-revoke-hoang", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.hoangOwner, entityType: "USER", entityId: U.hoangOwner, action: "ADMIN_USER_REVOKE_ADMIN", details: { reason: "Trưởng họ không nên tự xử lý báo cáo liên quan tới gia phả của mình" }, at: ago(120) },
     { id: "seed-audit-admin-revoke-khanh", treeId: null, actorId: ADMIN, targetUserId: U.phamKhanh, entityType: "USER", entityId: U.phamKhanh, action: "ADMIN_USER_REVOKE_ADMIN", details: { reason: "Đợt kiểm duyệt đã xong, thu hồi quyền theo thỏa thuận ban đầu" }, at: ago(40) },
-    // Khóa rồi mở khóa thêm một tài khoản (đã hoạt động lại) để bộ lọc Mở khóa có nhiều dòng.
     { id: "seed-audit-admin-suspend-google", treeId: null, actorId: ADMIN, targetUserId: U.googleOnly, entityType: "USER", entityId: U.googleOnly, action: "ADMIN_USER_SUSPEND", details: { reason: "Có báo cáo tài khoản gửi lời mời hàng loạt tới email lạ" }, at: ago(10) },
     { id: "seed-audit-admin-restore-google", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.googleOnly, entityType: "USER", entityId: U.googleOnly, action: "ADMIN_USER_RESTORE", details: { reason: "Chủ tài khoản giải trình: gửi lời mời cho họ hàng ở nước ngoài" }, at: ago(9) },
-    // Khóa nhầm rồi mở khóa ngay họ Trần.
     { id: "seed-audit-admin-tree-tran-suspend", treeId: null, actorId: "seed-user-admin-2", targetUserId: U.tranOwner, entityType: "TREE", entityId: TRAN.id, action: "ADMIN_TREE_SUSPEND", details: { reason: "Báo cáo trang gia phả có nội dung xúc phạm người khác", treeName: "Họ Trần – Kim Sơn" }, at: ago(45, 2) },
     { id: "seed-audit-admin-tree-tran-restore", treeId: null, actorId: ADMIN, targetUserId: U.tranOwner, entityType: "TREE", entityId: TRAN.id, action: "ADMIN_TREE_RESTORE", details: { reason: "Khóa nhầm: báo cáo dành cho một gia phả khác cùng tên", treeName: "Họ Trần – Kim Sơn" }, at: ago(45) },
-    // Tài khoản tự xóa: nhật ký hệ thống chỉ lưu id.
     { id: "seed-audit-account-deleted", treeId: null, actorId: null, entityType: "USER", entityId: "seed-user-da-xoa", action: "ACCOUNT_DELETED", at: ago(15) },
     { id: "seed-audit-account-deleted-2", treeId: null, actorId: null, entityType: "USER", entityId: "seed-user-da-xoa-2", action: "ACCOUNT_DELETED", at: ago(52) },
     ...Array.from({ length: SPAM_USER_COUNT }, (_, index): AuditSeed => ({
@@ -707,7 +677,6 @@ async function seedAuditLogs(env: SeedEnv) {
       details: { reason: ["Đăng nội dung quảng cáo trong mô tả gia phả", "Tạo hàng loạt gia phả rác", "Mạo danh người khác", "Gửi lời mời hàng loạt tới email lạ", "Báo cáo lừa đảo từ nhiều người dùng"][(index + 1) % 5] },
       at: ago(index + 2),
     })),
-    // ── Họ Trần ──
     ...[
       [U.tranHung, T.hung, U.tranOwner, 130],
       [U.tranHong, T.hong, U.tranOwner, 118],
@@ -742,7 +711,6 @@ async function seedAuditLogs(env: SeedEnv) {
     { id: "seed-audit-tran-ar-4b", treeId: TRAN.id, actorId: U.tranOwner, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.rejected, action: "ACCESS_REQUEST_REJECTED", details: { kind: "INVITATION", reason: "Bạn của em không phải người trong họ, chưa cần mời." }, at: ago(12) },
     { id: "seed-audit-tran-ar-5a", treeId: TRAN.id, actorId: U.tranHong, targetUserId: U.tranToan, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelled, action: "ACCESS_REQUEST_SUBMITTED", details: { kind: "ACCESS_CHANGE" }, at: ago(20) },
     { id: "seed-audit-tran-ar-5b", treeId: TRAN.id, actorId: U.tranHong, targetUserId: U.tranToan, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelled, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "ACCESS_CHANGE" }, at: ago(19) },
-    // Các dạng yêu cầu còn lại (workflows.ts): gửi, rồi duyệt / từ chối / rút lại.
     ...([
       [ACCESS_REQUESTS.pendingRemove, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(0, -5)],
       [ACCESS_REQUESTS.pendingApprovalOn, U.tranCollaborator, U.tranMy, "ACCESS_CHANGE", ago(3)],
@@ -770,7 +738,6 @@ async function seedAuditLogs(env: SeedEnv) {
     { id: "seed-audit-tran-ar-approval-off-rejected", treeId: TRAN.id, actorId: U.tranOwner, targetUserId: U.leftTree, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.rejectedApprovalOff, action: "ACCESS_REQUEST_REJECTED", details: { kind: "ACCESS_CHANGE" }, at: ago(65) },
     { id: "seed-audit-tran-ar-invite-cancelled", treeId: TRAN.id, actorId: U.tranHong, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelledInvite, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "INVITATION" }, at: ago(5) },
     { id: "seed-audit-tran-ar-combo-cancelled", treeId: TRAN.id, actorId: U.tranCollaborator, targetUserId: U.tranMy, entityType: "ACCESS_REQUEST", entityId: ACCESS_REQUESTS.cancelledCombo, action: "ACCESS_REQUEST_CANCELLED", details: { kind: "ACCESS_CHANGE" }, at: ago(5) },
-    // ── Họ Phạm, họ Đặng ──
     { id: "seed-audit-pham-grant", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "GRANT", action: "GRANT_ADDED", details: { personId: P.khanh }, at: ago(270) },
     { id: "seed-audit-pham-event", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "MEMBERSHIP", entityId: U.phamKhanh, action: "EVENT_CREATE_GRANTED", at: ago(269) },
     { id: "seed-audit-pham-export", treeId: PHAM.id, actorId: U.phamOwner, targetUserId: U.phamKhanh, entityType: "MEMBERSHIP", entityId: U.phamKhanh, action: "EXPORT_GRANTED", at: ago(268) },
@@ -793,12 +760,10 @@ async function seedAuditLogs(env: SeedEnv) {
       },
       at: ago(20),
     },
-    // Cây mẫu A: trưởng họ giao nhánh.
     { id: "seed-audit-a-member", treeId: TREE_A.id, actorId: U.owner, targetUserId: U.member, entityType: "GRANT", action: "GRANT_ADDED", details: { personId: "seed-a-06-cuong" }, at: ago(35) },
     { id: "seed-audit-a-delegate", treeId: TREE_A.id, actorId: U.owner, targetUserId: U.delegate, entityType: "GRANT", action: "GRANT_ADDED", details: { personId: "seed-a-08-duc" }, at: ago(34) },
     { id: "seed-audit-a-guest", treeId: TREE_A.id, actorId: U.owner, targetUserId: U.guest, entityType: "MEMBERSHIP", entityId: U.guest, action: "ARCHIVE_CONTRIBUTE_REVOKED", at: ago(33) },
   ];
-  // Gửi lời mời và chấp nhận lời mời.
   for (const invitation of INVITATIONS) {
     const sentAt = addDays(now, -invitation.createdDaysAgo);
     rows.push({
@@ -811,7 +776,6 @@ async function seedAuditLogs(env: SeedEnv) {
       details: {
         email: invitation.email,
         personId: invitation.personId ?? null,
-        // Lời mời gửi khi trưởng họ duyệt yêu cầu mời của cộng tác viên.
         ...(invitation.id === "seed-inv-tran-hang"
           ? { approvedById: U.tranOwner, requestId: ACCESS_REQUESTS.approvedInvite }
           : {}),
@@ -844,11 +808,8 @@ async function seedAuditLogs(env: SeedEnv) {
     };
     await prisma.auditLog.upsert({ where: { id: row.id }, update: data, create: { id: row.id, ...data } });
   }
-  // Bản seed cũ có nhật ký "gỡ công khai" của họ Đặng; tính năng đã bỏ nên xóa khỏi máy đã seed trước đó.
   await prisma.auditLog.deleteMany({ where: { id: "seed-audit-admin-tree-dang" } });
 }
-
-// ── Bộ xưng hô tự tạo ───────────────────────────────────────────────────────
 
 async function seedKinshipRules(env: SeedEnv) {
   const { prisma } = env;
@@ -883,8 +844,6 @@ async function seedKinshipRules(env: SeedEnv) {
   }
   await prisma.user.update({ where: { id: U.tranMy }, data: { activeKinshipRuleId: "seed-kinship-my-mien-trung" } });
 }
-
-// ── Chatbot ─────────────────────────────────────────────────────────────────
 
 type ChatTurn = {
   question: string;
@@ -942,7 +901,6 @@ async function seedChats(env: SeedEnv) {
       ],
     },
     {
-      // Cuộc trò chuyện cũ (85 ngày trước), vẫn được giữ.
       id: "seed-chat-khanh-cu",
       treeId: PHAM.id,
       userId: U.phamKhanh,
@@ -1021,7 +979,6 @@ async function seedChats(env: SeedEnv) {
       });
     }
   }
-  // Lượt hỏi hôm nay (UTC): Khánh còn 1 câu hỏi, 1 ảnh, 1 tệp (mặc định 15 câu, 10 ảnh, 5 tệp).
   const today = utcDayKey(now);
   const yesterday = utcDayKey(addDays(now, -1));
   const usage = [

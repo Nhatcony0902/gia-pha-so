@@ -3,15 +3,6 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 
-/**
- * Lấy tiêu đề, tên trang và ảnh xem trước của một liên kết người dùng thêm vào kho.
- *
- * Máy chủ tự gửi request tới địa chỉ người dùng nhập nên phải chặn SSRF: chỉ http/https cổng
- * mặc định, địa chỉ IP được kiểm tra ngay lúc kết nối (lookup của socket, nên đổi DNS giữa chừng
- * cũng không qua được), chặn mọi dải nội bộ, tối đa 3 lần chuyển hướng, 5 giây, 512 KB.
- * Lỗi bất kỳ thì trả null: liên kết vẫn được lưu, chỉ không có xem trước.
- */
-
 const TIMEOUT_MS = 5_000;
 const MAX_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
@@ -45,7 +36,6 @@ for (const [address, prefix] of [
 ] as const)
   blocked.addSubnet(address, prefix, "ipv6");
 
-/** Địa chỉ ra Internet công cộng. IPv4 nhúng trong IPv6 (::ffff:a.b.c.d) kiểm tra theo IPv4. */
 export function isPublicAddress(address: string) {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
   if (mapped) return isPublicAddress(mapped[1]!);
@@ -61,7 +51,6 @@ type LookupCallback = (
   family?: number,
 ) => void;
 
-/** Phân giải tên miền cho socket, từ chối nếu có địa chỉ nội bộ. Dùng chung cho tải ảnh sách gia phả. */
 export function safeLookup(
   hostname: string,
   options: { all?: boolean; family?: number },
@@ -80,7 +69,6 @@ export function safeLookup(
   });
 }
 
-/** Chỉ http/https, cổng mặc định, không kèm tài khoản trong URL. */
 export function allowedUrl(value: string) {
   let url: URL;
   try {
@@ -192,7 +180,6 @@ export type LinkPreview = {
   imageUrl: string | null;
 };
 
-/** Đọc thẻ og:*, twitter:* và <title> trong HTML. Ảnh chỉ nhận https. */
 export function parseLinkPreview(html: string, baseUrl: string): LinkPreview {
   const head = html.slice(0, MAX_BYTES);
   const meta = new Map<string, string>();

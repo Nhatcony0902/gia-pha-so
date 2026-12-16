@@ -8,10 +8,6 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 
-/**
- * Lỗi của body-parser (body quá lớn, JSON hỏng) không phải HttpException nên trước đây thành 500.
- * Đổi sang 413/400 để client hiện đúng thông báo.
- */
 export function fromBodyParserError(exception: unknown): unknown {
   const error = exception as { type?: unknown; status?: unknown };
   if (exception instanceof HttpException || typeof error?.type !== "string")
@@ -50,7 +46,6 @@ export class ApiExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException ? exception.getResponse() : null;
     const value =
       typeof body === "object" && body ? (body as Record<string, unknown>) : {};
-    // 429 của ThrottlerGuard không có mã riêng. 429 có mã (ví dụ AI_QUOTA_EXCEEDED) giữ nguyên thông báo.
     const isRateLimited =
       status === HttpStatus.TOO_MANY_REQUESTS && typeof value.code !== "string";
     const rawMessage = isRateLimited
@@ -90,7 +85,6 @@ export class ApiExceptionFilter implements ExceptionFilter {
         ...(messages.length > 1
           ? { details: messages.map((message) => ({ field: "", message })) }
           : {}),
-        // Vi phạm quy tắc gia phả (RULE_VIOLATION, RULE_WARNINGS).
         ...(Array.isArray(value.violations) ? { violations: value.violations } : {}),
       },
     });

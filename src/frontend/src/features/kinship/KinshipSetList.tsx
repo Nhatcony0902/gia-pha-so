@@ -6,12 +6,9 @@ import { RowMenu, type RowMenuItem } from "../../components/ui/RowMenu";
 export type KinshipSetItem = {
   id: string;
   name: string;
-  /** Dòng phụ: mô tả bộ có sẵn hoặc thời gian tạo bộ tự tạo. */
   subtitle: string;
   selected: boolean;
-  /** Bộ đang áp dụng cho tài khoản: hiện nhãn "Đang dùng" dưới dòng phụ. */
   inUse: boolean;
-  /** Bộ tự tạo: đổi tên và xóa được. */
   editable: boolean;
 };
 
@@ -22,12 +19,10 @@ type ListActions = {
   onSelect: (id: string) => void;
   onApply: (id: string) => void;
   onCopy: (id: string) => void;
-  /** Trả về true khi đổi tên thành công để đóng ô sửa. */
   onRename?: (id: string, name: string) => Promise<boolean>;
   onDelete?: (id: string) => void;
 };
 
-/** Danh sách bộ xưng hô, cùng kiểu danh sách cuộc trò chuyện của trang Hỏi đáp AI. */
 export function KinshipSetList({ items, ...actions }: ListActions & { items: KinshipSetItem[] }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   return (
@@ -103,10 +98,6 @@ function SetRow({
   );
 }
 
-/**
- * Đổi tên ngay tại dòng: nền theo dòng, rời ô hoặc nhấn Enter là tự lưu, Esc để thôi.
- * Tên để trống hoặc không đổi thì đóng ô, không gửi gì.
- */
 function RenameRow({
   initial,
   selected,
@@ -119,7 +110,6 @@ function RenameRow({
   onClose: () => void;
 }) {
   const [name, setName] = useState(initial);
-  // Enter rồi blur cùng gọi lưu: chỉ lưu một lần.
   const done = useRef(false);
 
   const save = async () => {

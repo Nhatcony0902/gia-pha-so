@@ -8,21 +8,7 @@ import type {
   TreeSnapshot,
 } from "../tree-snapshot.js";
 
-/**
- * Cây mẫu nhỏ, cố định cho test của chatbot (không cần DB hay Gemini).
- *
- *   Đời 1  cụ Lê Đình Khang (1920–1995) ═ Trần Thị Hạnh (1925–2010)
- *   Đời 2  ├─ Lê Đình Phúc (1945) ═ Đỗ Thị Mai (1948)        con thứ 1
- *          ├─ Lê Đình Lộc (1950) ═ Hoàng Thị Yến (1952)      con thứ 2
- *          └─ Lê Thị Lan (không rõ năm sinh, mất 2000)       con thứ 3
- *   Đời 3  Phúc ─ Lê Đình Minh (15/06/1975, "tôi") · Lê Đình Hùng (1980)
- *          Lộc  ─ Lê Đình An (1985, con nuôi) · Lê Thị Thu "Út" (1988)
- *   Đời 4  Minh ─ Lê Đình Khang (2005, trùng tên cụ Khang)
- *   Ngoài  Trần Văn Bảo: không có quan hệ nào trong cây
- */
-
 export const TREE_ID = "tree-sample";
-/** "Hôm nay" cố định để tuổi không đổi theo ngày chạy test. */
 export const TODAY = new Date("2026-11-29T00:00:00Z");
 
 const date = (year: number, month: number | null = null, day: number | null = null): PartialDate => ({
@@ -60,10 +46,8 @@ function person(
   };
 }
 
-/** Tạo một người cho cây thử riêng của từng test. */
 export const makePerson = person;
 
-/** Đồ thị gồm `count` người cùng họ tên gốc, không quan hệ: để thử phân trang. */
 export function crowdGraph(count: number, baseName = "Nguyễn Văn") {
   return new FamilyGraph(
     {
@@ -157,7 +141,6 @@ const spouse = (a: string, b: string): SnapshotRelationship => ({
   marriageStatus: "MARRIED",
   marriageOrder: 1,
 });
-/** Con chung của hai cha mẹ: cùng thứ tự ở cả hai cạnh. Cạnh của cha đứng trước. */
 const childOf = (
   father: string,
   mother: string,
@@ -180,12 +163,6 @@ const relationships: SnapshotRelationship[] = [
   child(P.minh, P.khangJr, 1),
 ];
 
-/**
- * Sự kiện mẫu (giờ UTC; giờ Việt Nam = UTC+7). "Hôm nay" là 29/11/2026.
- *   - Giỗ cụ Khang 05/12/2026 09:00, Minh đã nhận lời, một khách ngoài gia phả chưa trả lời
- *   - Họp mặt đầu xuân 15/03/2027 (ngoài 90 ngày tới)
- *   - Đám cưới của Lê Thị Thu 10/05/2026 (đã qua)
- */
 export const E = {
   gio: "e-gio-khang",
   hopMat: "e-hop-mat",
@@ -236,7 +213,6 @@ export const sampleSnapshot: TreeSnapshot = {
   events,
 };
 
-/** Đồ thị cây mẫu, mặc định người hỏi là Minh và dùng bộ xưng hô chuẩn (Bố / mẹ). */
 export function sampleGraph(
   options: { me?: string | null; kinship?: KinshipOverrides } = {},
 ) {

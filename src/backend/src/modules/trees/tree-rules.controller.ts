@@ -5,7 +5,6 @@ import { TreeRulesService } from "./tree-rules.service.js";
 
 type AuthenticatedRequest = Request & { user: { userId: string } };
 
-/** Cài đặt quy tắc gia phả: mọi thành viên xem, trưởng họ sửa. */
 @Controller("trees/:treeId/rules")
 @UseGuards(JwtAuthGuard)
 export class TreeRulesController {
@@ -16,7 +15,6 @@ export class TreeRulesController {
     return this.rules.get(treeId, request.user.userId);
   }
 
-  /** Body là `RuleSettings` đầy đủ (chỉ cần phần khác mặc định), kiểm tra trong service. */
   @Put()
   update(
     @Param("treeId") treeId: string,

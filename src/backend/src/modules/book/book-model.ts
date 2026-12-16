@@ -9,12 +9,6 @@ import {
   deathDateLunar,
 } from "@family-tree/shared-types/person";
 
-/**
- * Mô hình cuốn gia phả: ai được in, mã số từng người, gia đình của từng người, ngày mất. Toàn hàm
- * thuần trên ảnh chụp dòng họ, không đụng DB, để test được và để phần vẽ PDF chỉ việc đọc.
- */
-
-/** Chỉ gồm trường được in. Số điện thoại, email, địa chỉ, ghi chú nội bộ không bao giờ được tải. */
 export type BookPerson = SnapshotPerson & {
   title: string | null;
   birthPlace: string | null;
@@ -31,23 +25,18 @@ export type BookSnapshot = {
 
 export type BookMember = {
   person: BookPerson;
-  /** "đời.số thứ tự", ví dụ "2.1". */
   code: string;
   generation: number;
-  /** Con có hồ sơ riêng trong sách, theo thứ tự sinh. */
   childIds: string[];
 };
 
-/** Vợ/chồng, hoặc người có con chung nhưng chưa ghi quan hệ hôn nhân. */
 export type Partner = {
   person: BookPerson;
   status: SnapshotRelationship["marriageStatus"] | "CO_PARENT";
 };
 
-/** Các con của một người, gom theo người cha/mẹ còn lại (null: không rõ). */
 export type FamilyGroup = { partnerId: string | null; childIds: string[] };
 
-/** Ngày mất theo âm lịch (ngày, tháng là ngày giỗ). */
 export type LunarDeathDate = {
   day: number;
   month: number;
@@ -57,19 +46,16 @@ export type LunarDeathDate = {
 
 export type DeathRow = {
   person: BookPerson;
-  /** Mã trong sách: của người trong họ, hoặc của dâu/rể ("2.1-1"). */
   code: string | null;
   lunar: LunarDeathDate;
 };
 
 export type BookPersonRef = {
   person: BookPerson;
-  /** Hồ sơ của chính người đó, hoặc hồ sơ của người trong họ mà họ là vợ/chồng. */
   entryOf: BookMember;
 };
 
 export type BookModelOptions = {
-  /** Null: tổ tiên đời đầu (toàn họ). */
   rootPersonId: string | null;
 };
 
@@ -82,7 +68,6 @@ export class BookError extends Error {
   }
 }
 
-/** Thứ tự cố định của các phần, dùng khi người dùng chưa sắp xếp. */
 export const BOOK_SECTIONS: BookSection[] = [
   "intro",
   "charts",
@@ -105,17 +90,14 @@ const ORDINALS = [
   "thứ chín",
   "thứ mười",
 ];
-/** "đầu", "thứ hai", …, quá mười thì "thứ 11". */
 export const ordinalWord = (n: number) => ORDINALS[n] ?? `thứ ${n}`;
 
-/** Theo ngày sinh (người chưa rõ ngày sinh xếp sau), hai người đều chưa rõ thì theo tên. */
 const byBirth = (a: BookPerson, b: BookPerson) => {
   if (a.birthDate || b.birthDate)
     return comparePartialDates(a.birthDate, b.birthDate);
   return a.fullName.localeCompare(b.fullName, "vi");
 };
 
-/** Số thứ tự đã nhập đi trước, rồi tới ngày sinh. */
 const byOrder = (
   x: number | null,
   y: number | null,
@@ -128,10 +110,6 @@ const byOrder = (
   return byBirth(a, b);
 };
 
-/**
- * Ngày mất âm lịch của người đã mất: nhập âm lịch thì giữ nguyên, nhập dương lịch thì đổi sang.
- * Null nếu ngày mất chưa đủ ngày, tháng, năm.
- */
 export function lunarDeathDateOf(
   person: Pick<BookPerson, "deathDate">,
 ): LunarDeathDate | null {
@@ -147,7 +125,6 @@ export function compareCodes(a: string, b: string) {
   return ga! - gb! || sa! - sb!;
 }
 
-/** Tổ tiên đời đầu: người không có cha mẹ trong cây (và không phải người lấy vào họ) có nhiều con cháu nhất. */
 export function defaultRootId(graph: FamilyGraph): string | null {
   const descendants = (id: string) => {
     const seen = new Set<string>();
@@ -186,10 +163,6 @@ export class BookModel {
   readonly root: BookPerson;
   readonly members: BookMember[] = [];
   readonly memberById = new Map<string, BookMember>();
-  /**
-   * Mã của dâu/rể (vợ/chồng không phải người trong họ): mã người trong họ kèm thứ tự vợ/chồng,
-   * ví dụ "2.1-1" là vợ/chồng thứ nhất của 2.1. Mã người trong họ không đổi.
-   */
   readonly partnerCodes = new Map<string, string>();
   private readonly partnerCache = new Map<string, Partner[]>();
 
@@ -217,18 +190,10 @@ export class BookModel {
     this.build();
   }
 
-  /** Còn sống nếu chưa có dấu hiệu đã mất và chưa quá 120 tuổi. Chỉ dùng để chọn cách ghi năm sinh, năm mất. */
   isLiving(person: BookPerson) {
-    if (person.isDeceased || person.deathDate) return false;
-    if (
-      person.birthDate &&
-      this.now.getUTCFullYear() - person.birthDate.year > 120
-    )
-      return false;
-    return true;
+    return !person.isDeceased;
   }
 
-  /** Con theo thứ tự sinh: số thứ tự đã nhập, rồi ngày sinh, rồi tên. */
   sortedChildren(id: string) {
     return this.graph
       .childrenOf(id)
@@ -245,7 +210,6 @@ export class BookModel {
       .sort((a, b) => byOrder(a.edge.order, b.edge.order, a.person, b.person));
   }
 
-  /** Vợ/chồng theo thứ tự hôn nhân, sau đó là người có con chung chưa ghi quan hệ hôn nhân. */
   partners(id: string): Partner[] {
     const cached = this.partnerCache.get(id);
     if (cached) return cached;
@@ -267,10 +231,6 @@ export class BookModel {
     return result;
   }
 
-  /**
-   * Gia đình của một thành viên: các con trong sách gom theo người cha/mẹ còn lại. Mỗi vợ/chồng là
-   * một nhóm (kể cả khi chưa có con), nhóm không rõ cha/mẹ còn lại đứng đầu nếu có.
-   */
   familyGroups(id: string): FamilyGroup[] {
     const partners = this.partners(id);
     const groups = new Map<string | null, string[]>([
@@ -289,7 +249,6 @@ export class BookModel {
       .filter((group) => group.partnerId !== null || group.childIds.length);
   }
 
-  /** Lên tổ tiên đời đầu của một người, ưu tiên đi theo cha. */
   private topAncestor(id: string) {
     const seen = new Set([id]);
     let current = id;
@@ -305,8 +264,6 @@ export class BookModel {
   }
 
   private build() {
-    // Đánh số trên cả dòng họ, tính từ tổ tiên đời đầu của người bắt đầu, để mã của một người
-    // không đổi dù xuất toàn họ hay chỉ một nhánh.
     const codes = new Map<string, { code: string; generation: number }>();
     const counters = new Map<number, number>();
     let level = [this.topAncestor(this.root.id)];
@@ -324,7 +281,6 @@ export class BookModel {
       level = next;
     }
 
-    // Phạm vi xuất: người bắt đầu và toàn bộ con cháu (qua cả con trai lẫn con gái).
     const scope = new Map<string, BookMember>();
     const queue = [this.root.id];
     scope.set(
@@ -347,8 +303,6 @@ export class BookModel {
     );
     for (const member of this.members)
       this.memberById.set(member.person.id, member);
-    // Dâu/rể lấy số thứ tự theo vị trí trong danh sách vợ/chồng ("Vợ 2" là "-2"). Người lấy
-    // hai người trong họ thì giữ mã theo người có mã nhỏ hơn.
     for (const member of this.members)
       this.partners(member.person.id).forEach(({ person }, index) => {
         if (!this.memberById.has(person.id) && !this.partnerCodes.has(person.id))
@@ -356,7 +310,6 @@ export class BookModel {
       });
   }
 
-  /** Mã trong cuốn gia phả: mã người trong họ, hoặc mã dâu/rể. Null nếu không có trong sách. */
   codeOf(id: string) {
     return this.memberById.get(id)?.code ?? this.partnerCodes.get(id) ?? null;
   }
@@ -368,7 +321,6 @@ export class BookModel {
     return { person: this.byId.get(id)!, ...code, childIds: [] };
   }
 
-  /** Thành viên và vợ/chồng (kể cả người có con chung) của họ, mỗi người một lần. */
   bookPersons(): BookPersonRef[] {
     const result = new Map<string, BookPersonRef>();
     for (const member of this.members)
@@ -388,7 +340,6 @@ export class BookModel {
     return this.isLiving(person) ? null : lunarDeathDateOf(person);
   }
 
-  /** Người đã biết ngày mất, xếp theo ngày âm lịch trong năm (không tính năm). */
   deathRows(): DeathRow[] {
     const rows: DeathRow[] = [];
     for (const { person } of this.bookPersons()) {
@@ -412,7 +363,6 @@ export class BookModel {
   }
 }
 
-/** Các phần có dữ liệu để in, theo thứ tự cố định. Phần không có dữ liệu thì không chọn được. */
 export function availableSections(
   model: BookModel,
   content: { intro: boolean; rules: boolean },

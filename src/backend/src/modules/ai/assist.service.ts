@@ -35,7 +35,6 @@ import {
 } from "./retry.js";
 import { loadTreeSnapshot, viewerFromAccess } from "./tree-snapshot.js";
 
-/** Gọi model một lượt (không tool) và gom chữ trả về. Bỏ phần "thought". */
 export async function generateText(model: ChatModel, modelName: string, prompt: AssistPrompt) {
   const stream = await model.generateContentStream({
     model: modelName,
@@ -52,14 +51,12 @@ export async function generateText(model: ChatModel, modelName: string, prompt: 
   return text;
 }
 
-/** Quyền của người hỏi trên gia phả, phần AI viết giúp cần. */
 export type AssistAccess = {
   isOwner: boolean;
   inTree(personId: string): boolean;
   canEditProfile(personId: string): boolean;
 };
 
-/** Dữ liệu gia phả đã lọc theo quyền xem của người hỏi. */
 export type AssistTreeData = {
   access: AssistAccess;
   graph: FamilyGraph;
@@ -69,12 +66,6 @@ export type AssistTreeData = {
 const notInTree = () =>
   new NotFoundException({ code: "PERSON_NOT_FOUND", message: "Không tìm thấy thành viên trong gia phả" });
 
-/**
- * AI viết giúp (Task 15–17). Cần đăng nhập; mỗi lần trừ một lượt trong hạn mức hỏi AI hằng ngày
- * của tài khoản (chung với chatbot), model lỗi thì trả lại lượt. Thường chỉ dùng thông tin client
- * gửi kèm; khi có `person` (tiểu sử), `tree` (giới thiệu, nguồn gốc) hoặc khi tóm tắt nhánh thì
- * đọc thêm dữ liệu gia phả theo quyền xem của người hỏi. Không ghi nội dung vào log.
- */
 @Injectable()
 export class AssistService {
   private readonly logger = new Logger(AssistService.name);
@@ -85,7 +76,6 @@ export class AssistService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
-  /** Người ngoài gia phả nhận 404 (TreeAccessService), như mọi API của gia phả. */
   protected async treeData(userId: string, treeId: string): Promise<AssistTreeData> {
     const access = await this.access.load(treeId, userId);
     const viewer = viewerFromAccess(access);
@@ -105,7 +95,6 @@ export class AssistService {
     return { access, graph, tree };
   }
 
-  /** Dữ liệu gia phả cho ô đang viết, kiểm quyền trước khi trừ lượt. */
   private async factsFor(userId: string, request: AiAssistRequest) {
     if (request.person) {
       if (request.field !== "biography")
@@ -115,7 +104,6 @@ export class AssistService {
         });
       const { access, graph } = await this.treeData(userId, request.person.treeId);
       if (!access.inTree(request.person.personId)) throw notInTree();
-      // Bản nháp chỉ để điền vào form sửa hồ sơ.
       if (!access.canEditProfile(request.person.personId))
         throw new ForbiddenException({
           code: "PROFILE_EDIT_FORBIDDEN",
@@ -130,7 +118,6 @@ export class AssistService {
           message: "Chỉ ô giới thiệu và nguồn gốc dòng họ mới dùng được dữ liệu cả dòng họ.",
         });
       const { access, graph, tree } = await this.treeData(userId, request.tree.treeId);
-      // Trang Tổng quan chỉ trưởng họ sửa được.
       if (!access.isOwner)
         throw new ForbiddenException({ code: "TREE_OWNER_REQUIRED", message: OWNER_ONLY });
       return treeFacts(graph, tree);
@@ -141,7 +128,6 @@ export class AssistService {
           code: "VALIDATION_ERROR",
           message: "Chỉ ô mô tả sự kiện mới dùng được dữ liệu sự kiện.",
         });
-      // Thành viên nào cũng xem được các dữ liệu này (trang Sự kiện, Hỏi đáp AI), đã lọc theo quyền.
       const { graph } = await this.treeData(userId, request.event.treeId);
       return eventFacts(graph, {
         title: request.context?.title ?? "",
@@ -154,13 +140,11 @@ export class AssistService {
     return [];
   }
 
-  /** Số lượt còn lại hôm nay, để khung AI viết giúp hiện ngay khi mở (không trừ lượt). */
   quota(userId: string) {
     return this.chat.questionQuota(userId);
   }
 
   async assist(userId: string, request: AiAssistRequest): Promise<AiAssistResponse> {
-    // Đọc dữ liệu trước khi trừ lượt: không có quyền thì không mất lượt.
     const facts = await this.factsFor(userId, request);
     const prompt = this.prompt(() => buildAssistPrompt(request, facts));
     const source = request.person
@@ -173,7 +157,6 @@ export class AssistService {
     return this.generate(userId, prompt, `assist field=${request.field} action=${request.action}${source}`);
   }
 
-  /** Tóm tắt nhánh của một người: thành viên nào cũng xem được, dữ liệu lọc theo quyền xem. */
   async branchSummary(
     userId: string,
     treeId: string,
@@ -207,7 +190,6 @@ export class AssistService {
     }
   }
 
-  /** Trừ lượt, gọi model (thử lại, dự phòng), làm sạch kết quả; lỗi hay rỗng thì trả lại lượt. */
   private async generate(userId: string, prompt: AssistPrompt, label: string): Promise<AiAssistResponse> {
     const ai = this.chat.assistAi();
     const quota = await this.chat.reserveQuestion(userId);

@@ -19,7 +19,6 @@ import { SvgExportFrame, SvgPanZoom, type PanZoomHandle } from "./SvgPanZoom";
 
 const LINEAGE_COLOR = "#c8913f";
 const LABEL_GAP = 7;
-/** Chỗ cho nút thu gọn/mở nằm giữa người và nhãn tên. */
 const TOGGLE_SPACE = 20;
 
 const initialsOf = (name: string) =>
@@ -30,7 +29,6 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
-/** Cây tỏa tròn có vợ/chồng: toàn bộ dòng họ trên một màn hình, mỗi vòng một đời. */
 export function RadialChart({
   model,
   graph,
@@ -50,7 +48,6 @@ export function RadialChart({
   exportMode,
 }: ChartProps) {
   const colors = preferences.colors;
-  // Sơ đồ tròn chỉ có một nút mỗi người: gộp các nhà của người đó (ví dụ với hai vợ/chồng).
   const personBranches = useMemo(() => {
     const result = new Map<string, { collapsed: boolean; hiddenCount: number; keys: string[] }>();
     for (const [key, state] of branches) {
@@ -62,7 +59,6 @@ export function RadialChart({
     }
     return result;
   }, [branches]);
-  // Đồ thị đã bỏ người bị thu gọn; đời vẫn lấy theo cả cây.
   const visibleModel = useMemo(() => buildFamilyModel(graph), [graph]);
   const layout = useMemo(
     () => radialLayout(buildDescendantForest(visibleModel)),
@@ -91,9 +87,7 @@ export function RadialChart({
     const person = model.people.get(node.id);
     if (!person) return null;
     const name = `${person.fullName}${person.isDeceased ? ` ${DECEASED_MARK}` : ""}`;
-    // callOf của chính mình trả từ SELF của bộ xưng hô.
     const call = showKinship ? callOf(node.id) : null;
-    // Màu theo theme đặt qua style (biến CSS), không qua thuộc tính SVG.
     const halo = { stroke: "var(--color-neutral-50)", strokeWidth: 4, paintOrder: "stroke" as const };
     if (node.angle === null) {
       const below = node.kind === "partner";
@@ -205,7 +199,6 @@ export function RadialChart({
         const selected = node.id === selectedId;
         const matched = highlight.matched.has(node.id);
         const isMe = showKinship && node.id === meId;
-        // Nút ở giữa: đặt nút thu gọn bên phải (nhãn ở trên, vợ/chồng ở dưới).
         const outward = node.angle ?? 0;
         const toggle = branch
           ? { x: node.x + Math.cos(outward) * (size + 13), y: node.y + Math.sin(outward) * (size + 13) }

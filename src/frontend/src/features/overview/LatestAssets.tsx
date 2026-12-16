@@ -13,11 +13,9 @@ import { CardHeader } from "./CardHeader";
 const LIMIT = 6;
 const kinds: AssetKindGroup[] = ["MEDIA", "DOCUMENT", "LINK"];
 
-/** Thẻ "Kho lưu trữ" ở trang Tổng quan: vài ảnh, tài liệu, liên kết mới nhất, bấm để xem nhanh. */
 export function LatestAssets({ treeId }: { treeId: string }) {
   const client = useQueryClient();
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  // Cùng khóa đầu ["archive", treeId] với trang Kho lưu trữ, để thêm/sửa/xóa ở đó làm mới cả thẻ này.
   const latest = useQuery({
     queryKey: ["archive", treeId, "latest", LIMIT],
     queryFn: () => getArchive(treeId, { limit: LIMIT, sort: "newest" }),

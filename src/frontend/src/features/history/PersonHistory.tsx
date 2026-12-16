@@ -4,7 +4,6 @@ import { CardHeader } from "../overview/CardHeader";
 import { ChangeList } from "./ChangeList";
 import { useTreeChanges } from "./useTreeChanges";
 
-/** Thẻ lịch sử thay đổi của một người trên trang hồ sơ. */
 export function PersonHistory({ treeId, personId }: { treeId: string; personId: string }) {
   const changes = useTreeChanges(treeId, { personId, limit: 30 });
   return (

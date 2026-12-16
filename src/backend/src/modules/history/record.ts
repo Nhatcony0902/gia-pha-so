@@ -3,14 +3,12 @@ import type { Prisma } from "@prisma/client";
 import type { TreeChangeSource } from "@family-tree/shared-types";
 import type { PendingChange } from "./diff.js";
 
-/** Ghi các thay đổi của một lần ghi vào lịch sử, trong cùng giao dịch với thay đổi đó. */
 export async function recordTreeChanges(
   tx: Prisma.TransactionClient,
   actor: { treeId: string; userId: string; role: string },
   changes: PendingChange[],
   meta: {
     source: TreeChangeSource;
-    /** Mặc định là một mã mới; lần ghi từ bản nháp dùng id bản nháp. */
     batchId?: string;
     approvedById?: string | null;
     note?: string | null;

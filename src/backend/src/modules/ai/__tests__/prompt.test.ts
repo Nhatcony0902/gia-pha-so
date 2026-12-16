@@ -8,7 +8,8 @@ import {
   systemInstruction,
   toolLabel,
 } from "../agent.js";
-import { P, TODAY, TREE_ID, linkOf, sampleGraph } from "../testing/sample-tree.js";
+import { E, P, TODAY, TREE_ID, linkOf, sampleGraph } from "../testing/sample-tree.js";
+import { todayText } from "../time-tools.js";
 
 const BA_MA = KINSHIP_PRESETS.find((p) => p.id === "BA_MA")!.overrides;
 
@@ -36,6 +37,28 @@ describe("sanitizeAnswer: chỉ giữ link hồ sơ thuộc dòng họ", () => {
   });
 });
 
+describe("sanitizeAnswer giữ link sự kiện, kho tư liệu của dòng họ", () => {
+  const graph = sampleGraph();
+
+  it("link sự kiện có trong dòng họ thì giữ, sự kiện bịa thì chỉ còn chữ", () => {
+    const answer = `Sắp tới có [Giỗ cụ Khang](/trees/${TREE_ID}/events/${E.gio}) và [Tiệc lạ](/trees/${TREE_ID}/events/e-bia).`;
+    const result = sanitizeAnswer(answer, graph);
+    assert.equal(
+      result.text,
+      `Sắp tới có [Giỗ cụ Khang](/trees/${TREE_ID}/events/${E.gio}) và Tiệc lạ.`,
+    );
+    assert.deepEqual(result.persons, []);
+  });
+
+  it("câu trả lời giữ link kho tư liệu của dòng họ", () => {
+    const answer = `Xem [ảnh](/trees/${TREE_ID}/archive?q=x) và [kho khác](/trees/khac/archive).`;
+    assert.equal(
+      sanitizeAnswer(answer, graph).text,
+      `Xem [ảnh](/trees/${TREE_ID}/archive?q=x) và kho khác.`,
+    );
+  });
+});
+
 describe("kinshipGlossary: từ xưng hô riêng của người hỏi", () => {
   it("bộ chuẩn thì không thêm gì vào prompt", () => {
     assert.equal(kinshipGlossary(sampleGraph()), "");
@@ -51,10 +74,11 @@ describe("kinshipGlossary: từ xưng hô riêng của người hỏi", () => {
 });
 
 describe("systemInstruction", () => {
-  it("có tên dòng họ, ngày hôm nay và người đang hỏi", () => {
+  it("có tên dòng họ, ngày dương, thứ và ngày âm của hôm nay, và người đang hỏi", () => {
     const text = systemInstruction(sampleGraph(), TODAY);
     assert.match(text, /dòng họ "Lê Đình \(mẫu\)"/);
-    assert.match(text, /Hôm nay là 2026-11-29/);
+    assert.ok(text.includes(`Hôm nay là ${todayText(TODAY)}, giờ Việt Nam.`));
+    assert.match(text, /Hôm nay là 2026-11-29 \(Chủ nhật, 29\/11\/2026, \d+\/\d+ âm lịch\)/);
     assert.match(text, /Lê Đình Minh \(personId "me", đời thứ 3\)/);
     assert.equal(text.includes(IMAGE_RULES), false);
   });

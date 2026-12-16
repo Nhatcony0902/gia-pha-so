@@ -40,10 +40,6 @@ const smallInput = `${formInputClass} min-h-9 py-1.5 text-sm`;
 const smallSelect = `${formSelectClass} min-h-9 py-1.5 text-sm`;
 const fieldLabel = "grid gap-1 text-xs font-bold text-ink-label";
 
-/**
- * Xem lại kết quả AI đọc rồi lưu vào gia phả (Task 22): sửa thông tin, chọn tạo mới hay dùng hồ sơ có
- * sẵn, chọn quan hệ, thêm quan hệ bằng tay. Lưu tất cả trong một lần, có lỗi thì không lưu gì.
- */
 export function ImportReview({
   treeId,
   result,

@@ -6,7 +6,6 @@ import { UserProfileService } from "../../profile/user-profile.service.js";
 import { MembershipsService } from "../../memberships/memberships.service.js";
 import { EventsService } from "../../events/events.service.js";
 
-/** Thông báo và email của các thao tác chính, trên DB thật (`npm run test:db`). */
 describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
   let fx: DbFixture;
   let memberships: MembershipsService;
@@ -41,17 +40,25 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
   describe("danh sách thông báo", () => {
     it("trả 200 bản mới nhất kèm nhóm; số chưa đọc đếm cả các bản cũ hơn", async () => {
       const reader = await fx.user("many");
+      const start = Date.now() - 205 * 60_000;
       await fx.prisma.notification.createMany({
         data: Array.from({ length: 205 }, (_, index) => ({
           userId: reader,
           type: index % 2 ? "TREE_SUSPENDED" : "EVENT_STARTED",
           title: `Thông báo ${index}`,
           message: "",
+          createdAt: new Date(start + index * 60_000),
         })),
       });
       const list = await events.notifications(reader);
       assert.equal(list.notifications.length, 200);
       assert.equal(list.unreadCount, 205);
+      assert.deepEqual(
+        list.notifications.map((item) => item.title),
+        Array.from({ length: 200 }, (_, index) => `Thông báo ${204 - index}`),
+      );
+      const titles = new Set(list.notifications.map((item) => item.title));
+      assert.ok([0, 1, 2, 3, 4].every((index) => !titles.has(`Thông báo ${index}`)));
       assert.ok(
         list.notifications.every((item) =>
           item.type === "TREE_SUSPENDED" ? item.category === "FAMILY_TREE" : item.category === "EVENT",
@@ -88,7 +95,6 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
       assert.ok("id" in created);
       const where = { userId: invitee, type: "FAMILY_TREE_INVITATION" };
       await fx.prisma.notification.updateMany({ where, data: { readAt: new Date() } });
-      // Bỏ thời gian chờ gửi lại.
       await fx.prisma.invitation.update({
         where: { id: created.id },
         data: { lastSentAt: new Date(Date.now() - 120_000) },
@@ -149,7 +155,6 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
         }),
         0,
       );
-      // Lưu lại cùng giá trị thì không báo nữa.
       await fx.trees.updateTree(fx.treeId, fx.ownerId, { visibility: "PUBLIC" });
       assert.equal(
         await fx.prisma.notification.count({
@@ -208,6 +213,7 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
           category: "DEATH_ANNIVERSARY",
           location: "Nhà thờ họ",
           startAt: future(5),
+          endAt: future(6),
           createdById: fx.ownerId,
           guests: {
             create: guests.map((guest) => ({
@@ -240,7 +246,6 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
         0,
       );
 
-      // Chỉ đổi mô tả thì không báo.
       fx.queued.length = 0;
       await events.update(fx.treeId, event.id, fx.ownerId, { description: "Mang hoa quả" });
       assert.deepEqual(kinds(), []);
@@ -293,7 +298,6 @@ describe("Thông báo và email", { skip: !dbTestsEnabled }, () => {
       fx.queued.length = 0;
       await events.processDueEvents();
       await events.processDueEvents();
-      // DB dùng chung có thể có sự kiện khác đến hạn: chỉ xét email của khách này.
       const email = await emailOf(guest);
       assert.deepEqual(
         kinds().filter((kind) => kind.endsWith(`:${email}`)),

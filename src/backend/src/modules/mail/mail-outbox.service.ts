@@ -10,24 +10,16 @@ import { PrismaService } from "../database/prisma.service.js";
 import { MailService, maskEmail } from "./mail.service.js";
 import type { MailMessage } from "./mail-templates.js";
 
-/** Chỉ cần bảng hàng đợi: nhận cả PrismaService lẫn client của một giao dịch. */
 export type OutboxDb = Pick<Prisma.TransactionClient, "mailOutbox">;
 
 const TICK_MS = 15_000;
 const BATCH = 20;
 export const MAX_ATTEMPTS = 5;
-/** Chờ trước lần thử thứ 2, 3, 4, 5. */
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
-/** Thời gian giữ chỗ khi đang gửi. Tiến trình chết giữa chừng thì hết hạn và được thử lại. */
 const LEASE_MS = 5 * 60_000;
 const KEEP_SENT_MS = 30 * 24 * 60 * 60_000;
 const CLEANUP_EVERY_MS = 60 * 60_000;
 
-/**
- * Hàng đợi email: `enqueue` ghi vào bảng `MailOutbox` (truyền `tx` để ghi cùng giao dịch của thao
- * tác), worker chạy nền gửi và thử lại khi lỗi: sau 1 phút, 5 phút, 30 phút, 2 giờ, rồi bỏ.
- * Chạy nhiều instance vẫn không gửi trùng: mỗi dòng được giữ chỗ bằng `updateMany` có điều kiện.
- */
 @Injectable()
 export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MailOutboxService.name);
@@ -72,7 +64,6 @@ export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
     this.flushSoon();
   }
 
-  /** Gửi sớm sau khi xếp hàng (giao dịch gọi `enqueue` thường đã xong sau 1 giây). */
   private flushSoon() {
     if (!this.started || this.soon) return;
     this.soon = setTimeout(() => {
@@ -82,7 +73,6 @@ export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
     this.soon.unref();
   }
 
-  /** Gửi các email đến hạn. Trả về số email gửi được và số lần lỗi, để test và log. */
   async processOutbox(now = new Date()) {
     if (this.running) return { sent: 0, failed: 0 };
     this.running = true;

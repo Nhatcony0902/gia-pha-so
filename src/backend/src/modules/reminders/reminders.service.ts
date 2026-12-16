@@ -19,11 +19,9 @@ import {
 } from "./reminder-dates.js";
 
 const TICK_MS = 15 * 60_000;
-/** Giờ (Việt Nam) bắt đầu nhắc trong ngày. */
 export const REMINDER_HOUR = 7;
 const CHUNK = 500;
 
-/** Gia phả bị quản trị viên khóa thì không ai mở được: không nhắc. */
 const treeSelect = {
   where: { tree: { status: "ACTIVE" as const } },
   select: {
@@ -47,15 +45,6 @@ type NotificationRow = Prisma.NotificationCreateManyInput;
 const personPath = (treeId: string, personId: string) =>
   `/trees/${treeId}/persons/${personId}`;
 
-/**
- * Nhắc sinh nhật và ngày giỗ trong ứng dụng (không gửi email), đúng ngày, từ 7 giờ sáng giờ
- * Việt Nam. Job chạy mỗi 15 phút; `dedupeKey` bảo đảm mỗi người nhận chỉ có một thông báo cho
- * mỗi lần nhắc, kể cả khi khởi động lại hay chạy nhiều instance.
- *
- * - Sinh nhật: chủ hồ sơ (tài khoản đã liên kết) luôn nhận lời chúc, kể cả khi ngày sinh Riêng tư.
- *   Thành viên khác chỉ được nhắc khi ngày sinh Công khai.
- * - Ngày giỗ: chỉ khi ngày mất Công khai và đủ ngày, tháng, năm. Nhắc mọi thành viên.
- */
 @Injectable()
 export class RemindersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RemindersService.name);
@@ -76,7 +65,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** Chạy nhắc của hôm nay nếu đã tới giờ và chưa chạy xong trong tiến trình này. */
   async tick(now = new Date()) {
     const { day, hour } = vietnamNow(now);
     const key = dayKey(day);
@@ -96,7 +84,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Tạo thông báo nhắc của một ngày. Trả về số thông báo mới (bỏ qua các thông báo đã có). */
   async run(today: Day) {
     const rows = [...(await this.birthdayRows(today)), ...(await this.anniversaryRows(today))];
     let created = 0;
@@ -147,7 +134,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
           actionUrl: personPath(link.treeId, person.id),
           dedupeKey: `BIRTHDAY_SELF:${person.id}:${key}`,
         });
-      // Ngày sinh Riêng tư: chỉ chủ hồ sơ được chúc, người khác không biết là sinh nhật.
       if (person.privateFields.includes("birthDate")) continue;
       for (const [userId, link] of recipients.others)
         rows.push({
@@ -167,8 +153,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
   }
 
   async anniversaryRows(today: Day): Promise<NotificationRow[]> {
-    // Lấy mọi người đã mất có đủ ngày mất Công khai rồi tính trong bộ nhớ: ngày mất nhập theo
-    // dương lịch phải đổi sang âm lịch mới so được.
     const persons = await this.prisma.person.findMany({
       where: {
         isDeceased: true,
@@ -197,7 +181,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
       if (!lunar) continue;
       const match = anniversaryToday(lunar, today);
       if (!match) continue;
-      // Năm âm lịch của ngày mất: nhập dương lịch thì đổi ra (mất vào tháng Chạp có thể lệch năm).
       const deathLunarYear = deathDateLunar(deathDate)?.year;
       const years = deathLunarYear ? match.lunarYear - deathLunarYear : 0;
       const recipients = recipientsOf(person.familyTrees, null);
@@ -224,11 +207,6 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-/**
- * Người nhận của một hồ sơ: tài khoản liên kết với hồ sơ (`linked`) và thành viên khác (`others`)
- * của mọi gia phả chứa hồ sơ. Mỗi tài khoản chỉ một lần, gắn với gia phả đầu tiên gặp.
- * `personId` null thì mọi thành viên đều là `others`.
- */
 function recipientsOf(links: TreeLink[], personId: string | null) {
   const linked = new Map<string, TreeLink>();
   const others = new Map<string, TreeLink>();

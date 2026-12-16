@@ -10,17 +10,11 @@ import {
 
 const monthYearFormat = new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" });
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-/** Khoảng cách tối thiểu (px) giữa hai nhãn, giữa hai chấm trên thanh. */
 const LABEL_GAP = 22;
 const DOT_GAP = 7;
 
 type Mark = { position: number; label: string | null };
 
-/**
- * Thanh trượt ngày bên phải bản tin (kiểu Google Photos): nhãn năm (hoặc tháng nếu bản tin chỉ
- * trong một năm), vạch vị trí đang xem; bấm hoặc kéo để nhảy tới. Vị trí tính theo thứ tự bài,
- * nên bài chưa tải (cuộn vô hạn) vẫn nhảy tới được.
- */
 export function DateScrubber({
   dates,
   todayIndex,
@@ -28,11 +22,8 @@ export function DateScrubber({
   onJump,
   className = "",
 }: {
-  /** Ngày (ISO) của từng bài, theo thứ tự trên bản tin. */
   dates: string[];
-  /** Bài đầu tiên đã diễn ra (ranh giới sắp diễn ra / đã diễn ra), null nếu không có. */
   todayIndex: number | null;
-  /** Khung chứa các bài có `data-post-index`, để biết đang xem bài nào. */
   container: RefObject<HTMLElement>;
   onJump: (index: number) => void;
   className?: string;
@@ -54,7 +45,6 @@ export function DateScrubber({
     return () => observer.disconnect();
   }, [total > 0]);
 
-  // Bài đang ở đầu khung nhìn (ngay dưới thanh tiêu đề dính).
   useEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -110,8 +100,6 @@ export function DateScrubber({
       }
     });
     return result;
-    // positionOf chỉ phụ thuộc total.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dates, height, total]);
 
   if (!total) return <div className={className} />;
@@ -204,10 +192,6 @@ export function DateScrubber({
             className="pointer-events-none absolute right-0.5 h-0.5 w-2 -translate-y-1/2 rounded-full bg-accent"
           />
         )}
-        {/*
-          Vị trí đang xem: vạch ngắn ở cột riêng sát mép phải (nhãn năm, tháng nằm bên trái cột
-          này nên không bị gạch ngang), và nhãn tháng khi rê chuột hoặc kéo.
-        */}
         <span
           style={{ top: `${positionOf(shown) * 100}%` }}
           className="pointer-events-none absolute right-0 h-[3px] w-3 -translate-y-1/2 rounded-full bg-accent-deep"

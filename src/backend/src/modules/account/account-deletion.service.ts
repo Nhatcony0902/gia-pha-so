@@ -31,7 +31,6 @@ type StoredFile = {
   url: string;
 };
 
-/** Rời nhiều gia phả trong một giao dịch có thể lâu hơn mặc định 5 giây. */
 const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 } as const;
 
 const adminForbidden = () =>
@@ -46,17 +45,6 @@ const ownsTrees = (count: number) =>
     message: `Bạn đang là trưởng họ của ${count} gia phả. Hãy xóa các gia phả đó trước khi xóa tài khoản`,
   });
 
-/**
- * Tự xóa tài khoản, xóa ngay và vĩnh viễn. Điều kiện: không phải quản trị viên, không còn là
- * trưởng họ của gia phả nào (chưa có chuyển quyền trưởng họ). Xác nhận bằng mật khẩu, hoặc mã gửi
- * qua email nếu tài khoản chưa có mật khẩu.
- *
- * Xóa: tài khoản, trang cá nhân, tư liệu cá nhân (cả file trên Cloudinary), thông báo, phiên đăng
- * nhập, trò chuyện AI, bộ xưng hô, bản nháp và yêu cầu chờ duyệt, lời mời đã gửi.
- * Giữ: hồ sơ người trong các gia phả (bỏ trường Riêng tư nếu không còn ai liên kết), lịch sử thay
- * đổi (đã lưu tên người làm), tư liệu đã đóng góp vào kho gia phả. Sự kiện tài khoản đã tạo chuyển
- * cho trưởng họ của gia phả đó.
- */
 @Injectable()
 export class AccountDeletionService {
   private readonly logger = new Logger(AccountDeletionService.name);
@@ -102,7 +90,6 @@ export class AccountDeletionService {
     };
   }
 
-  /** Gửi mã xác nhận cho tài khoản chưa có mật khẩu. Kiểm tra điều kiện trước để không gửi mã thừa. */
   async requestCode(userId: string): Promise<AccountDeletionCodeResponse> {
     const user = await this.account(userId);
     if (user.passwordHash)
@@ -136,11 +123,6 @@ export class AccountDeletionService {
     await this.auth.verifyAccountDeletionCode(user.email, dto.code);
   }
 
-  /**
-   * File trên Cloudinary sẽ mồ côi khi xóa tài khoản: tư liệu cá nhân và ảnh đại diện của trang
-   * cá nhân. Ảnh còn là ảnh đại diện của hồ sơ người trong gia phả (đồng bộ từ trang cá nhân) thì
-   * giữ lại, vì hồ sơ đó vẫn còn.
-   */
   private async filesToDestroy(userId: string): Promise<StoredFile[]> {
     const [assets, profile] = await Promise.all([
       this.prisma.asset.findMany({
@@ -166,7 +148,6 @@ export class AccountDeletionService {
     return files.filter((file) => !keep.has(file.publicId));
   }
 
-  /** Sự kiện do tài khoản tạo (bắt buộc có người tạo) chuyển cho trưởng họ của gia phả đó. */
   private async reassignEvents(tx: Prisma.TransactionClient, userId: string) {
     const events = await tx.familyEvent.findMany({
       where: { createdById: userId },
@@ -193,11 +174,9 @@ export class AccountDeletionService {
     const files = await this.filesToDestroy(userId);
     const deletedAt = new Date();
     const { treeIds, eventCount } = await this.prisma.$transaction(async (tx) => {
-      // Kiểm tra lại trong giao dịch: gia phả tạo sau lần kiểm tra trên sẽ chặn xóa (khóa ngoại).
       await this.assertDeletable(tx, user);
       const treeIds = await this.memberships.detachDeletedAccount(tx, user);
       const eventCount = await this.reassignEvents(tx, userId);
-      // Nhật ký hệ thống chỉ lưu id, không lưu email hay tên của tài khoản đã xóa.
       await audit(tx, {
         treeId: null,
         actorId: null,
@@ -213,7 +192,6 @@ export class AccountDeletionService {
       );
       return { treeIds, eventCount };
     }, TX_OPTIONS);
-    // Access token còn hạn bị JwtStrategy từ chối ngay vì tài khoản không còn.
     this.accounts.invalidate(userId);
     await destroyStoredFiles(files, this.logger);
     this.logger.log(

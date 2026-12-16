@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-/** Khớp với AdminActionDto ở backend. */
 export const REASON_MIN_LENGTH = 10;
 export const REASON_MAX_LENGTH = 500;
 
@@ -13,7 +12,6 @@ export const reasonSchema = z.object({
 });
 export type ReasonInput = z.infer<typeof reasonSchema>;
 
-/** Bỏ tham số rỗng để API không nhận chuỗi trống. */
 export function queryString(params: Record<string, string | number | undefined | null>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params))
@@ -25,7 +23,6 @@ export function queryString(params: Record<string, string | number | undefined |
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
-/** 1536 -> "1,5 KB". Dùng 1024 như dung lượng trên Cloudinary. */
 export function formatBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1);
@@ -36,7 +33,6 @@ export function formatBytes(bytes: number) {
 
 export const formatNumber = (value: number) => value.toLocaleString("vi-VN");
 
-/** Dung lượng viết gọn để ghi trên cột biểu đồ: 18 MB -> "18M", 1,4 GB -> "1,4G", 0 -> "0". */
 export function formatBytesCompact(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0";
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1);
@@ -45,7 +41,6 @@ export function formatBytesCompact(bytes: number) {
   return `${value.toLocaleString("vi-VN", { maximumFractionDigits: digits })}${UNITS[exponent]!.replace("B", "") || "B"}`;
 }
 
-/** 0.0325 -> "3,3%". null (chưa có dữ liệu để tính) -> "—". */
 export const formatPercent = (value: number | null) =>
   value === null ? "—" : `${(value * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
 
@@ -59,7 +54,6 @@ const dateTimeParts = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-/** ISO -> "14:05 15/12/2026" (giờ Việt Nam). */
 export function formatDateTime(iso: string | null) {
   if (!iso) return "—";
   const date = new Date(iso);
@@ -75,12 +69,9 @@ export function formatDate(iso: string | null) {
   return new Date(iso).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 }
 
-/** "2026-12-01" -> "01/12". */
 export const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 
 const ACTION_LABELS: Record<string, string> = {
-  // Nhật ký hệ thống chỉ gồm thao tác của quản trị viên và tài khoản tự xóa (xem AdminService.auditLogs).
-  // Nhật ký nội bộ của gia phả chỉ trưởng họ xem, ở trang Phân quyền.
   ADMIN_USER_SUSPEND: "Khóa tài khoản",
   ADMIN_USER_RESTORE: "Mở khóa tài khoản",
   ADMIN_USER_GRANT_ADMIN: "Cấp quyền quản trị viên",
@@ -90,15 +81,12 @@ const ACTION_LABELS: Record<string, string> = {
   ACCOUNT_DELETED: "Tài khoản tự xóa",
 };
 
-/** Mã hành động cho bộ lọc của trang Nhật ký (chỉ các hành động còn được ghi). */
 export const AUDIT_ACTION_FILTERS = Object.keys(ACTION_LABELS);
 
-/** Nhãn tiếng Việt của mã hành động. Mã chưa có nhãn hiện "Hành động khác" (mã gốc xem ở tooltip). */
 export function actionLabel(action: string) {
   return ACTION_LABELS[action] ?? "Hành động khác";
 }
 
 export const isAdminAction = (action: string) => action.startsWith("ADMIN_");
 
-/** Giá trị lớn nhất để vẽ biểu đồ cột; ít nhất 1 để không chia cho 0. */
 export const chartMax = (values: number[]) => Math.max(1, ...values);

@@ -35,7 +35,6 @@ import { PersonChip } from "./RoleBadge";
 
 export const accessRequestKeys = (treeId: string) => ["access-requests", treeId] as const;
 
-/** Trưởng họ: mọi yêu cầu. Người khác: yêu cầu của mình. */
 export const useAccessRequests = (treeId: string, enabled = true) =>
   useQuery({
     queryKey: accessRequestKeys(treeId),
@@ -43,7 +42,6 @@ export const useAccessRequests = (treeId: string, enabled = true) =>
     enabled: enabled && Boolean(treeId),
   });
 
-/** Sau khi duyệt, từ chối hoặc rút lại: quyền, lời mời và lịch sử phân quyền có thể đã đổi. */
 export function refreshAccess(client: QueryClient, treeId: string) {
   for (const key of [
     "access-requests",
@@ -81,7 +79,6 @@ const when = (iso: string | null) =>
       })
     : "";
 
-/** Một việc trong yêu cầu, cùng kiểu một thay đổi trong yêu cầu chỉnh sửa: biểu tượng, câu chính, các dòng phụ. */
 function RequestLine({
   icon: Icon,
   tone: toneClass,
@@ -118,7 +115,6 @@ function PersonChips({ persons }: { persons: LinkedPerson[] }) {
   );
 }
 
-/** Nội dung yêu cầu: lời mời (email, hồ sơ, nhánh) hoặc đổi quyền (nhánh giao/thu hồi, chế độ duyệt). */
 function RequestContent({ request }: { request: AccessRequestView }) {
   if (request.invitation) {
     const invitation = request.invitation;
@@ -178,11 +174,6 @@ function RequestContent({ request }: { request: AccessRequestView }) {
   );
 }
 
-/**
- * Một yêu cầu phân quyền hoặc lời mời, cùng bố cục với một yêu cầu chỉnh sửa: người gửi, nút
- * duyệt/từ chối chỉ có biểu tượng bên phải, rồi các việc trong yêu cầu.
- * `owner`: trưởng họ duyệt hoặc từ chối (kèm lý do). `mine`: người gửi xem trạng thái, rút lại khi còn chờ.
- */
 export function AccessRequestCard({
   treeId,
   request,
@@ -256,7 +247,6 @@ export function AccessRequestCard({
     <article
       className={`grid gap-3 rounded-xl border bg-white p-3 ${highlighted ? "border-focus ring-2 ring-brand-200" : "border-border-default"}`}
     >
-      {/* Ảnh đại diện cùng cỡ (size-8) và cùng cột với biểu tượng từng việc bên dưới. */}
       <header className="flex items-center gap-3 text-[0.8rem] text-ink-muted">
         <Avatar name={request.requester.name} size="sm" />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -329,7 +319,6 @@ export function AccessRequestCard({
   );
 }
 
-/** Cuộn tới yêu cầu được mở từ thông báo (`?request=`). */
 function HighlightedAccessRequest({
   treeId,
   request,
@@ -350,10 +339,6 @@ function HighlightedAccessRequest({
   );
 }
 
-/**
- * Trưởng họ: yêu cầu phân quyền và lời mời liên kết tài khoản của các tài khoản đang ở chế độ
- * cần duyệt, chỉ các yêu cầu đang chờ duyệt. `highlighted`: yêu cầu mở từ thông báo.
- */
 export function AccessRequestsPanel({
   treeId,
   data,

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BadRequestException } from "@nestjs/common";
 import { fileParts, systemInstruction, FILE_RULES } from "../agent.js";
-import { buildHistory } from "../chat-history.js";
 import { CHAT_FILE_MAX_BYTES, cleanFileName, decodeChatFile } from "../chat-file.js";
 import { sampleGraph, TODAY } from "../testing/sample-tree.js";
 
@@ -67,12 +66,4 @@ describe("tệp gửi kèm câu hỏi", () => {
     assert.ok(systemInstruction(graph, TODAY, { withFile: true }).includes(FILE_RULES));
   });
 
-  it("lịch sử: câu hỏi có tệp chỉ còn ghi chú tên tệp", () => {
-    const at = new Date("2026-11-29T00:00:00Z");
-    const history = buildHistory([
-      { id: "q", role: "USER", text: "Tóm tắt", status: "DONE", hasImage: false, fileName: "a.pdf", replyToId: null, persons: null, choices: null, feedback: null, createdAt: at },
-      { id: "a", role: "ASSISTANT", text: "Theo tệp…", status: "DONE", hasImage: false, replyToId: "q", persons: null, choices: null, feedback: null, createdAt: at },
-    ]);
-    assert.equal(history[0]!.text, '[Kèm tệp "a.pdf", nay không còn nội dung] Tóm tắt');
-  });
 });

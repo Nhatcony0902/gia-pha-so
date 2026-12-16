@@ -15,7 +15,7 @@ Cách thêm bài mới:
    ---
    ```
    - `id` trùng tên file (không có `.md`).
-   - `roles`: vai trò làm được việc chính trong bài. OWNER là trưởng họ, MEMBER là thành viên đã liên kết hồ sơ, GUEST là khách chưa liên kết hồ sơ. Quyền chi tiết hơn (quản lý nhánh, tạo sự kiện…) ghi trong mục "Ai làm được" của bài.
+   - `roles`: vai trò làm được việc chính trong bài. OWNER là trưởng họ, MEMBER là thành viên đã liên kết hồ sơ, GUEST là khách chưa liên kết hồ sơ, ADMIN là quản trị viên hệ thống. Quyền chi tiết hơn (quản lý nhánh, tạo sự kiện…) ghi trong mục "Ai làm được" của bài.
    - `page` (không bắt buộc): trang chính của việc này. `{treeId}` được thay bằng gia phả đang mở.
 2. Thêm một dòng vào mục lục dưới đây: `- [Tiêu đề](ten-file.md): tóm tắt một câu.`
 3. Chạy `npm test` trong `src/backend`: test báo lỗi nếu bài thiếu trong mục lục, mục lục trỏ tới file không có, hoặc bài quá dài.
@@ -30,15 +30,16 @@ Cách thêm bài mới:
 ## Gia phả
 
 - [Tạo gia phả và chuyển giữa các gia phả](tao-gia-pha.md): tạo dòng họ mới, xem danh sách gia phả, chọn gia phả đang làm việc.
-- [Trang Tổng quan: thông tin dòng họ, thống kê, xóa gia phả](tong-quan.md): sửa tên, quê gốc, vị trí, giới thiệu, nguồn gốc, quy ước dòng họ; xem số liệu và ngày giỗ sắp tới.
+- [Trang Tổng quan: thông tin dòng họ, thống kê, xóa gia phả](tong-quan.md): sửa tên, quê gốc, vị trí, giới thiệu, nguồn gốc, quy ước dòng họ; xem số liệu và ngày giỗ sắp tới; rời hoặc xóa gia phả.
 - [Xem cây gia phả](cay-gia-pha.md): tìm người, lọc, đổi kiểu sơ đồ, màu sắc, góc nhìn của tôi, thu gọn nhánh, xuất ảnh sơ đồ.
-- [Bảng Thành viên và Quan hệ](danh-sach.md): xem gia phả dạng bảng, chọn cột, lọc, sắp xếp, mã số thành viên.
+- [Bảng Thành viên và Quan hệ](danh-sach.md): xem gia phả dạng bảng, chọn cột, lọc, sắp xếp, xuất Excel, mã số thành viên.
 - [Quy tắc gia phả](quy-tac.md): các quy tắc kiểm tra dữ liệu (tuổi thọ, khoảng cách tuổi bố mẹ và con…) và mức Áp dụng, Cảnh báo, Tắt.
 - [Cách xưng hô](cach-xung-ho.md): đổi từ gọi (bố/mẹ, ba/má…) cho tài khoản của mình, tạo bộ xưng hô riêng.
 
 ## Thành viên trong cây
 
 - [Thêm thành viên và quan hệ](them-thanh-vien.md): thêm con, vợ/chồng, bố/mẹ; nhờ AI đọc người từ ảnh, PDF gia phả rồi lưu vào cây; nối quan hệ giữa hai người có sẵn.
+- [Xem hồ sơ một người](xem-ho-so.md): cách mở hồ sơ, các phần của trang (thông tin, người thân, cách bạn gọi, ảnh, lịch sử thay đổi), mỗi vai trò thấy gì.
 - [Sửa hồ sơ, Riêng tư và Công khai, ngày mất và ngày giỗ](sua-ho-so.md): sửa thông tin một người, ẩn từng trường, nhập ngày mất âm lịch, ảnh và tài liệu của hồ sơ.
 - [Xóa thành viên hoặc quan hệ](xoa-thanh-vien.md): xóa một người hay một quan hệ, xử lý những người bị tách khỏi cây.
 - [Bản nháp, xuất bản và trưởng họ duyệt](ban-nhap.md): thay đổi vào bản nháp trước, xem Bản gốc/Bản nháp, xuất bản hoặc gửi duyệt, xung đột, trưởng họ duyệt hay từ chối.
@@ -53,10 +54,15 @@ Cách thêm bài mới:
 ## Sự kiện, tư liệu, cuốn gia phả
 
 - [Dòng thời gian và sự kiện](su-kien.md): xem lịch, tạo sự kiện (giỗ họ, họp mặt…), mời người tham gia, tải ảnh sự kiện.
-- [Kho lưu trữ và album](kho-luu-tru.md): tải ảnh, video, tài liệu, liên kết; gắn người và sự kiện; tạo album; Riêng tư và Công khai.
+- [Bình luận và cảm xúc trong sự kiện](binh-luan-su-kien.md): viết và trả lời bình luận, nhắc tên thành viên, đính kèm ảnh và tệp, bày tỏ cảm xúc, xóa bình luận.
+- [Kho lưu trữ và album](kho-luu-tru.md): tải ảnh, video, tài liệu, liên kết; tìm, lọc, tải về; tạo và chuyển album; dung lượng và định dạng tệp; ai sửa, xóa được tư liệu.
 - [Nhận diện khuôn mặt trong ảnh](nhan-dien-khuon-mat.md): khuôn mặt chưa xác định và đã xác nhận trong Kho lưu trữ, trưởng họ xác nhận khuôn mặt của từng người, ảnh có người này, hỏi chatbot "đây là ai".
 - [Xuất cuốn gia phả (PDF)](xuat-gia-pha.md): tạo cuốn gia phả in được, chọn khổ giấy và các phần, tải các bản đã tạo.
 
 ## Trợ lý AI
 
 - [Hỏi đáp AI](hoi-dap-ai.md): hỏi về dòng họ, gửi kèm ảnh hoặc tệp PDF, Word, TXT, lịch sử trò chuyện, giới hạn câu hỏi mỗi ngày.
+
+## Quản trị hệ thống
+
+- [Trang quản trị hệ thống](quan-tri.md): dành cho quản trị viên: số liệu toàn hệ thống, khóa và mở khóa tài khoản, gia phả, cấp và thu hồi quyền quản trị viên, nhật ký hệ thống.

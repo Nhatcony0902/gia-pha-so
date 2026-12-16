@@ -1,23 +1,15 @@
-/** Chụp ảnh bằng camera ngay trong trang chat (LMS-019, ADR-0006). */
-
-/** `environment`: camera sau (chụp bia mộ, trang giấy). `user`: camera trước. */
 export type CameraFacing = "environment" | "user";
 
 type MediaNavigator = {
   mediaDevices?: { getUserMedia?: unknown };
 };
 
-/** Trình duyệt mở được camera trong trang (cần HTTPS hoặc localhost). */
 export function cameraSupported(
   nav: MediaNavigator | undefined = globalThis.navigator,
 ): boolean {
   return typeof nav?.mediaDevices?.getUserMedia === "function";
 }
 
-/**
- * Điện thoại, máy tính bảng: dùng ứng dụng camera của máy (qua `<input capture>`),
- * vì có lấy nét, đèn flash và ảnh nét hơn khung hình video.
- */
 export function prefersNativeCamera(
   win: Pick<Window, "matchMedia"> | undefined = globalThis.window,
 ): boolean {
@@ -45,22 +37,15 @@ function errorName(error: unknown): string {
     : "";
 }
 
-/** Camera đang chạy thì bị ngắt giữa chừng. */
 export const CAMERA_LOST_MESSAGE =
   "Camera vừa bị ngắt. Bạn kiểm tra lại camera rồi bấm Thử lại.";
 
-/** Chờ bao lâu trước khi thử mở lại camera sau một lỗi tạm thời. */
 export const CAMERA_RETRY_MS = 500;
 
-/**
- * Lỗi có thể tự hết sau một nhịp: webcam vừa được tắt chưa kịp nhả (đóng hộp thoại rồi mở lại ngay)
- * thì trình duyệt báo đang bận. Bị từ chối quyền hoặc không có camera thì không thử lại.
- */
 export function isTransientCameraError(error: unknown): boolean {
   return ["NotReadableError", "AbortError"].includes(errorName(error));
 }
 
-/** Thông báo cho người dùng khi không mở được camera. */
 export function cameraErrorMessage(error: unknown): string {
   switch (errorName(error)) {
     case "NotAllowedError":
@@ -77,7 +62,6 @@ export function cameraErrorMessage(error: unknown): string {
   }
 }
 
-/** Chụp khung hình hiện tại của video thành ảnh JPEG. */
 export async function captureFrame(video: HTMLVideoElement): Promise<Blob> {
   const { videoWidth: width, videoHeight: height } = video;
   if (!width || !height) throw new Error("Camera chưa sẵn sàng");

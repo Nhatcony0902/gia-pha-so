@@ -61,11 +61,6 @@ function LegacyTreeRedirect() {
   );
 }
 
-/**
- * Đường dẫn cũ của yêu cầu chờ duyệt (/change-requests, /requests trong thông báo, email):
- * bản nháp (`changeSet`) → Lịch sử thay đổi > Yêu cầu chỉnh sửa; phân quyền, lời mời
- * (`request`, `tab=access`) → Phân quyền & liên kết.
- */
 function LegacyChangeRequestsRedirect() {
   const { treeId = "" } = useParams();
   const { search } = useLocation();
@@ -84,19 +79,16 @@ function LegacyChangeRequestsRedirect() {
   return <Navigate to={`/trees/${treeId}/history?${next}`} replace />;
 }
 
-/** /public/trees/:treeId (link công khai đã chia sẻ) → tổng quan của gia phả, xem ở chế độ khách. */
 function PublicTreeRedirect() {
   const { treeId } = useParams();
   return <Navigate to={`/trees/${treeId}/overview`} replace />;
 }
 
-/** Khuôn mặt nằm trong Kho lưu trữ. */
 function FacesRedirect() {
   const { treeId } = useParams();
   return <Navigate to={`/trees/${treeId}/archive?view=faces`} replace />;
 }
 
-/** Danh sách gia phả nay là trang chủ. Giữ query (ví dụ ?create=1). */
 function LegacyTreeListRedirect() {
   const { search } = useLocation();
   return <Navigate to={`/${search}`} replace />;
@@ -123,7 +115,6 @@ export function App() {
                     }
                   />
                   <Route path="/auth" element={<AuthPage />} />
-                  {/* Đường dẫn công khai cũ: nay xem ngay trên các trang của gia phả. */}
                   <Route path="/public/trees/:treeId" element={<PublicTreeRedirect />} />
                   <Route
                     path="/invitations/:invitationId"
@@ -181,7 +172,6 @@ export function App() {
                       </ProtectedRoute>
                     }
                   />
-                  {/* Đường dẫn cũ của trang Yêu cầu chỉnh sửa (thông báo, email). */}
                   <Route
                     path="/trees/:treeId/requests"
                     element={<LegacyChangeRequestsRedirect />}
@@ -190,7 +180,6 @@ export function App() {
                     path="/trees/:treeId/change-requests"
                     element={<LegacyChangeRequestsRedirect />}
                   />
-                  {/* Đường dẫn cũ của danh sách gia phả (link trong email, thông báo). */}
                   <Route path="/trees" element={<LegacyTreeListRedirect />} />
                   <Route
                     path="/trees/:treeId"
@@ -277,7 +266,6 @@ export function App() {
                       </TreeRoute>
                     }
                   />
-                  {/* Quản trị hệ thống: chỉ SystemRole ADMIN, người khác thấy 404. */}
                   <Route
                     path="/admin"
                     element={

@@ -6,12 +6,6 @@ import {
   type UtteranceLike,
 } from "./speech";
 
-/**
- * - `unsupported`: trình duyệt không có Web Speech API, ẩn mọi nút đọc.
- * - `no-voice`: có API nhưng máy không có giọng tiếng Việt, bấm nút thì hướng dẫn cài giọng.
- * - `ready`: đọc được. Danh sách giọng rỗng (Chrome Android hay trả rỗng) vẫn coi là đọc được,
- *   vì đặt `lang = "vi-VN"` thì trình duyệt tự chọn giọng.
- */
 export type SpeechStatus = "unsupported" | "no-voice" | "ready";
 
 export function useSpeech() {
@@ -25,7 +19,6 @@ export function useSpeech() {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const speakerRef = useRef<Speaker | null>(null);
 
-  // Chrome tải danh sách giọng bất đồng bộ, báo qua sự kiện voiceschanged.
   useEffect(() => {
     if (!synth) return;
     const update = () => setVoices(synth.getVoices());
@@ -34,7 +27,6 @@ export function useSpeech() {
     return () => synth.removeEventListener?.("voiceschanged", update);
   }, [synth]);
 
-  // Rời trang thì im lặng.
   useEffect(() => () => speakerRef.current?.stop(), []);
 
   const voice = useMemo(() => pickVietnameseVoice(voices), [voices]);
@@ -71,7 +63,6 @@ export function useSpeech() {
     [speaker, status, voice],
   );
 
-  /** Bấm nút Đọc của một câu trả lời: đang đọc câu đó thì dừng, không thì đọc. */
   const toggle = useCallback(
     (id: string, text: string) => {
       if (speakingId === id) stop();

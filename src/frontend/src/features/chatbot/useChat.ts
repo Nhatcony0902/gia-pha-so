@@ -14,7 +14,6 @@ import type { PreparedImage } from "./image";
 
 export { activeChoices, type ChatMessage } from "./history";
 
-/** Thứ gửi kèm câu hỏi: một ảnh, hoặc một tệp (PDF, Word, TXT). */
 export type ChatAttachment = PreparedImage | ChatImage | { file: ChatFile };
 
 const newId = () =>
@@ -22,10 +21,6 @@ const newId = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random()}`;
 
-/**
- * Ảnh nhỏ của ảnh đã gửi, theo id câu hỏi, giữ trong sessionStorage: máy chủ không lưu ảnh,
- * nhưng tải lại trang trong cùng tab vẫn thấy ảnh mình vừa gửi. Chỉ giữ vài ảnh gần nhất.
- */
 const THUMBNAILS_KEY = "chatbot:thumbnails";
 const MAX_THUMBNAILS = 20;
 
@@ -51,7 +46,6 @@ function saveThumbnail(questionId: string, dataUrl: string) {
       JSON.stringify(Object.fromEntries(entries.slice(-MAX_THUMBNAILS))),
     );
   } catch {
-    // sessionStorage bị chặn hoặc đầy: chỉ mất ảnh nhỏ khi tải lại trang
   }
 }
 
@@ -67,23 +61,15 @@ const messagesOf = (detail: ChatConversationDetail) => {
   return detail.messages.map((m) => fromStored(m, thumbnails[m.id]));
 };
 
-/**
- * Hội thoại với chatbot, lưu trên máy chủ (Task 6). Trang quyết định mở cuộc nào (`open`);
- * câu đầu tiên của cuộc mới thì máy chủ tạo cuộc trò chuyện. Ngữ cảnh do máy chủ tự lấy.
- */
 export function useChat(treeId: string, onFinished?: () => void) {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  /** Lần mở gần nhất: bấm liên tiếp hai cuộc thì bỏ kết quả của lần mở cũ. */
   const openRequestRef = useRef(0);
-  /** Cuộc trò chuyện đang mở, đọc trong `send` mà không phải dựng lại hàm. */
   const conversationRef = useRef<string | null>(null);
-  /** Ảnh đầy đủ theo id câu hỏi, chỉ trong bộ nhớ, để "Hỏi lại" gửi lại được ảnh. */
   const imagesRef = useRef(new Map<string, ChatImage>());
-  /** Tệp gửi kèm theo id câu hỏi, chỉ trong bộ nhớ (tải lại trang thì mất), để "Hỏi lại" gửi lại được. */
   const filesRef = useRef(new Map<string, ChatFile>());
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -93,10 +79,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
     setConversationId(id);
   }, []);
 
-  /**
-   * Mở một cuộc trò chuyện đã lưu. Đang trả lời thì không đổi (trả false). Lỗi (đã bị xóa, quá
-   * hạn) thì giữ nguyên màn hình hiện tại, ghi `loadError` và trả false.
-   */
   const open = useCallback(
     async (id: string) => {
       if (controllerRef.current) return false;
@@ -127,7 +109,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
     [treeId, openConversation],
   );
 
-  /** 👍 / 👎 cho một câu trả lời (bấm lại thì bỏ). Đổi ngay trên màn hình, lỗi thì trả lại như cũ. */
   const rate = useCallback(
     async (messageId: string, value: ChatFeedbackValue | null) => {
       const previous = messagesRef.current.find((m) => m.id === messageId)
@@ -147,8 +128,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
     [treeId],
   );
 
-  // Phiên chat (ChatSession) sống suốt lúc xem một gia phả: đóng bong bóng hay rời trang Hỏi đáp AI
-  // thì câu đang hỏi vẫn chạy tiếp. Chỉ hủy khi phiên bị bỏ (đổi gia phả, đăng xuất).
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   const streaming = messages.some((m) => m.status === "streaming");
@@ -158,12 +137,10 @@ export function useChat(treeId: string, onFinished?: () => void) {
       rawQuestion: string,
       attachment?: ChatAttachment | null,
       retryOf?: string,
-      /** Đang hỏi về một người/sự kiện (nút "Hỏi AI" trên trang đó). */
       about?: ChatAbout | null,
     ) => {
       const question = rawQuestion.trim();
       if (!question || controllerRef.current) return;
-      // Id tạm, đổi thành id trên máy chủ khi có sự kiện `start`.
       let questionId = newId();
       let answerId = newId();
       const file = attachment && "file" in attachment ? attachment.file : undefined;
@@ -293,7 +270,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
 
   const stop = useCallback(() => controllerRef.current?.abort(), []);
 
-  /** Bắt đầu cuộc trò chuyện mới. Cuộc cũ vẫn được lưu trên máy chủ. */
   const reset = useCallback(() => {
     controllerRef.current?.abort();
     openRequestRef.current++;
@@ -305,11 +281,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
     setMessages([]);
   }, [openConversation]);
 
-  /**
-   * Hỏi lại câu của một câu trả lời lỗi/đã dừng: bỏ cặp đó rồi gửi lại. Máy chủ cũng xóa cặp cũ
-   * (retryOf), nên lịch sử không có hai câu giống nhau. Trả "file-missing" (không gửi) khi câu hỏi
-   * có tệp mà tab không còn giữ tệp (đã tải lại trang): hỏi lại không có tệp sẽ ra câu trả lời khác.
-   */
   const retry = useCallback(
     (answerId: string): "sent" | "file-missing" | "not-found" => {
       const list = messagesRef.current;
@@ -329,7 +300,6 @@ export function useChat(treeId: string, onFinished?: () => void) {
       const remaining = list.filter((_, i) => i !== index && i !== index - 1);
       messagesRef.current = remaining;
       setMessages(remaining);
-      // Ảnh đầy đủ chỉ còn nếu chưa tải lại trang. Mất rồi thì gửi lại ảnh nhỏ: vẫn hơn là không có.
       const image =
         imagesRef.current.get(question.id) ??
         (question.image ? thumbnailImage(question.image) : null);

@@ -26,11 +26,6 @@ const LINKS: Array<[number, number]> = [
   [6, 11],
 ];
 
-/**
- * Hình trang trí: một cây gia phả cách điệu (tổ tiên ở trên, con cháu tỏa xuống).
- * tone "light" cho nền sáng (nét nâu mờ, nút kem); "dark" cho nền xanh đậm (nét và viền vàng rõ hơn,
- * nút cùng màu nền để không bị lẫn thành chấm xám).
- */
 export function FamilyTreeArt({
   className = "",
   tone = "light",

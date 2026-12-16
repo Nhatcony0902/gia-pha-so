@@ -3,7 +3,6 @@ import {
   solarToLunar,
 } from "@family-tree/shared-types/person";
 
-/** Một ngày dương lịch (theo giờ Việt Nam). */
 export interface Day {
   year: number;
   month: number;
@@ -12,7 +11,6 @@ export interface Day {
 
 const VN_OFFSET_MS = 7 * 3_600_000;
 
-/** Ngày và giờ hiện tại theo giờ Việt Nam. */
 export function vietnamNow(now: Date) {
   const local = new Date(now.getTime() + VN_OFFSET_MS);
   return {
@@ -25,17 +23,12 @@ export function vietnamNow(now: Date) {
   };
 }
 
-/** "2026-12-02", dùng trong khóa chống trùng. */
 export const dayKey = (day: Day) =>
   `${day.year}-${String(day.month).padStart(2, "0")}-${String(day.day).padStart(2, "0")}`;
 
 export const isLeapYear = (year: number) =>
   (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 
-/**
- * Hôm nay có phải sinh nhật không. Người sinh 29/2 được nhắc vào 28/2 ở năm không nhuận
- * (`shifted`), để nội dung nói rõ lý do.
- */
 export function birthdayToday(
   birth: { month: number; day: number },
   today: Day,
@@ -52,7 +45,6 @@ export function birthdayToday(
   return null;
 }
 
-/** Các cặp (tháng, ngày) sinh cần lấy từ DB cho hôm nay: thêm 29/2 khi hôm nay là 28/2 năm thường. */
 export function birthdaysToQuery(today: Day) {
   const days = [{ birthMonth: today.month, birthDay: today.day }];
   if (today.month === 2 && today.day === 28 && !isLeapYear(today.year))
@@ -60,11 +52,6 @@ export function birthdaysToQuery(today: Day) {
   return days;
 }
 
-/**
- * Hôm nay có phải ngày giỗ không. Dùng đúng quy tắc của trang tổng quan (`anniversaryInYear`):
- * giỗ làm vào tháng thường kể cả khi mất vào tháng nhuận; giỗ mùng 30 gặp tháng thiếu thì làm
- * vào ngày 29 (`shifted`, để nội dung nói rõ). `lunarYear` là năm âm lịch của lần giỗ này.
- */
 export function anniversaryToday(
   lunar: { day: number; month: number },
   today: Day,

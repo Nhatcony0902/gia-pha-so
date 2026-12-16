@@ -1,11 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-/**
- * Tiêu đề một thẻ hoặc một mục trong trang có cột trái (Yêu cầu chỉnh sửa, Phân quyền). Cùng
- * kiểu với tiêu đề thẻ trang Tổng quan (`CardHeader`): biểu tượng không nền màu nhấn, tên thẻ,
- * dòng phụ; thêm số lượng và nút thao tác bên phải.
- */
 export function SectionHeading({
   Icon,
   title,

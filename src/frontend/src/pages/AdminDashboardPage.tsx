@@ -32,17 +32,10 @@ const KIND_COLORS: Record<string, string> = {
   LINK: CHART_COLORS.muted,
 };
 
-/** Thẻ số giãn đều cho kín bề ngang (auto-fit gộp các cột trống, auto-fill thì để trống). */
 const cardGridClass = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3";
-/** Lưới một cột không nở theo nội dung (mặc định cột lưới rộng bằng phần tử con dài nhất). */
 const singleColumnClass = "grid-cols-[minmax(0,1fr)]";
-/** Bề rộng tối thiểu của thẻ biểu đồ tròn (vòng + chú thích "Tài liệu (643)  610 MB  42%"). */
 const DONUT_MIN_WIDTH = 260;
 
-/**
- * Trang Tổng quan: thẻ số cho con số đơn lẻ, biểu đồ tròn cho cơ cấu (tài khoản, gia phả, dung
- * lượng), biểu đồ cột cho xu hướng 30 ngày. Chỉ số lượng và dung lượng, không có nội dung.
- */
 export function AdminDashboardPage() {
   const stats = useQuery({ queryKey: adminKeys.stats(), queryFn: getAdminStats });
   const data = stats.data;
@@ -136,7 +129,6 @@ function Dashboard({ data }: { data: AdminStats }) {
           centerValue={formatBytes(data.assets.bytes)}
           centerLabel={`${formatNumber(data.assets.count)} tư liệu`}
           format={formatBytes}
-          // Đủ 4 loại; liên kết không tốn dung lượng nên luôn 0 B, 0% và không có trên vòng.
           segments={data.assetsByKind.map((row) => ({
             key: row.kind,
             label: `${KIND_LABELS[row.kind]} (${formatNumber(row.count)})`,
@@ -151,7 +143,6 @@ function Dashboard({ data }: { data: AdminStats }) {
   );
 }
 
-/** Biểu đồ theo thời gian: một ô chọn khoảng thời gian dùng chung cho cả bốn biểu đồ. */
 function Trends() {
   const [range, setRange] = useState<AdminTrendRange>("30d");
   const trends = useQuery({
@@ -161,8 +152,6 @@ function Trends() {
   });
   const data = trends.data;
   const rangeText = TREND_RANGE_OPTIONS.find((option) => option.value === range)!.description;
-  // Một bề rộng tối thiểu chung cho bốn biểu đồ (cùng số cột): theo nhãn trục và số dài nhất trên
-  // cột. Không đủ chỗ cho hai biểu đồ một hàng thì lưới tự xuống một biểu đồ một hàng.
   const plotMinWidth = data
     ? timePlotMinWidth(
         data.buckets,

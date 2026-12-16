@@ -6,7 +6,13 @@ import type {
   DraftItemChange,
   DraftOpStatus,
 } from "@family-tree/shared-types";
-import { placeInBirthSequence, placeInMarriageSequence } from "@family-tree/shared-types/person";
+import {
+  normalizeFamilyOrders,
+  placeInBirthSequence,
+  placeInMarriageSequence,
+  type OrderPerson,
+  type PartialDate,
+} from "@family-tree/shared-types/person";
 import { TreeGraph } from "../access/tree-graph.js";
 import { DEFAULT_PRIVATE_FIELDS } from "../access/person-privacy.js";
 import {
@@ -31,35 +37,22 @@ import {
   type RelationshipChanges,
 } from "./ops.js";
 
-/**
- * Bản nháp chồng lên cây, hàm thuần: áp từng thao tác lên bản sao của cây hiện tại, đánh dấu
- * người và quan hệ Mới / Đã sửa / Sẽ xóa, và xét từng thao tác còn áp dụng được không.
- *
- * Ở đây chỉ phát hiện những gì nhìn được từ dữ liệu cây: người hay quan hệ đã mất, quan hệ đã có,
- * kết quả xóa đã khác, người khác đã đổi cùng trường. Quyền và quy tắc gia phả do bước chạy thử
- * trong giao dịch kiểm tra (truyền vào qua `stale`).
- */
-
 export type OverlayPerson = ProfileShape & { id: string; code: number | null };
 
 export type BaseTree = {
   persons: Map<string, OverlayPerson>;
   edges: Map<string, EdgeShape>;
-  /** Người đã liên kết tài khoản ngay trong gia phả này: không xóa được. */
   mappedHere: ReadonlySet<string>;
 };
 
 export type OverlayResult = {
-  /** Người và quan hệ sau khi áp bản nháp (không gồm những người, quan hệ sẽ xóa). */
   persons: Map<string, OverlayPerson>;
   edges: Map<string, EdgeShape>;
-  /** Người và quan hệ đang có trong cây mà bản nháp sẽ xóa. */
   removedPersons: Map<string, OverlayPerson>;
   removedEdges: Map<string, EdgeShape>;
   changes: DraftChanges;
 };
 
-/** Lỗi phát hiện khi chạy thử (quyền, quy tắc, ràng buộc DB), theo id thao tác. */
 export type ExternalStale = Map<string, { reason: string; message: string }>;
 
 const MESSAGES: Record<string, string> = {
@@ -89,7 +82,6 @@ const graphOf = (persons: Map<string, unknown>, edges: Map<string, EdgeShape>) =
 
 const sortedIds = (pieces: Set<string>[]) => pieces.flatMap((piece) => [...piece]).sort();
 
-/** Các cạnh tạo cùng người mới, như "Thêm thành viên" (con, bố/mẹ, vợ/chồng của người làm mốc). */
 export function personCreateEdges(ref: string, person: DraftPersonInput): EdgeShape[] {
   const relation = person.relation;
   if (!relation) return [];
@@ -167,10 +159,6 @@ export function applyOps(
       personChanges.set(id, { mark: "REMOVED", fields: [] });
     }
   };
-  /**
-   * Như khi ghi vào cây (reconcileChildOrder): chọn "con thứ N" thì người con đang giữ số N và các
-   * em lùi một số, cả dãy liền nhau từ 1. Số ngoài khoảng thì để bước chạy thử báo lỗi.
-   */
   const placeChild = (childId: string, order: number | null | undefined) => {
     if (order === null || order === undefined) return;
     const all = [...edges.values()];
@@ -196,7 +184,6 @@ export function applyOps(
       }
     }
   };
-  /** Như makeRoomForMarriage: chọn lần kết hôn đã có cặp khác thì các cặp từ đó lùi một số. */
   const placeSpouse = (personId: string, partnerId: string, order: number | null | undefined) => {
     if (order === null || order === undefined) return;
     const all = [...edges.values()];
@@ -218,7 +205,6 @@ export function applyOps(
       });
     }
   };
-  /** Lý do một id người không dùng được (null nếu dùng được). */
   const missing = (id: string | null | undefined, reason: string) => {
     if (!id) return null;
     if (isDraftId(id) && failedRefs.has(refOfDraftId(id))) return "DEPENDS_ON_FAILED";
@@ -485,6 +471,31 @@ export function applyOps(
     }
   }
 
+  const orderPersons = new Map<string, OrderPerson>(
+    [...persons].map(([id, person]) => [
+      id,
+      {
+        fullName: typeof person.fullName === "string" ? person.fullName : null,
+        birthDate: (person.birthDate ?? null) as PartialDate | null,
+      },
+    ]),
+  );
+  for (const update of normalizeFamilyOrders([...edges.values()], orderPersons)) {
+    const edge = edges.get(update.id)!;
+    edge[update.field] = update.value;
+    if (isDraftId(edge.id)) continue;
+    const change = edgeChanges.get(edge.id);
+    const fields = new Set(change?.fields ?? []);
+    if (base.edges.get(edge.id)?.[update.field] === update.value) {
+      fields.delete(update.field);
+      if (change?.mark === "MODIFIED" && !fields.size) edgeChanges.delete(edge.id);
+      else if (change) edgeChanges.set(edge.id, { ...change, fields: [...fields] });
+    } else {
+      fields.add(update.field);
+      edgeChanges.set(edge.id, { mark: change?.mark ?? "MODIFIED", fields: [...fields] });
+    }
+  }
+
   return {
     persons,
     edges,
@@ -498,9 +509,6 @@ export function applyOps(
   };
 }
 
-// ── Soạn bản nháp ──────────────────────────────────────────────────────
-
-/** Một thao tác người dùng vừa làm trên giao diện (chưa có giá trị gốc, chưa gộp). */
 export type DraftIntent =
   | { kind: "PERSON_CREATE"; person: DraftPersonInput }
   | { kind: "PERSON_UPDATE"; personId: string; changes: ProfileChanges }
@@ -512,25 +520,13 @@ export type DraftIntent =
 const composeError = (code: string, message: string) =>
   new BadRequestException({ code, message });
 
-/**
- * Thêm một thao tác vào bản nháp và gộp với các thao tác đã có:
- * - Sửa người mới (hoặc quan hệ mới) thì sửa luôn thao tác tạo; xóa thì bỏ thao tác tạo và
- *   mọi thao tác dựa trên người mới đó.
- * - Sửa lại cùng một người (hoặc quan hệ) chỉ giữ một thao tác; giá trị gốc là lúc sửa lần đầu.
- *   Sửa về đúng giá trị đang có trong cây thì bỏ trường đó.
- * - Xóa người hay quan hệ thì bỏ các thao tác sửa nó trước đó.
- * `base` là cây hiện tại (chưa có bản nháp). Trả về danh sách thao tác mới và id của người hay
- * quan hệ vừa tạo (nếu có).
- */
 export function composeOp<T extends DraftOp>(
   ops: T[],
   intent: DraftIntent,
   context: {
     base: BaseTree;
     newRef: () => string;
-    /** Tạo thao tác mới (gán id, seq). */
     make: (body: DraftOpBody) => T;
-    /** Thay nội dung một thao tác cũ, giữ id. */
     replace: (op: T, body: DraftOpBody) => T;
   },
 ): { ops: T[]; createdId: string | null } {
@@ -579,7 +575,6 @@ export function composeOp<T extends DraftOp>(
       const opBase: Record<string, unknown> = { ...(previous?.base ?? {}) };
       for (const field of Object.keys(normalized))
         if (!(field in opBase)) opBase[field] = current[field as keyof ProfileShape] ?? null;
-      // Trường sửa về đúng giá trị gốc lúc soạn thì không còn là thay đổi.
       for (const field of Object.keys(normalized))
         if (sameValue(normalized[field], opBase[field])) {
           delete normalized[field];
@@ -604,7 +599,6 @@ export function composeOp<T extends DraftOp>(
           ops: withoutOps(ops, new Set([createOf(intent.personId)!])),
           createdId: null,
         };
-      // Bỏ các thao tác sửa người này và các quan hệ mới nối với người này (sẽ mất cùng).
       const dropped = new Set(
         ops.filter(
           (op) =>
@@ -647,7 +641,6 @@ export function composeOp<T extends DraftOp>(
           const relationship = { ...create.relationship, ...intent.changes } as DraftRelationshipInput;
           return { ops: swap(create, { kind: "REL_CREATE", ref: create.ref, relationship }), createdId: null };
         }
-        // Quan hệ tạo cùng người mới: chỉ đổi được thuộc tính, không đổi người trong quan hệ.
         const create2 = create as Extract<T, { kind: "PERSON_CREATE" }>;
         const changes = intent.changes as Record<string, unknown>;
         if (

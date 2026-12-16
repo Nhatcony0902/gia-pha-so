@@ -6,24 +6,16 @@ export type RowMenuItem = {
   label: string;
   onClick: () => void;
   disabled?: boolean;
-  /** Gợi ý khi rê chuột, ví dụ lý do bị khóa. */
   title?: string;
-  /** Thao tác xóa: chữ đỏ. */
   danger?: boolean;
 };
 
-/** Nút ba chấm: không nền, rê chuột chỉ đậm màu biểu tượng. */
 const buttonClass =
   "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";
 
 const itemClass =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-sm font-semibold text-ink-soft transition-colors hover:not-disabled:bg-surface-hover hover:not-disabled:text-ink disabled:cursor-not-allowed disabled:opacity-45";
 
-/**
- * Nút ba chấm dọc ở cuối một dòng trong danh sách, bấm mở menu thao tác. Dòng cha cần có
- * `group relative` (menu canh theo dòng, nút hiện khi rê chuột vào dòng). Màn hình cảm ứng luôn hiện.
- * Bấm ra ngoài hoặc nhấn Esc thì đóng.
- */
 export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);

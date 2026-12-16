@@ -2,11 +2,6 @@ import "dotenv/config";
 import { GoogleGenAI } from "@google/genai";
 import { geminiConfig } from "../gemini.js";
 
-/**
- * `npm run ai:models`: liệt kê các model Gemini mà GEMINI_API_KEY gọi được, kèm mã API để đặt vào
- * GEMINI_CHAT_MODEL / GEMINI_CHAT_FALLBACK_MODEL / GEMINI_EXTRACT_MODEL. Không in key ra màn hình.
- * Hạn mức (RPM, RPD) không có trong API này: xem ở trang Rate limits của Google AI Studio.
- */
 async function main() {
   const config = geminiConfig();
   const client = new GoogleGenAI({

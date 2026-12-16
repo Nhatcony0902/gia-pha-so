@@ -42,10 +42,8 @@ function NavItem({
   to: string;
   label: string;
   Icon: LucideIcon;
-  /** Ghi đè trạng thái đang chọn (mục của gia phả xét theo trang, không theo đường dẫn chính xác). */
   active?: boolean;
   end?: boolean;
-  /** Số yêu cầu chờ duyệt, hiện như số thông báo chưa đọc (0 thì không hiện). */
   count?: number;
   collapsed: boolean;
   onNavigate?: () => void;
@@ -77,11 +75,6 @@ function NavItem({
   );
 }
 
-/**
- * Trưởng họ: số bản nháp và số yêu cầu phân quyền đang chờ mình duyệt, hiện cạnh mục Yêu cầu
- * chỉnh sửa và Phân quyền. Dùng chung cache với hai trang đó; tải lại mỗi phút như
- * thông báo.
- */
 function usePendingCounts(treeId: string | null, isOwner: boolean): Record<string, number> {
   const enabled = Boolean(treeId) && isOwner;
   const changes = useQuery({
@@ -113,7 +106,6 @@ function GroupTitle({ children, collapsed }: { children: string; collapsed: bool
   );
 }
 
-/** Nội dung sidebar, dùng chung cho sidebar desktop và ngăn kéo trên điện thoại. */
 function SidebarContent({
   collapsed,
   variant,
@@ -197,7 +189,6 @@ function SidebarContent({
           <>
             <GroupTitle collapsed={collapsed}>Gia phả</GroupTitle>
             {treeNavItems
-              // Gia phả công khai mà mình không phải thành viên: chỉ các trang xem.
               .filter((item) => !publicOnly || item.public)
               .filter((item) => !item.delegateOnly || Boolean(active.tree?.canDelegate))
               .filter((item) => !item.ownerOnly || active.tree?.myRole === "OWNER")
@@ -215,7 +206,6 @@ function SidebarContent({
               ))}
           </>
         )}
-        {/* Khách chưa đăng nhập (xem gia phả công khai) không có trang cá nhân, cài đặt. */}
         {user && (
           <>
             <GroupTitle collapsed={collapsed}>Chung</GroupTitle>
@@ -275,7 +265,6 @@ function SidebarContent({
   );
 }
 
-/** Cuối sidebar của khách: đăng nhập (quay lại đúng trang đang xem) hoặc đăng ký. */
 function GuestActions({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const location = useLocation();
   const returnTo = encodeURIComponent(location.pathname + location.search);
@@ -306,7 +295,6 @@ function GuestActions({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
   );
 }
 
-/** Sidebar trái cố định trên desktop (từ 901px), thu gọn được. */
 export function DesktopSidebar({
   collapsed,
   onToggle,
@@ -323,7 +311,6 @@ export function DesktopSidebar({
   );
 }
 
-/** Thanh trên và ngăn kéo menu cho màn hình hẹp (đến 900px). */
 export function MobileNavigation() {
   const [open, setOpen] = useState(false);
   const location = useLocation();

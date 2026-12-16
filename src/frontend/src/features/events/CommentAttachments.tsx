@@ -8,7 +8,6 @@ import { createPortal } from "react-dom";
 import { documentIcon, fileSize } from "../archive/asset-utils";
 import { uploadCommentFile } from "./api";
 
-/** Số tệp tối đa của một bình luận (backend cũng giới hạn 10). */
 export const COMMENT_MAX_FILES = 10;
 const MAX_BYTES = 25 * 1024 * 1024;
 export const COMMENT_FILE_ACCEPT =
@@ -22,16 +21,11 @@ export type PendingFile = {
   key: string;
   file: File;
   kind: EventCommentAttachmentInput["kind"];
-  /** Ảnh xem trước (object URL) khi là ảnh. */
   previewUrl: string | null;
   status: "uploading" | "done" | "error";
   uploaded: EventCommentAttachmentInput | null;
 };
 
-/**
- * Tệp đang đính kèm vào một ô bình luận: tải lên Cloudinary ngay khi chọn hoặc dán, để lúc gửi
- * chỉ còn gửi thông tin tệp. Bỏ tệp hoặc đóng ô thì hủy lượt tải đang chạy.
- */
 export function useCommentUploads(
   treeId: string,
   eventId: string,
@@ -113,7 +107,6 @@ export function useCommentUploads(
     patch(key, { status: "uploading" });
     start(item);
   };
-  /** Sau khi gửi: bỏ danh sách (file đã thuộc bình luận nên không hủy gì). */
   const clear = () => {
     itemsRef.current.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
     setItems([]);
@@ -139,7 +132,6 @@ export function useCommentUploads(
   };
 }
 
-/** Tệp đang đính kèm trong ô viết: ảnh thu nhỏ hoặc thẻ tệp, có nút bỏ và trạng thái tải. */
 export function PendingAttachments({
   items,
   onRemove,
@@ -206,7 +198,6 @@ export function PendingAttachments({
   );
 }
 
-/** Xem ảnh, video của một bình luận toàn màn hình; mũi tên trái phải để chuyển, Esc để đóng. */
 function MediaLightbox({
   items,
   index,
@@ -279,7 +270,6 @@ function MediaLightbox({
   );
 }
 
-/** Tệp đính kèm của một bình luận: ảnh, video thu nhỏ (bấm để xem) và thẻ tệp (bấm để mở). */
 export function CommentAttachmentList({ attachments }: { attachments: EventCommentAttachment[] }) {
   const [open, setOpen] = useState<number | null>(null);
   if (!attachments.length) return null;

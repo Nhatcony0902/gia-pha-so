@@ -51,6 +51,15 @@ describe("dựng prompt viết giúp", () => {
     assert.match(prompt.userText, /Việc cần làm: Viết bản nháp mới/);
   });
 
+  it("có dữ liệu gia phả thì thêm nguồn và quy tắc 7; không có thì không", () => {
+    const request = { field: "biography" as const, action: "draft" as const, text: "" };
+    const withFacts = buildAssistPrompt(request, ["Thuộc đời thứ 2 của Lê Đình."]);
+    assert.match(withFacts.systemInstruction, /"Thông tin trên trang", "Dữ liệu gia phả", "Nội dung hiện có"/);
+    assert.match(withFacts.systemInstruction, /7\. "Dữ liệu gia phả" là thông tin chắc chắn/);
+    const withoutFacts = buildAssistPrompt({ ...request, instruction: "viết ngắn" });
+    assert.doesNotMatch(withoutFacts.systemInstruction, /Dữ liệu gia phả/);
+  });
+
   it("nội dung và yêu cầu của người dùng nằm trong khối dữ liệu, không đóng khối được", () => {
     const prompt = buildAssistPrompt({
       field: "eventDescription",
@@ -92,6 +101,8 @@ describe("làm sạch kết quả", () => {
 
   it("giữ ngoặc kép bên trong câu", () => {
     assert.equal(cleanAssistOutput('Cụ hay nói "sống để dạy con".', 1000), 'Cụ hay nói "sống để dạy con".');
+    const quotedEnds = '"Sống để dạy con" là câu cụ hay nói, "đừng quên gốc"';
+    assert.equal(cleanAssistOutput(quotedEnds, 1000), quotedEnds);
   });
 
   it("dài quá nhiều thì cắt ở cuối câu", () => {
@@ -115,7 +126,6 @@ const failing = (status: number): ChatModel => ({
   },
 });
 
-/** Quyền giả trên cây mẫu: trưởng họ hay không, sửa được những hồ sơ nào. */
 type FakeAccess = { isOwner?: boolean; editable?: string[] };
 
 function serviceWith(model: ChatModel, fake: FakeAccess = {}) {
@@ -143,7 +153,6 @@ function serviceWith(model: ChatModel, fake: FakeAccess = {}) {
       };
     },
   };
-  // Thay phần đọc gia phả (cần DB) bằng cây mẫu.
   class TestService extends AssistService {
     protected override async treeData(): Promise<AssistTreeData> {
       calls.loads++;

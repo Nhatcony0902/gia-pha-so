@@ -1,17 +1,3 @@
-/**
- * Sự kiện và cuốn gia phả PDF bổ sung, đủ mọi trường hợp để test dòng thời gian, chi tiết sự
- * kiện, khách mời, nhắc sự kiện và danh sách cuốn gia phả. Chạy sau content.ts.
- * - Sự kiện: đủ 7 loại, ở họ Phạm, họ Trần, họ Đặng, họ Vũ (bị khóa), Hoàng gia Anh và cây lớn
- *   họ Hoàng (hơn 60 sự kiện sinh tự động). Có sự kiện đang diễn ra nhiều ngày, vừa kết thúc,
- *   sắp bắt đầu sau 30 phút, qua nửa đêm, kéo dài 2 tuần, cả ngày, rất xa, rất cũ (1936),
- *   tiêu đề / mô tả / địa điểm dài đúng giới hạn, tên có thẻ HTML, khách đủ trạng thái.
- * - Ngày giỗ tính đúng theo âm lịch (lần giỗ kế tiếp hoặc vừa qua so với lúc chạy seed).
- * - Tư liệu của sự kiện (ảnh, PDF), tư liệu kho gắn sự kiện, thông báo cho khách và người tạo.
- * - Cuốn gia phả PDF ở 6 gia phả, đủ khổ giấy, hướng sơ đồ, số đời, thứ tự phần, người tạo đã
- *   xóa tài khoản, tên dài 150 ký tự. File giả như content.ts: hiện trong danh sách, không tải được.
- * Không thêm gì vào Cây mẫu A, B, C (bộ test case). Họ Lê Đình: xem le-dinh-content.ts.
- * Không gửi thông báo mới cho truongho.tran@example.com (tài liệu ghi đúng 27 thông báo).
- */
 import {
   anniversaryInYear,
   lunarToSolar,
@@ -40,13 +26,9 @@ import { buildLargeTree, HOANG } from "./large-tree.js";
 import { DANG, PHAM, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
-// ── Ngày tháng ──────────────────────────────────────────────────────────────
-
-/** Ngày giờ theo giờ máy chạy seed (như atDay). */
 export const at = (year: number, month: number, day: number, hour = 9, minute = 0) =>
   new Date(year, month - 1, day, hour, minute, 0, 0);
 
-/** Ngày dương của ngày giỗ `day/month` âm lịch trong năm âm `lunarYear`. */
 export const lunarDay = (lunarYear: number, day: number, month: number, hour = 9, minute = 0) => {
   const solar = anniversaryInYear(day, month, lunarYear);
   return at(solar.year, solar.month, solar.day, hour, minute);
@@ -55,7 +37,6 @@ export const lunarDay = (lunarYear: number, day: number, month: number, hour = 9
 const lunarYearOf = (date: Date) =>
   solarToLunar(date.getDate(), date.getMonth() + 1, date.getFullYear()).year;
 
-/** Lần giỗ `day/month` âm lịch kế tiếp, cách lúc chạy seed ít nhất `minDays` ngày. */
 export function nextLunar(now: Date, day: number, month: number, hour = 9, minDays = 1) {
   const year = lunarYearOf(now);
   for (const lunarYear of [year - 1, year, year + 1, year + 2]) {
@@ -65,7 +46,6 @@ export function nextLunar(now: Date, day: number, month: number, hour = 9, minDa
   throw new Error(`Seed: không tìm được ngày ${day}/${month} âm lịch kế tiếp`);
 }
 
-/** Lần giỗ `day/month` âm lịch gần nhất đã qua (trước lúc chạy seed ít nhất `minDays` ngày). */
 function lastLunar(now: Date, day: number, month: number, hour = 9, minDays = 1) {
   const year = lunarYearOf(now);
   for (const lunarYear of [year + 1, year, year - 1, year - 2]) {
@@ -75,7 +55,6 @@ function lastLunar(now: Date, day: number, month: number, hour = 9, minDays = 1)
   throw new Error(`Seed: không tìm được ngày ${day}/${month} âm lịch đã qua`);
 }
 
-/** Ngày `day/month` dương lịch kế tiếp, cách lúc chạy seed ít nhất `minDays` ngày. */
 export function nextSolar(now: Date, month: number, day: number, hour = 9, minDays = 1) {
   for (const year of [now.getFullYear(), now.getFullYear() + 1]) {
     const value = at(year, month, day, hour);
@@ -84,7 +63,6 @@ export function nextSolar(now: Date, month: number, day: number, hour = 9, minDa
   return at(now.getFullYear() + 2, month, day, hour);
 }
 
-/** Mùng 1 Tết của năm âm lịch `lunarYear` (dương lịch, 0 giờ). */
 export function tetOf(lunarYear: number) {
   const solar = lunarToSolar({ day: 1, month: 1, year: lunarYear, leap: false })!;
   return at(solar.year, solar.month, solar.day, 0);
@@ -92,10 +70,8 @@ export function tetOf(lunarYear: number) {
 
 const STEMS = ["Canh", "Tân", "Nhâm", "Quý", "Giáp", "Ất", "Bính", "Đinh", "Mậu", "Kỷ"];
 const BRANCHES = ["Thân", "Dậu", "Tuất", "Hợi", "Tý", "Sửu", "Dần", "Mão", "Thìn", "Tỵ", "Ngọ", "Mùi"];
-/** Tên năm âm lịch: 2026 → "Bính Ngọ". */
 export const canChi = (year: number) => `${STEMS[year % 10]} ${BRANCHES[year % 12]}`;
 
-/** Chủ nhật đầu tiên / cuối cùng của tháng. */
 function firstSunday(year: number, month: number, hour: number, minute = 0) {
   const value = at(year, month, 1, hour, minute);
   value.setDate(1 + ((7 - value.getDay()) % 7));
@@ -107,7 +83,6 @@ function lastSunday(year: number, month: number, hour: number) {
   return value;
 }
 
-/** Chuỗi dài đúng `length` ký tự (lặp lại `text`), để test giới hạn độ dài trên giao diện. */
 function fit(text: string, length: number, separator = " ") {
   let value = text;
   while (value.length < length) value += separator + text;
@@ -115,16 +90,11 @@ function fit(text: string, length: number, separator = " ") {
   return value + ".".repeat(length - value.length);
 }
 
-// ── Khách mời ───────────────────────────────────────────────────────────────
-
 type GuestStatus = "PENDING" | "ACCEPTED" | "DECLINED";
 type GuestSeed = { email: string; status: GuestStatus; invitedDaysAgo?: number };
-/** Sự kiện trước khi tra id tài khoản của khách theo email. */
 type EventDraft = Omit<EventSeed, "guests"> & { guests?: GuestSeed[] };
 
 const guest = (email: string, status: GuestStatus, invitedDaysAgo = 2): GuestSeed => ({ email, status, invitedDaysAgo });
-
-// ── Họ Phạm – Đông Ngạc ─────────────────────────────────────────────────────
 
 export const MORE_EVENTS = {
   phamGioBaDuyen: "seed-ev-pham-gio-ba-duyen",
@@ -202,7 +172,6 @@ function phamEvents(now: Date): EventDraft[] {
         guest("diep.pham@example.com", "PENDING", 3),
         guest("hung.tran@example.com", "ACCEPTED", 3),
         guest("google.matkhau@example.com", "PENDING", 3),
-        // Email chưa có tài khoản.
         guest("chau.ngoai@example.com", "PENDING", 3),
         guest("lam.hoasi@example.com", "PENDING", 1),
       ],
@@ -243,7 +212,6 @@ function phamEvents(now: Date): EventDraft[] {
       createdById: U.phamOwner,
     },
     {
-      // Qua nửa đêm, sang ngày và sang năm âm lịch mới.
       id: E.phamGiaoThua,
       treeId: PHAM.id,
       title: `Đón giao thừa Tết ${canChi(2026)} tại nhà thờ họ`,
@@ -256,7 +224,6 @@ function phamEvents(now: Date): EventDraft[] {
       createdById: U.phamKhanh,
     },
     {
-      // Sự kiện rất cũ, không có giờ kết thúc.
       id: E.phamCuoiCuTien,
       treeId: PHAM.id,
       title: "Lễ cưới cụ Phạm Quang Tiến và cụ Ngô Thị Duyên",
@@ -302,7 +269,6 @@ function phamEvents(now: Date): EventDraft[] {
       createdById: U.phamKhanh,
     },
     {
-      // Đang diễn ra, kéo dài 3 ngày.
       id: E.phamTraiVeNguon,
       treeId: PHAM.id,
       title: "Trại đông về nguồn cho con cháu",
@@ -320,7 +286,6 @@ function phamEvents(now: Date): EventDraft[] {
       ],
     },
     {
-      // Vừa kết thúc 30 phút trước khi chạy seed. Địa điểm là đường dẫn.
       id: E.phamVuaKetThuc,
       treeId: PHAM.id,
       title: "Họp ban khuyến học: chốt danh sách khen thưởng",
@@ -332,7 +297,6 @@ function phamEvents(now: Date): EventDraft[] {
       guests: [guest("khanh.pham@example.com", "ACCEPTED", 2)],
     },
     {
-      // Bắt đầu 30 phút sau khi chạy seed: ứng dụng tự gửi nhắc cho khách đã nhận lời.
       id: E.phamSapBatDau,
       treeId: PHAM.id,
       title: "Gọi điện thống nhất thực đơn giỗ cụ bà Duyên",
@@ -345,7 +309,6 @@ function phamEvents(now: Date): EventDraft[] {
       guests: [guest("truongho.pham@example.com", "ACCEPTED", 1), guest("diep.pham@example.com", "PENDING", 1)],
     },
     {
-      // Chỉ có tên, ảnh bìa và giờ bắt đầu.
       id: E.phamThamBaLanh,
       treeId: PHAM.id,
       title: "Thăm hỏi sức khỏe bà Trịnh Thị Lành",
@@ -373,7 +336,6 @@ function phamEvents(now: Date): EventDraft[] {
       ],
     },
     {
-      // Mọi khách đều từ chối, qua đêm.
       id: E.phamDaNgoai,
       treeId: PHAM.id,
       title: "Dã ngoại cuối tuần ở Ba Vì",
@@ -389,7 +351,6 @@ function phamEvents(now: Date): EventDraft[] {
       ],
     },
     {
-      // Kéo dài 2 tuần.
       id: E.phamTrienLam,
       treeId: PHAM.id,
       title: "Triển lãm ảnh tư liệu \"Đông Ngạc – làng khoa bảng\"",
@@ -402,7 +363,6 @@ function phamEvents(now: Date): EventDraft[] {
       createdById: U.phamOwner,
     },
     {
-      // Rất xa (gần một năm sau), mô tả nhiều đoạn.
       id: E.phamDaiLe,
       treeId: PHAM.id,
       title: "Đại lễ kỷ niệm 400 năm thủy tổ họ Phạm về làng Đông Ngạc",
@@ -433,7 +393,6 @@ function phamEvents(now: Date): EventDraft[] {
       guests: [guest("khanh.pham@example.com", "PENDING", 1)],
     },
     {
-      // Cả ngày: 0:00 đến 23:59.
       id: E.phamBanhChung,
       treeId: PHAM.id,
       title: "Ngày hội gói bánh chưng đón Tết",
@@ -447,14 +406,11 @@ function phamEvents(now: Date): EventDraft[] {
   ];
 }
 
-// ── Họ Trần – Kim Sơn ───────────────────────────────────────────────────────
-
 function tranEvents(now: Date): EventDraft[] {
   const birthday = nextSolar(now, 9, 15, 17);
   const gioOngTu = nextLunar(now, 20, 12, 10);
   return [
     {
-      // Thành viên (anh Hưng) tạo, khách đủ trạng thái, có cả khách đang bị khóa tài khoản.
       id: E.tranGioBaGai,
       treeId: TRAN.id,
       title: "Giỗ bà Nguyễn Thị Gái",
@@ -556,7 +512,6 @@ function tranEvents(now: Date): EventDraft[] {
       guests: [guest("my.tran@example.com", "PENDING", 1), guest("hong.tran@example.com", "ACCEPTED", 1)],
     },
     {
-      // Vừa kết thúc 1 giờ trước khi chạy seed.
       id: E.tranHopTrucTuyen,
       treeId: TRAN.id,
       title: "Họp ban liên lạc chi họ Trần (trực tuyến)",
@@ -571,8 +526,6 @@ function tranEvents(now: Date): EventDraft[] {
   ];
 }
 
-// ── Họ Đặng (dữ liệu khó), họ Vũ (bị khóa) ──────────────────────────────────
-
 function dangVuEvents(now: Date): EventDraft[] {
   const agenda = [
     "Phần 1: Khai mạc, giới thiệu đại biểu các chi họ Đặng ở Thanh Liêm, Phủ Lý, Hà Nội và TP. Hồ Chí Minh.",
@@ -586,7 +539,6 @@ function dangVuEvents(now: Date): EventDraft[] {
   const gioCuBay = nextLunar(now, 15, 8, 9);
   return [
     {
-      // Tên, mô tả, địa điểm có thẻ HTML và ký tự đặc biệt: phải hiện đúng dạng chữ, không chạy mã.
       id: E.dangHtml,
       treeId: DANG.id,
       title: "Họp <script>alert(\"xss\")</script> chi <b>Nhất</b> & \"Song Phúc\" 'Út'",
@@ -598,7 +550,6 @@ function dangVuEvents(now: Date): EventDraft[] {
       createdById: U.dangOwner,
     },
     {
-      // Tiêu đề 200, mô tả 5000, địa điểm 500 ký tự: đúng giới hạn tối đa của giao diện.
       id: E.dangDaiHoi,
       treeId: DANG.id,
       title: fit(
@@ -636,7 +587,6 @@ function dangVuEvents(now: Date): EventDraft[] {
       createdById: U.dangOwner,
     },
     {
-      // Gia phả bị khóa: không ai mở được sự kiện này.
       id: E.vuGioCuBay,
       treeId: VU.id,
       title: "Giỗ cụ Vũ Văn Bảy",
@@ -660,8 +610,6 @@ function dangVuEvents(now: Date): EventDraft[] {
     },
   ];
 }
-
-// ── Hoàng gia Anh ───────────────────────────────────────────────────────────
 
 function royalEvents(now: Date, adminId: string): EventDraft[] {
   const christmas = nextSolar(now, 12, 25, 11);
@@ -750,13 +698,10 @@ function royalEvents(now: Date, adminId: string): EventDraft[] {
   ];
 }
 
-// ── Cây lớn họ Hoàng: sự kiện sinh tự động ──────────────────────────────────
-
 const HOANG_HALL = "Nhà thờ họ Hoàng, làng Hành Thiện, Xuân Trường, Nam Định";
 const HOANG_YEARS = Array.from({ length: 9 }, (_, index) => 2018 + index);
 const LONGEVITY_AGES = new Set([70, 75, 80, 85, 90, 95, 100]);
 
-/** Hơn 60 sự kiện cho cây 300 người: giỗ đúng ngày âm lịch, cưới, mừng thọ, họp, tế lễ. */
 export function hoangEvents(now: Date): EventSeed[] {
   const tree = buildLargeTree();
   const rng = createRng(20_261_203);
@@ -776,7 +721,6 @@ export function hoangEvents(now: Date): EventSeed[] {
     { email: "hoang.m2@example.com", userId: U.hoangMember2, status: "PENDING" as const, invitedDaysAgo },
   ];
 
-  // Giỗ: người trong dòng họ, đời 1–5, có đủ ngày mất. 6 lần giỗ sắp tới, 4 lần vừa qua.
   const ancestors = tree.people
     .filter((person) => person.name.startsWith("Hoàng") && (tree.generationOf.get(person.id) ?? 99) <= 5)
     .filter((person) => person.death?.date && /^\d{4}-\d{2}-\d{2}$/.test(person.death.date))
@@ -804,7 +748,6 @@ export function hoangEvents(now: Date): EventSeed[] {
     });
   });
 
-  // Lễ cưới: các cặp đang là vợ chồng, cả hai sinh từ năm 1940, ít nhất một người còn sống.
   const couples = tree.spouses
     .filter((link) => (link.status ?? "MARRIED") === "MARRIED")
     .map((link) => [byId.get(link.a)!, byId.get(link.b)!] as const)
@@ -813,14 +756,12 @@ export function hoangEvents(now: Date): EventSeed[] {
     .slice(0, 6);
   for (const [a, b] of couples) {
     const [groom, bride] = a.gender === "MALE" ? [a, b] : [b, a];
-    // Cưới trước khi có con đầu lòng.
     const firstChild = Math.min(
       ...tree.parents.filter((link) => link.parent === a.id && tree.parents.some((other) => other.parent === b.id && other.child === link.child)).map((link) => yearOf(byId.get(link.child)?.birth) ?? 9999),
     );
     const year = Math.min(Math.max(yearOf(a.birth)!, yearOf(b.birth)!) + rng.int(22, 26), firstChild - 1, now.getFullYear() - 1);
     const month = rng.pick([1, 2, 3, 9, 10, 11, 12]);
     const day = rng.int(1, 28);
-    // Không cưới sau khi một trong hai người đã mất.
     if ([a, b].some((person) => (deathYearOf(person.id) ?? 9999) <= year)) continue;
     add({
       id: `seed-ev-hoang-cuoi-${a.id}-${b.id}`,
@@ -833,7 +774,6 @@ export function hoangEvents(now: Date): EventSeed[] {
     });
   }
 
-  // Mừng thọ đầu xuân (mùng 4 Tết) cho các cụ tròn 70, 75, 80… tuổi trong năm đó.
   for (const year of [...HOANG_YEARS, 2027]) {
     const honorees = tree.people.filter((person) => {
       const born = yearOf(person.birth);
@@ -853,7 +793,6 @@ export function hoangEvents(now: Date): EventSeed[] {
     });
   }
 
-  // Lễ tế Xuân (Rằm tháng Giêng), họp họ tổng kết (Chủ nhật cuối tháng 12), khuyến học (25/8).
   for (const year of [...HOANG_YEARS, 2027])
     add({
       id: `seed-ev-hoang-te-xuan-${year}`,
@@ -886,7 +825,6 @@ export function hoangEvents(now: Date): EventSeed[] {
     });
   }
 
-  // Họp ban điều hành hằng tháng: 12 tháng trước đến 2 tháng sau lúc chạy seed (id theo vị trí).
   for (let offset = -11; offset <= 2; offset++) {
     const month = new Date(now.getFullYear(), now.getMonth() + offset, 1);
     const online = offset % 2 === 0;
@@ -901,8 +839,6 @@ export function hoangEvents(now: Date): EventSeed[] {
   }
   return events;
 }
-
-// ── Tư liệu của sự kiện ─────────────────────────────────────────────────────
 
 const image = (
   id: string,
@@ -930,22 +866,18 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
   const scholarship = daysSince(at(2025, 8, 30));
   const bin = daysSince(at(2025, 10, 20));
   return [
-    // Giỗ ông Minh: 3 ảnh và văn khấn PDF.
     image("seed-asset-pham-ev-gio-minh-1", PHAM.id, E.phamGioOngMinh, U.phamOwner, "sample", minh, { title: "Bàn thờ ông Minh" }),
     image("seed-asset-pham-ev-gio-minh-2", PHAM.id, E.phamGioOngMinh, U.phamKhanh, "lady", minh, { title: "Bà Lành dâng hương" }),
     image("seed-asset-pham-ev-gio-minh-3", PHAM.id, E.phamGioOngMinh, U.phamKhanh, "mountain", minh),
     pdf("seed-asset-pham-ev-gio-minh-van-khan", PHAM.id, E.phamGioOngMinh, U.phamOwner, "Văn khấn giỗ ông Phạm Quang Minh.pdf", minh + 3),
-    // Khuyến học: 4 ảnh và danh sách khen thưởng.
     image("seed-asset-pham-ev-khuyen-hoc-1", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "bike", scholarship, { title: "Trao thưởng cho các cháu" }),
     image("seed-asset-pham-ev-khuyen-hoc-2", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "beach", scholarship),
     image("seed-asset-pham-ev-khuyen-hoc-3", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "horses", scholarship),
     image("seed-asset-pham-ev-khuyen-hoc-4", PHAM.id, E.phamKhuyenHoc, U.phamOwner, "sample", scholarship, { title: "Ảnh tập thể" }),
     pdf("seed-asset-pham-ev-khuyen-hoc-danh-sach", PHAM.id, E.phamKhuyenHoc, U.phamKhanh, "Danh sách con cháu được khen thưởng 2025.pdf", scholarship + 2),
-    // Sinh nhật bé Bin, Thanh minh.
     image("seed-asset-pham-ev-bin-1", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "kitten", bin, { title: "Bin thổi nến" }),
     image("seed-asset-pham-ev-bin-2", PHAM.id, E.phamSinhNhatBin, U.phamKhanh, "couple", bin),
     image("seed-asset-pham-ev-thanh-minh", PHAM.id, E.phamThanhMinh, U.phamKhanh, "mountain", daysSince(at(2026, 4, 5))),
-    // Kho lưu trữ: thư mời gắn với giỗ cụ bà Duyên.
     {
       id: "seed-asset-pham-thu-moi-gio-ba-duyen",
       kind: "DOCUMENT",
@@ -957,13 +889,10 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
       url: DEMO_PDF_URL,
       createdDaysAgo: 3,
     },
-    // Họ Trần.
     image("seed-asset-tran-ev-cuoi-1", TRAN.id, E.tranCuoiHung, U.tranOwner, "couple", 90, { title: "Cô dâu chú rể" }),
     image("seed-asset-tran-ev-cuoi-2", TRAN.id, E.tranCuoiHung, U.tranHung, "woman", 90),
     pdf("seed-asset-tran-ev-hop-bien-ban", TRAN.id, E.tranHopDauXuan, U.tranOwner, "Biên bản họp họ đầu xuân Bính Ngọ.pdf", daysSince(at(2026, 2, 22))),
-    // Họ Đặng: tên tư liệu có thẻ HTML.
     image("seed-asset-dang-ev-html", DANG.id, E.dangHtml, U.dangOwner, "bike", 1, { title: "Ảnh <b>đậm</b> & \"nháy\"" }),
-    // Hoàng gia Anh.
     image("seed-asset-royal-ev-jubilee", ROYAL_TREE_ID, E.royalJubilee, adminId, "horses", 300, { title: "Duyệt binh ngày khai mạc" }),
     {
       id: "seed-asset-royal-wiki-jubilee",
@@ -979,13 +908,9 @@ function eventAssets(now: Date, adminId: string): AssetSeed[] {
   ];
 }
 
-// ── Cuốn gia phả PDF ────────────────────────────────────────────────────────
-
 const ALL_SECTIONS = ["intro", "charts", "entries", "deaths", "rules", "index"] as const;
 
-/** Phần có thể in phụ thuộc dữ liệu từng cây (không có tộc ước thì không có "rules"...). */
 const bookSeeds = (): BookSeed[] => [
-  // Họ Phạm: thêm 6 bản (tổng 8) để danh sách dài, đủ kiểu.
   {
     id: "seed-book-pham-a3-co-anh",
     treeId: PHAM.id,
@@ -1015,7 +940,6 @@ const bookSeeds = (): BookSeed[] => [
     days: 45,
   },
   {
-    // Thứ tự phần khác mặc định: tộc ước in trước lời giới thiệu.
     id: "seed-book-pham-toc-uoc",
     treeId: PHAM.id,
     name: "Tộc ước và lời giới thiệu dòng họ",
@@ -1030,7 +954,6 @@ const bookSeeds = (): BookSeed[] => [
     days: 10,
   },
   {
-    // Người tạo đã xóa tài khoản: danh sách không ghi "tạo bởi".
     id: "seed-book-pham-ban-thu",
     treeId: PHAM.id,
     name: "Bản thử nghiệm đầu tiên",
@@ -1045,7 +968,6 @@ const bookSeeds = (): BookSeed[] => [
     days: 280,
   },
   {
-    // Tên dài đúng 150 ký tự (giới hạn của giao diện), 10 đời (tối đa).
     id: "seed-book-pham-ten-dai",
     treeId: PHAM.id,
     name: fit("Gia phả họ Phạm – Đông Ngạc: bản lưu hành nội bộ cho các chi, đủ sơ đồ, phả ký từng người, ngày giỗ, tộc ước và bảng tra cứu tên", 150, " – "),
@@ -1060,7 +982,6 @@ const bookSeeds = (): BookSeed[] => [
     days: 60,
   },
   {
-    // Vừa tạo 1 giờ trước: bản mới nhất ở thẻ Cuốn gia phả của trang Tổng quan.
     id: "seed-book-pham-moi-nhat",
     treeId: PHAM.id,
     name: "Gia phả họ Phạm – cập nhật tháng này",
@@ -1074,7 +995,6 @@ const bookSeeds = (): BookSeed[] => [
     createdById: U.phamOwner,
     days: 1 / 24,
   },
-  // Họ Trần.
   {
     id: "seed-book-tran-day-du",
     treeId: TRAN.id,
@@ -1103,7 +1023,6 @@ const bookSeeds = (): BookSeed[] => [
     createdById: U.tranOwner,
     days: 6,
   },
-  // Cây lớn họ Hoàng: cuốn rất dày.
   {
     id: "seed-book-hoang-day-du",
     treeId: HOANG.id,
@@ -1132,7 +1051,6 @@ const bookSeeds = (): BookSeed[] => [
     createdById: U.hoangOwner,
     days: 14,
   },
-  // Hoàng gia Anh: không có ngày mất đủ ngày, không có tộc ước.
   {
     id: "seed-book-royal",
     treeId: ROYAL_TREE_ID,
@@ -1147,7 +1065,6 @@ const bookSeeds = (): BookSeed[] => [
     createdById: "seed-user-admin",
     days: 90,
   },
-  // Họ Đặng: tên có ký tự đặc biệt.
   {
     id: "seed-book-dang-ky-tu",
     treeId: DANG.id,
@@ -1162,7 +1079,6 @@ const bookSeeds = (): BookSeed[] => [
     createdById: U.dangOwner,
     days: 8,
   },
-  // Họ Vũ (bị khóa): có bản nhưng không ai mở được gia phả.
   {
     id: "seed-book-vu",
     treeId: VU.id,
@@ -1179,9 +1095,6 @@ const bookSeeds = (): BookSeed[] => [
   },
 ];
 
-// ── Thông báo cho khách mời và người tạo sự kiện ────────────────────────────
-
-/** Không gửi thông báo mới cho tài khoản này (tài liệu ghi đúng số thông báo). */
 const NO_NEW_NOTIFICATIONS = new Set<string>([U.tranOwner]);
 
 async function seedEventNotifications(env: SeedEnv, events: EventSeed[]) {
@@ -1244,9 +1157,6 @@ async function seedEventNotifications(env: SeedEnv, events: EventSeed[]) {
   }
 }
 
-// ── Ghi dữ liệu ─────────────────────────────────────────────────────────────
-
-/** Tra id tài khoản của khách theo email (khách chưa có tài khoản thì không có id). */
 async function resolveGuests(env: SeedEnv, drafts: EventDraft[]): Promise<EventSeed[]> {
   const emails = [...new Set(drafts.flatMap((event) => (event.guests ?? []).map((g) => g.email)))];
   const users = await env.prisma.user.findMany({ where: { email: { in: emails } }, select: { id: true, email: true } });

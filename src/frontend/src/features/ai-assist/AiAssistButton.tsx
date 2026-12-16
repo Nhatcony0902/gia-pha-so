@@ -47,29 +47,20 @@ type Phase =
   | { kind: "result"; action: AiAssistAction; text: string }
   | { kind: "error"; action: AiAssistAction; message: string };
 
-/** Nút "Quay lại" chỉ có biểu tượng ở đầu khung: không khung, nền nhạt khi rê chuột. */
 const iconButtonClass =
   "grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent transition-colors hover:bg-surface-hover";
 
-/** Nút nhỏ dưới kết quả AI: cùng màu với nút compact nhưng thấp và chữ nhỏ hơn để vừa khung bật lên. */
 const smallButtonBaseClass =
   "inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-55";
 const smallSecondaryButtonClass = `${smallButtonBaseClass} border-outline bg-transparent text-ink-soft hover:not-disabled:bg-surface-hover`;
 const smallPrimaryButtonClass = `${smallButtonBaseClass} border-accent bg-accent text-on-accent hover:not-disabled:bg-[#e6bd77]`;
 
-/** Nút gửi chỉ có biểu tượng, không khung, không nền; nằm trong khung ô yêu cầu. */
 const sendButtonClass =
   "inline-flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-1 text-accent-deep transition-colors hover:not-disabled:text-[#70470d] disabled:cursor-not-allowed disabled:text-ink-muted disabled:opacity-60";
 
 const actionItemClass =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm font-semibold text-ink-soft hover:not-disabled:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50";
 
-/**
- * Nút ✨ AI viết giúp cạnh một ô văn bản dài (Task 15): viết nháp từ thông tin trên trang, viết
- * lại, rút gọn, sửa chính tả, hoặc làm theo yêu cầu riêng (tối đa 300 ký tự). Kết quả hiện để xem
- * lại; bấm "Dùng bản này" mới thay nội dung ô, và người dùng vẫn phải bấm Lưu của trang.
- * Khung bật lên nằm ngoài form (portal) để không bị hộp thoại cắt mất và không bấm nhầm vào ô nhập.
- */
 export function AiAssistButton({
   field,
   value,
@@ -80,26 +71,12 @@ export function AiAssistButton({
   event,
   disabled = false,
 }: {
-  /**
-   * Ô tiểu sử trên hồ sơ thành viên (Task 16): máy chủ đọc thêm dữ liệu gia phả của người này
-   * (cha mẹ, anh chị em, vợ chồng, con cháu, sự kiện) để soạn nháp.
-   */
   person?: { treeId: string; personId: string };
-  /**
-   * Ô giới thiệu, nguồn gốc ở trang Tổng quan (Task 17): máy chủ đọc thêm số liệu cả dòng họ
-   * (tổ tiên đời đầu, số đời, các nhánh chính…). Chỉ trưởng họ.
-   */
   tree?: { treeId: string };
-  /**
-   * Ô mô tả sự kiện (Task 18): máy chủ đọc thêm thứ, ngày âm của ngày bắt đầu, người được nêu đủ
-   * họ tên trong tên sự kiện (người được giỗ: ngày giỗ, giỗ lần thứ mấy, con cháu), khách đã mời.
-   */
   event?: AiAssistRequest["event"];
   field: AiAssistField;
-  /** Nội dung hiện có của ô. */
   value: string;
   onApply: (text: string) => void;
-  /** Thông tin đang thấy trên trang (tên người, tên và ngày sự kiện…). */
   context?: Record<string, string | null | undefined | false>;
   disabled?: boolean;
 }) {
@@ -107,7 +84,6 @@ export function AiAssistButton({
   const [phase, setPhase] = useState<Phase>({ kind: "menu" });
   const [instruction, setInstruction] = useState("");
   const queryClient = useQueryClient();
-  // Mở khung là hiện ngay số lượt còn lại; mỗi lần AI trả lời thì cập nhật lại cache này.
   const { data: quota } = useQuery({
     queryKey: aiQuotaQueryKey,
     queryFn: getAiQuota,
@@ -136,7 +112,6 @@ export function AiAssistButton({
     buttonRef.current?.focus();
   }, [stopVoice]);
 
-  // Đặt khung ngay dưới nút (không đủ chỗ thì phía trên), canh mép phải, luôn trong màn hình.
   const place = useCallback(() => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -171,7 +146,6 @@ export function AiAssistButton({
       const target = event.target as Node;
       if (!popoverRef.current?.contains(target) && !buttonRef.current?.contains(target)) close();
     };
-    // Bắt Escape trước hộp thoại bên ngoài: chỉ đóng khung này.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -201,7 +175,6 @@ export function AiAssistButton({
           text: value,
           ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
           context: cleanContext(context),
-          // Dữ liệu gia phả chỉ cần khi viết nháp; viết lại, rút gọn… chỉ dựa trên chữ đang có.
           ...(person && (action === "draft" || action === "custom") ? { person } : {}),
           ...(tree && (action === "draft" || action === "custom") ? { tree } : {}),
           ...(event && (action === "draft" || action === "custom") ? { event } : {}),
@@ -217,7 +190,6 @@ export function AiAssistButton({
       setPhase({ kind: "result", action, text: response.text });
     } catch (error) {
       if (controller.signal.aborted) return;
-      // Lỗi thì máy chủ đã trả lại lượt (hoặc đã hết lượt): đọc lại số lượt cho đúng.
       void queryClient.invalidateQueries({ queryKey: aiQuotaQueryKey });
       setPhase({
         kind: "error",
@@ -263,7 +235,6 @@ export function AiAssistButton({
         ref={buttonRef}
         type="button"
         onClick={(event) => {
-          // Nút nằm trong <label> của ô: không để bấm nút lan sang ô nhập.
           event.preventDefault();
           if (open) close();
           else setOpen(true);
@@ -346,7 +317,6 @@ export function AiAssistButton({
                 <div className="grid gap-1.5 border-t border-border-default pt-3">
                   <div className="grid gap-1 text-xs font-bold text-ink-label">
                     <label htmlFor={instructionId}>Yêu cầu</label>
-                    {/* Khung trông như một ô nhập: chữ ở trên, micro, số ký tự và nút gửi ở dưới. */}
                     <div className="grid rounded-lg border border-border-control bg-white focus-within:border-focus">
                       <textarea
                         id={instructionId}

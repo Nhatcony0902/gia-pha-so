@@ -21,6 +21,7 @@ import {
   FileText,
   Flame,
   ImagePlus,
+  LogOut,
   Map as MapIcon,
   MapPin,
   Save,
@@ -32,6 +33,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../app/providers/AuthProvider";
 import { useNotifications } from "../app/providers/NotificationProvider";
 import { FamilyTreeArt } from "../components/FamilyTreeArt";
 import { PageBreadcrumbBar, PageHeading } from "../components/PageHeader";
@@ -46,6 +48,7 @@ import {
 import { useKinshipTerms } from "../features/kinship/useKinship";
 import { downloadBookFile } from "../features/book/api";
 import { deleteTree } from "../features/family-tree/api";
+import { removeTreeMember } from "../features/sharing/api";
 import {
   getTreeOverview,
   updateTreeProfile,
@@ -72,11 +75,9 @@ import {
 const hintClass = "m-0 text-sm text-ink-subtle";
 const listItemClass =
   "flex items-center gap-3 rounded-lg bg-neutral-50 p-2.5 text-ink-strong no-underline transition-colors hover:bg-neutral-200";
-/** Nút nổi trên ảnh đại diện: nền trắng mờ để đọc được trên mọi ảnh. */
 const coverButtonBaseClass =
   "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold shadow-[0_2px_8px_rgba(16,34,30,0.18)] backdrop-blur-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 const coverButtonClass = `${coverButtonBaseClass} border-white/50 bg-white/55 text-ink hover:bg-white/80`;
-/** Nút xóa ảnh: cùng khung với nút đổi ảnh nhưng tông đỏ. */
 const coverDangerButtonClass = `${coverButtonBaseClass} border-white/30 bg-[#b91c1c]/65 text-white hover:not-disabled:bg-[#b91c1c]/85`;
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
@@ -112,7 +113,6 @@ const toForm = (overview: TreeOverview): ProfileForm => ({
   clanRules: overview.profile.clanRules ?? "",
 });
 
-/** Các mục chữ của thông tin chung; cũng là nội dung in vào cuốn gia phả. */
 const textSections: Array<{
   key: "description" | "originStory" | "clanRules";
   title: string;
@@ -151,7 +151,6 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-/** Đoạn văn dài thì chỉ hiện vài dòng đầu, bấm "Xem thêm" để mở hết. */
 function ClampedParagraphs({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -187,12 +186,10 @@ function ClampedParagraphs({ text }: { text: string }) {
 const daysLeftLabel = (days: number) =>
   days === 0 ? "Hôm nay" : days === 1 ? "Ngày mai" : `Còn ${days} ngày`;
 
-/** Ảnh mặc định khi gia phả chưa có ảnh đại diện: nền kem, hình cây gia phả và chữ cái đầu. */
 function DefaultCover({ name }: { name: string }) {
   const initial = (name.replace(/^(gia phả|họ)\s+/i, "")[0] ?? "?").toUpperCase();
   return (
     <span className="relative grid size-full place-items-center overflow-hidden bg-[linear-gradient(135deg,#f7f0e2_0%,#eef3ee_55%,#e3ede8_100%)]">
-      {/* Hạ hình cây xuống để nút tổ tiên nằm sau vòng chữ cái, các nhánh tỏa ra xung quanh. */}
       <FamilyTreeArt className="absolute inset-x-0 bottom-[-22%] mx-auto w-[92%] opacity-60" />
       <span className="relative grid size-20 place-items-center rounded-full bg-white/85 font-display text-4xl font-semibold text-accent-deep shadow-[0_6px_20px_rgba(160,110,43,0.18)]">
         {initial}
@@ -206,6 +203,7 @@ export function TreeOverviewPage() {
   const client = useQueryClient();
   const notice = useNotifications();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [form, setForm] = useState<ProfileForm | null>(null);
   const terms = useKinshipTerms();
   const publicView = usePublicView(treeId) === true;
@@ -223,8 +221,6 @@ export function TreeOverviewPage() {
     mutationFn: (body: TreeProfileUpdateInput) =>
       updateTreeProfile(treeId, body),
     onSuccess: async (saved) => {
-      // Ghi ngay dữ liệu vừa lưu (tên, quê gốc, vị trí) vào trang rồi mới tải lại, để khi thoát
-      // chế độ sửa bản đồ hiện đúng vị trí mới chứ không nháy về vị trí cũ.
       client.setQueryData<TreeOverview>(["tree-overview", treeId], (current) =>
         current
           ? {
@@ -281,6 +277,17 @@ export function TreeOverviewPage() {
       navigate("/", { replace: true });
     },
     onError: (error) => notice.alert("Không thể xóa gia phả", errorMessage(error)),
+  });
+  const leave = useMutation({
+    mutationFn: () => removeTreeMember(treeId, user!.id),
+    onSuccess: () => {
+      client.removeQueries({ queryKey: ["tree-overview", treeId] });
+      client.removeQueries({ queryKey: ["tree-graph", treeId] });
+      client.invalidateQueries({ queryKey: ["trees"] });
+      notice.toast("Đã rời gia phả", "success");
+      navigate("/", { replace: true });
+    },
+    onError: (error) => notice.alert("Không thể rời gia phả", errorMessage(error)),
   });
 
   if (overview.isLoading)
@@ -401,9 +408,7 @@ export function TreeOverviewPage() {
         </PageBreadcrumbBar>
         <PageHeading title="Tổng quan gia phả" className="mb-5" />
         <div className="grid gap-5">
-          {/* Hàng 1, bốn thẻ chính: hồ sơ và vị trí dòng họ | thông tin chung và số liệu. */}
           <div className="grid gap-5 lg:grid-cols-[minmax(300px,0.95fr)_minmax(0,1.65fr)]">
-            {/* min-w-0, grid-cols-1: chữ dài không xuống dòng (dòng phụ cắt "…") không kéo cột rộng ra. */}
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
               <section className={`${surfaceCardClass} overflow-hidden`}>
                 <div className="relative aspect-[16/10] bg-neutral-150">
@@ -530,7 +535,6 @@ export function TreeOverviewPage() {
                     }
                     initialQuery={form.originPlace}
                     onAddressSuggest={(address) =>
-                      // Quê gốc luôn theo ghim trên bản đồ; vẫn sửa tay được trước khi lưu.
                       setForm((current) =>
                         current ? { ...current, originPlace: address.slice(0, 500) } : current,
                       )
@@ -554,7 +558,6 @@ export function TreeOverviewPage() {
               </section>
             </div>
 
-            {/* Cột phải: thông tin chung (gọn, đoạn dài thì thu lại) và các số liệu chính. */}
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
               <section className={`${surfaceCardClass} grid content-start gap-4 p-5`}>
                 <CardHeader
@@ -630,7 +633,6 @@ export function TreeOverviewPage() {
             </div>
           </div>
 
-          {/* Hàng 2: các biểu đồ thống kê, chiếm cả bề ngang. */}
           {stats.personCount > 0 && (
             <section className={`${surfaceCardClass} p-5`}>
               <CardHeader
@@ -641,7 +643,6 @@ export function TreeOverviewPage() {
             </section>
           )}
 
-          {/* Hàng 3: ngày giỗ | sự kiện. */}
           <div className="grid gap-5 xl:grid-cols-2">
             <section className={`${surfaceCardClass} h-full p-5`}>
               <CardHeader
@@ -729,12 +730,10 @@ export function TreeOverviewPage() {
             </section>
           </div>
 
-          {/* Hàng 4: tư liệu mới nhất trong kho lưu trữ | cuốn gia phả. */}
           <div
             className={`grid gap-5 ${publicView ? "" : "lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.95fr)]"}`}
           >
             <LatestAssets treeId={treeId} />
-            {/* Xuất gia phả chỉ dành cho thành viên. */}
             {!publicView && (
             <section className={`${surfaceCardClass} h-full p-5`}>
               <CardHeader
@@ -794,6 +793,35 @@ export function TreeOverviewPage() {
                 }}
               >
                 <Trash2 size={15} /> {remove.isPending ? "Đang xóa…" : "Xóa gia phả"}
+              </button>
+            </section>
+          )}
+
+          {!canEdit && !publicView && user && (
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-[#e3b9b2] bg-[#fffaf9] p-5">
+              <div className="min-w-0 flex-1 basis-80">
+                <h2 className="mt-0 mb-1 font-display text-lg font-semibold text-[#8d3d32]">Rời gia phả</h2>
+                <p className={hintClass}>
+                  Bạn sẽ không còn xem được gia phả này và mất mọi quyền đã được giao. Hồ sơ đã liên kết vẫn
+                  ở lại trong cây nhưng không còn gắn với tài khoản của bạn, các trường Riêng tư của hồ sơ có
+                  thể bị xóa. Muốn quay lại thì nhờ trưởng họ mời lại.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={compactDangerButtonClass}
+                disabled={leave.isPending}
+                onClick={async () => {
+                  if (
+                    await notice.confirm(
+                      "Rời gia phả",
+                      `Rời “${profile.name}”? Bạn sẽ không còn xem được gia phả này cho tới khi được mời lại.`,
+                    )
+                  )
+                    leave.mutate();
+                }}
+              >
+                <LogOut size={15} /> {leave.isPending ? "Đang rời…" : "Rời gia phả"}
               </button>
             </section>
           )}

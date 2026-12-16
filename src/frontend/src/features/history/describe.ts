@@ -10,11 +10,6 @@ import { formatDeathDate, formatPartialDate } from "@family-tree/shared-types/pe
 import { personFieldLabel } from "../sharing/person-fields";
 import { genderLabel } from "../family-tree/person-style";
 
-/**
- * Câu mô tả cho lịch sử thay đổi gia phả, hàm thuần để kiểm thử.
- * "Thêm #12 Lê Thị Hoa làm con của #3 Lê Đình Thọ", "Nơi sinh: Hà Nội → Nam Định".
- */
-
 export const changeFieldLabel: Record<string, string> = {
   ...personFieldLabel,
   fullName: "Họ và tên",
@@ -37,7 +32,6 @@ export const fieldLabel = (field: string) => changeFieldLabel[field] ?? field;
 const isPartialDate = (value: unknown): value is PartialDate =>
   typeof value === "object" && value !== null && "year" in value;
 
-/** Giá trị một trường, dạng chữ để hiện trong lịch sử. */
 export function formatChangeValue(
   field: string,
   value: unknown,
@@ -86,39 +80,25 @@ const accountEmail = (entry: TreeChangeEntry) => {
   return account?.email ?? null;
 };
 
-/**
- * Một người được nhắc tới trong câu ("#12 Lê Thị Hoa"). `personId` khi biết hồ sơ; `code` khi chỉ
- * biết mã số (người làm là tài khoản, chỉ có mã hồ sơ đang liên kết). Giao diện dựa vào đó để dẫn
- * tới hồ sơ nếu người đó còn trong gia phả.
- */
 export type PersonRef = { label: string; personId?: string; code?: number };
-/** Câu chia thành đoạn chữ và người được nhắc tới. */
 export type TextPart = string | PersonRef;
 
-/** Ghép các đoạn thành câu chữ thuần. */
 export const partsText = (parts: TextPart[]) =>
   parts.map((part) => (typeof part === "string" ? part : part.label)).join("");
 
-/** Chèn `separator` giữa các phần tử. */
 const joinParts = (items: TextPart[], separator: string): TextPart[] =>
   items.flatMap((item, index) => (index ? [separator, item] : [item]));
 
-/** Người theo id, nhãn lấy từ `names`; không có nhãn thì ghi `fallback` (chữ thường). */
 const refOf = (names: Record<string, string>, id: string | null | undefined, fallback: string): TextPart => {
   const label = id ? names[id] : undefined;
   return label && id ? { label, personId: id } : fallback;
 };
 
-/** Nhãn lúc ghi của chính người được sửa (`entityLabel`). */
 const entityRef = (entry: TreeChangeEntry): TextPart =>
   entry.entityType === "PERSON"
     ? { label: entry.entityLabel, personId: entry.entityId }
     : entry.entityLabel;
 
-/**
- * Nhãn quan hệ "#1 A – #2 B": tách hai người, tìm id theo nhãn trong `names`.
- * Không tách được thì giữ nguyên chữ.
- */
 const relationshipLabelParts = (entry: TreeChangeEntry): TextPart[] => {
   const pieces = entry.entityLabel.split(" – ");
   if (pieces.length !== 2) return [entry.entityLabel];
@@ -133,11 +113,6 @@ const relationshipLabelParts = (entry: TreeChangeEntry): TextPart[] => {
   );
 };
 
-/**
- * Tách "#mã Tên" trong một câu có sẵn (nhãn thay đổi trong bản nháp do máy chủ ghép, như
- * "Thêm Lê Thị Hoa làm con của #3 Lê Đình Thọ và #4 Nguyễn Thị Lan"). Tên kết thúc ở các từ nối
- * của câu (" và ", " làm ", " là bố/mẹ của ", " – ", ", ") hoặc cuối câu.
- */
 export function codeParts(text: string): TextPart[] {
   const parts: TextPart[] = [];
   const pattern = /#(\d+) (.+?)(?= và | làm | là bố\/mẹ của | – |, |$)/g;
@@ -151,7 +126,6 @@ export function codeParts(text: string): TextPart[] {
   return parts;
 }
 
-/** Câu chính của một thay đổi, chia đoạn để dẫn tới hồ sơ người được nhắc tới. */
 export function changeTitleParts(entry: TreeChangeEntry): TextPart[] {
   const names = entry.names;
   const label = entityRef(entry);
@@ -211,24 +185,20 @@ export function changeTitleParts(entry: TreeChangeEntry): TextPart[] {
   }
 }
 
-/** Câu chính của một thay đổi. */
 export const changeTitle = (entry: TreeChangeEntry): string => partsText(changeTitleParts(entry));
 
 export type FieldChangeLine = {
   field: string;
   label: string;
-  /** Trường Riêng tư: chỉ biết là đã đổi, không có giá trị. */
   hidden: boolean;
   before: string | null;
   after: string | null;
-  /** Trường là một người (fromPersonId, toPersonId): id để dẫn tới hồ sơ. */
   beforePersonId?: string;
   afterPersonId?: string;
 };
 
 const personFields = new Set(["fromPersonId", "toPersonId"]);
 
-/** Các dòng "Trường: trước → sau" của một thay đổi. */
 export function fieldChanges(entry: TreeChangeEntry): FieldChangeLine[] {
   const lines: FieldChangeLine[] = [];
   const skip =
@@ -260,13 +230,9 @@ export function fieldChanges(entry: TreeChangeEntry): FieldChangeLine[] {
   return lines;
 }
 
-/** Tên tài khoản kèm mã số hồ sơ đã liên kết trong gia phả: "#3 Lê Văn An". */
 export const actorLabel = (actor: { name: string; code?: number | null }) =>
   actor.code ? `#${actor.code} ${actor.name}` : actor.name;
 
-/**
- * Ai làm: "Trưởng họ A đã duyệt thay đổi của B" khi thay đổi qua duyệt, còn lại "B đã thay đổi".
- */
 export function actorLineParts(entry: TreeChangeEntry): TextPart[] {
   const accountRef = (actor: { name: string; code?: number | null }): TextPart =>
     actor.code ? { label: actorLabel(actor), code: actor.code } : actor.name;
@@ -285,10 +251,6 @@ export type ChangeBatch = {
   entries: TreeChangeEntry[];
 };
 
-/**
- * Gom các thay đổi liền nhau cùng lô (ghi cùng một lần). Trong một lô, thay đổi xếp theo thứ tự
- * đã làm (API trả mới nhất trước nên đảo lại).
- */
 export function groupByBatch(entries: TreeChangeEntry[]): ChangeBatch[] {
   const batches: ChangeBatch[] = [];
   for (const entry of entries) {
@@ -300,7 +262,6 @@ export function groupByBatch(entries: TreeChangeEntry[]): ChangeBatch[] {
   return batches;
 }
 
-/** Các nhóm loại thay đổi cho bộ lọc. */
 export const kindFilters: Array<{ value: string; label: string; kinds: TreeChangeKind[] }> = [
   { value: "", label: "Mọi thay đổi", kinds: [] },
   { value: "PERSON_CREATED", label: "Thêm thành viên", kinds: ["PERSON_CREATED"] },

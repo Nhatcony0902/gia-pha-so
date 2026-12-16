@@ -1,7 +1,6 @@
 import type { FamilyTreeSummary, GeoPoint } from "@family-tree/shared-types";
 import type { TreeRole, TreeStatus, TreeVisibility } from "@prisma/client";
 
-/** Kèm số người, người tạo và Membership của chính user, dùng cho `treeSummary`. */
 export const summaryInclude = (userId: string) => ({
   _count: { select: { persons: true } },
   createdBy: { select: { id: true, name: true } },
@@ -18,7 +17,6 @@ export const summaryInclude = (userId: string) => ({
   },
 });
 
-/** Vị trí dòng họ trên bản đồ; DB bảo đảm có cả hai tọa độ hoặc không có cái nào. */
 export const treeLocation = (tree: {
   latitude: number | null;
   longitude: number | null;
@@ -27,7 +25,6 @@ export const treeLocation = (tree: {
     ? null
     : { latitude: tree.latitude, longitude: tree.longitude };
 
-/** `publicView`: người xem là người ngoài đang xem gia phả công khai (tree.memberships rỗng). */
 export function treeSummary(tree: {
   id: string;
   name: string;

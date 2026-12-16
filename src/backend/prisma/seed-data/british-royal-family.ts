@@ -1,8 +1,3 @@
-/**
- * Gia phả mẫu Hoàng gia Anh: bốn thế hệ từ Elizabeth II và Hoàng thân Philip.
- * Mỗi người có một tài khoản `<key>@example.com` (mật khẩu chung của seed) đã liên kết với
- * hồ sơ của mình và được trưởng họ giao nhánh của mình.
- */
 import {
   Gender,
   MarriageStatus,
@@ -327,7 +322,6 @@ export async function seedBritishRoyalFamily(
       birthMonth: null,
       birthDay: null,
       isDeceased: person.deceased ?? false,
-      // Người còn sống không có thông tin về mất. Năm mất trong seed là dương lịch.
       ...deathDateParts(
         deathDateFromParts(
           "SOLAR",
@@ -337,7 +331,6 @@ export async function seedBritishRoyalFamily(
           false,
         ),
       ),
-      // Thông tin liên hệ mặc định Riêng tư, như hồ sơ tạo trên giao diện.
       privateFields: [...SEED_PRIVATE_FIELDS],
     };
     await prisma.person.upsert({

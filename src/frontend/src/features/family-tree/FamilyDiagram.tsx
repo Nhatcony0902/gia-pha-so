@@ -43,7 +43,6 @@ import { SunburstChart } from "./SunburstChart";
 import { TreeChart } from "./TreeChart";
 import { useDiagramPreferences } from "./useDiagramPreferences";
 
-/** Cây lớn hơn ngưỡng này thì lần đầu mở chỉ hiện 4 đời đầu. */
 const AUTO_COLLAPSE_ABOVE = 120;
 const AUTO_COLLAPSE_GENERATION = 3;
 
@@ -55,7 +54,6 @@ const NOBODY: ReadonlySet<string> = new Set();
 const noop = () => {};
 const viewKey = (treeId: string) => `gia-pha:tree-view:${treeId}`;
 
-/** Trạng thái xem riêng của từng gia phả trên trình duyệt này: nhánh đang thu gọn, góc nhìn. */
 function useTreeViewState(treeId: string, model: FamilyModel) {
   const [state, setState] = useState<ViewState>(() => {
     try {
@@ -69,7 +67,6 @@ function useTreeViewState(treeId: string, model: FamilyModel) {
           meView: saved.meView !== false,
         };
     } catch {
-      // Dữ liệu hỏng thì dùng mặc định.
     }
     return {
       collapsed:
@@ -86,7 +83,6 @@ function useTreeViewState(treeId: string, model: FamilyModel) {
         JSON.stringify({ collapsed: [...state.collapsed], meView: state.meView }),
       );
     } catch {
-      // Bỏ qua: chỉ mất trạng thái thu gọn khi tải lại trang.
     }
   }, [treeId, state]);
   return [state, setState] as const;
@@ -106,14 +102,8 @@ export function FamilyDiagram({
   exportRef,
   draftChanges = null,
 }: {
-  /** Đang xem bản nháp: đánh dấu người và quan hệ Mới / Đã sửa / Sẽ xóa. */
   draftChanges?: DraftChanges | null;
-  /**
-   * Trang chứa gọi `exportRef.current()` để mở hộp xuất ảnh (nút Xuất ảnh nằm ở thanh trên của
-   * trang, cạnh nút thêm thành viên).
-   */
   exportRef?: MutableRefObject<(() => void) | null> | undefined;
-  /** Bảng thông tin bên phải đang mở; nút ẩn/hiện nằm cuối thanh công cụ. */
   panelOpen?: boolean | undefined;
   onPanelToggle?: (() => void) | undefined;
   treeId: string;
@@ -127,7 +117,6 @@ export function FamilyDiagram({
 }) {
   const { preferences, update } = useDiagramPreferences();
   const model = useMemo(() => buildFamilyModel(graph), [graph]);
-  // Phần đầu thẻ luôn có email (nằm trong hồ sơ đầy đủ), nên sơ đồ cây luôn cần tải hồ sơ.
   const needsDetails = true;
   const persons = useTreePersons(treeId, needsDetails && preferences.chart === "tree");
   const details = useMemo(
@@ -139,7 +128,6 @@ export function FamilyDiagram({
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<DiagramFilters>(NO_FILTERS);
   const [focus, setFocus] = useState(false);
-  // Không lưu: mỗi lần mở trang đều bắt đầu với cây dọc.
   const [treeDirection, setTreeDirection] = useState<TreeDirection>("vertical");
   const [centerRequest, setCenterRequest] = useState<ChartProps["centerRequest"]>(null);
 
@@ -166,10 +154,6 @@ export function FamilyDiagram({
       ),
     [model, hiddenCounts, view.collapsed],
   );
-  /**
-   * Chọn đời ở cột nhãn luôn đưa cây về "hiện từ đời 1 tới đời x": các đời 1…x đang hiện (active),
-   * các đời sau đang ẩn.
-   */
   const deepestVisible = useMemo(() => {
     let deepest = -1;
     for (const [personId, generation] of model.generation)
@@ -182,7 +166,6 @@ export function FamilyDiagram({
       result.set(generation, { active: generation <= deepestVisible });
     return result;
   }, [model.generationCount, deepestVisible]);
-  // Hiện đời 0…generation: mở mọi nhà ở các đời trên, thu gọn mọi nhà ở đời này.
   const toggleGeneration = useCallback(
     (generation: number) =>
       setView((current) => ({
@@ -260,9 +243,6 @@ export function FamilyDiagram({
     [model, setView],
   );
 
-  // Chọn một người đang bị thu gọn (ví dụ bấm tên trong thanh bên) thì mở nhánh để thấy người đó.
-  // Chỉ làm khi người được chọn đổi: tự thu gọn (theo đời, theo nhánh) che người đang chọn thì
-  // giữ nguyên, không mở lại các đời vừa thu.
   const revealedFor = useRef<string | null>(null);
   useEffect(() => {
     if (selectedId === revealedFor.current) return;
@@ -270,12 +250,9 @@ export function FamilyDiagram({
     if (selectedId && hidden.has(selectedId)) reveal(selectedId);
   }, [selectedId, hidden, reveal]);
 
-  // Định vị thẻ của tôi: chỉ khi tài khoản đã gắn với một người có trong cây đang xem. Người đó
-  // đang bị thu gọn thì mở nhánh ra rồi đưa vào giữa.
   const myPersonId = kinship.linked && kinship.meId && model.people.has(kinship.meId) ? kinship.meId : null;
   const locateMe = myPersonId ? () => reveal(myPersonId) : undefined;
 
-  // Thẻ của chính mình ghi từ gọi SELF của bộ xưng hô (mặc định "tôi"), như mọi người khác.
   const selfCall = terms.term("SELF");
   const { callOf: kinshipCallOf, meId: kinshipMeId } = kinship;
   const callOf = useCallback(
@@ -322,9 +299,7 @@ export function FamilyDiagram({
         ? SunburstChart
         : TreeChart;
 
-  // Xuất ảnh: vẽ lại toàn bộ sơ đồ đang hiện (đúng các nhánh đang thu gọn) ngoài màn hình để chụp.
   const [exportView, setExportView] = useState<{ sunburst?: SunburstView } | null>(null);
-  // Ảnh xuất giữ huyết thống "của tôi" nếu đang bật, bỏ người đang chọn, tìm kiếm và bộ lọc.
   const exportHighlight = useMemo<DiagramHighlight>(
     () => ({ dimmed: NOBODY, matched: NOBODY, lineage: highlight.lineage }),
     [highlight.lineage],

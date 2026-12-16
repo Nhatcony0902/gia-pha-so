@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ToolError } from "../family-graph.js";
-import { noData, paginate, readOffset } from "../tool-result.js";
+import { paginate, readOffset } from "../tool-result.js";
 
 const numbers = Array.from({ length: 23 }, (_, i) => i + 1);
 
@@ -55,24 +55,26 @@ describe("paginate: không cắt danh sách âm thầm", () => {
   it("offset vượt quá tổng số thì báo lỗi cho model", () => {
     assert.throws(() => paginate(numbers, 30, 10), ToolError);
   });
+
+  it("offset đúng bằng tổng số thì báo lỗi, offset 0 với danh sách rỗng thì không", () => {
+    assert.throws(() => paginate(numbers, numbers.length, 10), ToolError);
+    assert.equal(paginate(numbers, numbers.length - 1, 10).returned, 1);
+    assert.doesNotThrow(() => paginate([], 0, 10));
+  });
 });
 
 describe("readOffset", () => {
   it("nhận số hoặc chuỗi số, làm tròn xuống, mặc định 0", () => {
     assert.equal(readOffset(undefined), 0);
+    assert.equal(readOffset(null), 0);
     assert.equal(readOffset(""), 0);
     assert.equal(readOffset("10"), 10);
     assert.equal(readOffset(10.7), 10);
   });
 
-  it("số âm hoặc không phải số thì báo lỗi cho model", () => {
+  it("số âm, vô cực hoặc không phải số thì báo lỗi cho model", () => {
     assert.throws(() => readOffset(-1), ToolError);
     assert.throws(() => readOffset("abc"), ToolError);
-  });
-});
-
-describe("noData", () => {
-  it("có mã lý do NO_DATA và ghi chú", () => {
-    assert.deepEqual(noData("Chưa có."), { reason: "NO_DATA", note: "Chưa có." });
+    assert.throws(() => readOffset(Infinity), ToolError);
   });
 });

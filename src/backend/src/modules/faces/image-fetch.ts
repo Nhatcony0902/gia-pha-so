@@ -3,15 +3,12 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { FaceServiceError } from "./face-client.js";
 
-/** Ảnh lớn hơn thì bỏ: ảnh tải lên ứng dụng tối đa 10 MB. */
 export const FETCH_MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
-/** Wikimedia yêu cầu User-Agent mô tả rõ ứng dụng. */
 export const DEFAULT_USER_AGENT =
   "GiaPhaSo/0.1 (https://github.com/Nhatcony0902/gia-pha-so; family photo face indexing)";
 const DEFAULT_HOSTS = ["res.cloudinary.com", "upload.wikimedia.org", "thumb.wikimedia.org"];
 
-/** Chỉ tải ảnh từ các host này (ảnh tải lên ứng dụng nằm trên Cloudinary, ảnh seed trên Commons). */
 export function allowedImageHosts(env: NodeJS.ProcessEnv = process.env) {
   const raw = env.FACE_FETCH_HOSTS?.trim();
   return raw
@@ -19,10 +16,6 @@ export function allowedImageHosts(env: NodeJS.ProcessEnv = process.env) {
     : DEFAULT_HOSTS;
 }
 
-/**
- * Ảnh Cloudinary: xin bản cạnh dài tối đa 1600 px, JPEG, để tải nhanh và không phụ thuộc định
- * dạng gốc (HEIC, AVIF...). Ảnh khác giữ nguyên đường dẫn.
- */
 export function detectionUrl(url: string) {
   return url.includes("res.cloudinary.com/") && url.includes("/image/upload/")
     ? url.replace("/image/upload/", "/image/upload/c_limit,w_1600,h_1600,f_jpg,q_90/")
@@ -31,7 +24,6 @@ export function detectionUrl(url: string) {
 
 export type ImageFetcher = (url: string, signal?: AbortSignal) => Promise<Buffer>;
 
-/** Tải bytes của ảnh công khai. Từ chối host lạ, chuyển hướng ra host lạ và ảnh quá lớn. */
 export function createImageFetcher(
   options: { hosts?: string[]; userAgent?: string; cacheDir?: string } = {},
 ): ImageFetcher {
@@ -64,7 +56,6 @@ export function createImageFetcher(
       );
     }
     check(response.url || url.toString());
-    // 4xx (trừ 429) là ảnh không còn: thử lại không có ích.
     if (!response.ok)
       throw new FaceServiceError(
         `Tải ảnh lỗi ${response.status}`,
@@ -79,7 +70,6 @@ export function createImageFetcher(
   };
   if (!options.cacheDir) return download;
   const cacheDir = options.cacheDir;
-  // Lệnh seed: lưu ảnh đã tải để chạy lại không tải lại từ mạng.
   return async (raw, signal) => {
     const file = path.join(cacheDir, `${createHash("sha256").update(detectionUrl(raw)).digest("hex")}.img`);
     const cached = await readFile(file).catch(() => null);

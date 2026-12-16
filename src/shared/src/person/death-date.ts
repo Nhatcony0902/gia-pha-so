@@ -9,12 +9,6 @@ import {
   type PartialDate,
 } from "./partial-date.js";
 
-/**
- * Ngày mất lưu đúng theo lịch người dùng nhập: âm lịch (mặc định, hay dùng cho người đã khuất)
- * hoặc dương lịch. Lịch còn lại và ngày giỗ đều tính ra từ đây, không lưu riêng.
- * Như ngày sinh, có thể chỉ có năm, hoặc năm và tháng.
- */
-
 export type DeathCalendar = "LUNAR" | "SOLAR";
 
 export const DEFAULT_DEATH_CALENDAR: DeathCalendar = "LUNAR";
@@ -26,16 +20,12 @@ export const deathCalendarLabel: Record<DeathCalendar, string> = {
 
 export interface DeathDate {
   calendar: DeathCalendar;
-  /** Năm, tháng, ngày theo `calendar`. */
   date: PartialDate;
-  /** Tháng nhuận (chỉ có ở âm lịch, và chỉ khi có tháng). */
   leap: boolean;
 }
 
-/** Số ngày lớn nhất của một tháng âm lịch (tháng đủ). */
 export const LUNAR_MONTH_MAX_DAYS = 30;
 
-/** Ghép các cột ngày mất. Null khi không có năm. */
 export function deathDateFromParts(
   calendar: DeathCalendar | null | undefined,
   year: number | null | undefined,
@@ -49,7 +39,6 @@ export function deathDateFromParts(
   return { calendar: kind, date, leap: kind === "LUNAR" && date.month !== null && Boolean(leap) };
 }
 
-/** Cột để ghi vào cơ sở dữ liệu. */
 export const deathDateParts = (value: DeathDate | null) => ({
   deathCalendar: value?.calendar ?? null,
   deathYear: value?.date.year ?? null,
@@ -61,15 +50,9 @@ export const deathDateParts = (value: DeathDate | null) => ({
 const isInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value);
 
-/** Ngày đầu tháng âm lịch, null nếu năm đó không có tháng (nhuận) như vậy. */
 const lunarMonthStart = (year: number, month: number, leap: boolean) =>
   lunarToSolar({ day: 1, month, year, leap });
 
-/**
- * Lỗi của ngày mất gửi lên, null nếu hợp lệ. Có tháng thì phải có năm, có ngày thì phải có tháng.
- * Dương lịch: ngày phải có trong tháng. Âm lịch: ngày từ 1 đến 30 và phải có trong tháng đó (tháng
- * thiếu chỉ có 29 ngày); tháng nhuận phải đúng là tháng nhuận của năm đó.
- */
 export function deathDateError(input: unknown, label = "Ngày mất"): string | null {
   if (input === null || input === undefined) return null;
   if (typeof input !== "object" || Array.isArray(input)) return `${label} không hợp lệ`;
@@ -107,7 +90,6 @@ export function deathDateError(input: unknown, label = "Ngày mất"): string | 
   return null;
 }
 
-/** Chuẩn hóa dữ liệu đã kiểm tra bằng `deathDateError` (bỏ trường thừa). */
 export function toDeathDate(input: unknown): DeathDate | null {
   if (input === null || input === undefined) return null;
   const { calendar, date, leap } = input as {
@@ -118,7 +100,6 @@ export function toDeathDate(input: unknown): DeathDate | null {
   return deathDateFromParts(calendar, date.year, date.month, date.day, leap);
 }
 
-/** Ngày mất âm lịch đầy đủ (dùng cho ngày giỗ), null nếu chưa đủ ngày, tháng, năm. */
 export function deathDateLunar(value: DeathDate | null) {
   if (!value || value.date.month === null || value.date.day === null) return null;
   const { year, month, day } = value.date;
@@ -133,10 +114,6 @@ const utcDay = (date: { year: number; month: number; day: number }) => {
 };
 const DAY_MS = 86_400_000;
 
-/**
- * Khoảng dương lịch của ngày mất (mốc 0 giờ UTC, tính bằng ms), giống `partialDateRange`. Âm lịch
- * chỉ có năm: từ Tết năm đó đến trước Tết năm sau. Có tháng: cả tháng âm lịch đó.
- */
 export function deathDateRange(value: DeathDate) {
   if (value.calendar === "SOLAR") return partialDateRange(value.date);
   const { year, month, day } = value.date;
@@ -149,7 +126,6 @@ export function deathDateRange(value: DeathDate) {
   }
   if (month !== null) {
     const start = lunarMonthStart(year, month, value.leap);
-    // Tháng sau: tháng nhuận (nếu năm đó nhuận đúng tháng này), không thì tháng kế tiếp.
     const next =
       (!value.leap && lunarMonthStart(year, month, true)) ||
       (month === 12 ? lunarMonthStart(year + 1, 1, false) : lunarMonthStart(year, month + 1, false));
@@ -161,11 +137,6 @@ export function deathDateRange(value: DeathDate) {
   return partialDateRange({ year, month: null, day: null });
 }
 
-/**
- * Ngày mất theo dương lịch, để tính tuổi thọ, xếp dòng thời gian, thống kê. Dương lịch: đúng như
- * nhập. Âm lịch đủ ngày: đổi chính xác. Âm lịch thiếu tháng hoặc ngày: chỉ giữ năm dương lịch
- * của ngày đầu khoảng (gần đúng, vì một năm/tháng âm lịch nằm vắt qua hai năm/tháng dương lịch).
- */
 export function deathDateSolar(value: DeathDate | null): PartialDate | null {
   if (!value) return null;
   if (value.calendar === "SOLAR") return value.date;
@@ -180,7 +151,6 @@ export function deathDateSolar(value: DeathDate | null): PartialDate | null {
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-/** "15/03/1988", hoặc "12/02/1988 âm lịch", "02 nhuận/1988 âm lịch", "1988 âm lịch". */
 export function formatDeathDate(value: DeathDate | null): string | null {
   if (!value) return null;
   if (value.calendar === "SOLAR") return formatPartialDate(value.date);
@@ -195,7 +165,6 @@ export function formatDeathDate(value: DeathDate | null): string | null {
   return `${text} âm lịch`;
 }
 
-/** Đổi ngày mất đầy đủ sang lịch kia (khi người dùng đổi chế độ). Không đủ ngày thì giữ nguyên số. */
 export function convertDeathDate(value: DeathDate, calendar: DeathCalendar): DeathDate {
   if (value.calendar === calendar) return value;
   const { year, month, day } = value.date;

@@ -6,6 +6,7 @@ import {
   cleanTitle,
   titleFrom,
   toStoredMessage,
+  trimHistory,
   type ChatMessageRow,
 } from "../chat-history.js";
 
@@ -110,6 +111,39 @@ describe("buildHistory: ngữ cảnh từ tin nhắn đã lưu", () => {
     const history = buildHistory(rows);
     assert.equal(history.length, 6);
     assert.equal(history[0]!.text, "hỏi 3");
+  });
+
+  it("lịch sử: câu hỏi có tệp chỉ còn ghi chú tên tệp", () => {
+    const history = buildHistory([
+      row("q", "USER", "Tóm tắt", { fileName: "a.pdf" }),
+      row("a", "ASSISTANT", "Theo tệp…", { replyToId: "q" }),
+    ]);
+    assert.equal(history[0]!.text, '[Kèm tệp "a.pdf", nay không còn nội dung] Tóm tắt');
+  });
+});
+
+describe("trimHistory", () => {
+  it("giữ 6 lượt gần nhất, cắt chữ, bỏ lượt rỗng", () => {
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      text: i === 9 ? "   " : `lượt ${i}${i === 4 ? "x".repeat(3000) : ""}`,
+    }));
+    const trimmed = trimHistory(history);
+    assert.deepEqual(
+      trimmed.map((t) => t.text.slice(0, 7)),
+      ["lượt 4x", "lượt 5", "lượt 6", "lượt 7", "lượt 8"],
+    );
+    assert.equal(trimmed[0]!.text.length, 2000);
+  });
+
+  it("lịch sử phải bắt đầu bằng lượt của người dùng", () => {
+    assert.deepEqual(
+      trimHistory([
+        { role: "assistant", text: "chào" },
+        { role: "user", text: "hỏi" },
+      ]),
+      [{ role: "user", text: "hỏi" }],
+    );
   });
 });
 

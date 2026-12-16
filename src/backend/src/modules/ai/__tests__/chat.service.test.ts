@@ -6,13 +6,13 @@ import type {
   GenerateContentResponse,
   Part,
 } from "@google/genai";
-import { HttpException, NotFoundException } from "@nestjs/common";
+import { HttpException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { ChatStreamEvent } from "@family-tree/shared-types";
 import { TreeAccess } from "../../access/tree-access.service.js";
 import { TreeGraph } from "../../access/tree-graph.js";
-import type { ChatModel } from "../agent.js";
+import { MAX_TOOL_ROUNDS, STOP_MESSAGES, type ChatModel } from "../agent.js";
 import type { ChatRequestDto } from "../chat.dto.js";
-import { ChatService, suggestionsFor, trimHistory, type ChatAi } from "../chat.service.js";
+import { ChatService, suggestionsFor, type ChatAi } from "../chat.service.js";
 import { MemoryChatStore } from "../testing/memory-chat-store.js";
 
 const TREE = "tree-1";
@@ -21,7 +21,6 @@ const OTHER_TREE = "tree-2";
 const apiError = (status: number, message: string) =>
   Object.assign(new Error(message), { status });
 
-/** Người trong gia phả giả: đủ cho loadTreeSnapshot. */
 const personRow = (id: string, fullName: string) => ({
   id,
   fullName,
@@ -53,7 +52,6 @@ const fakePrisma = {
   user: { findUnique: async () => ({ name: "Minh" }) },
 } as never;
 
-/** u-minh, u-hung là thành viên của tree-1; u-minh còn ở tree-2; người khác thì 404. */
 const memberships: Record<string, string[]> = {
   [TREE]: ["u-minh", "u-hung"],
   [OTHER_TREE]: ["u-minh"],
@@ -80,7 +78,6 @@ const fakeAccess = {
 
 type Step = Error | Part[] | "wait-abort";
 
-/** Model giả: mỗi lần gọi lấy một bước, ghi lại contents đã gửi. */
 function fakeModel(steps: Step[]) {
   const calls: Content[][] = [];
   const model: ChatModel = {
@@ -98,7 +95,6 @@ function fakeModel(steps: Step[]) {
           await new Promise((_, reject) => {
             const fail = () =>
               reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
-            // người dùng có thể đã dừng ngay khi thấy chữ đầu tiên
             if (signal?.aborted) fail();
             else signal?.addEventListener("abort", fail);
           });
@@ -127,7 +123,6 @@ class TestChatService extends ChatService {
   protected override createAi(): ChatAi {
     return { model: this.chatModel, chatModel: "fake", contentStore: null };
   }
-  /** Gọi hàm hạn mức (private) trực tiếp. */
   consume(userId: string, attachment: "image" | "file" | null = null, now?: Date) {
     return (
       this as unknown as {
@@ -143,7 +138,6 @@ function setup(steps: Step[] = []) {
   return { store, calls, service: new TestChatService(store, model) };
 }
 
-/** Hỏi một câu, chạy hết luồng, trả các sự kiện đã phát. */
 async function ask(
   service: ChatService,
   request: Partial<ChatRequestDto> & { question: string },
@@ -180,31 +174,6 @@ const errorCode = async (run: Promise<unknown>) => {
   assert.fail("không ném lỗi");
 };
 
-describe("trimHistory", () => {
-  it("giữ 6 lượt gần nhất, cắt chữ, bỏ lượt rỗng", () => {
-    const history = Array.from({ length: 10 }, (_, i) => ({
-      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
-      text: i === 9 ? "   " : `lượt ${i}${i === 4 ? "x".repeat(3000) : ""}`,
-    }));
-    const trimmed = trimHistory(history);
-    assert.deepEqual(
-      trimmed.map((t) => t.text.slice(0, 7)),
-      ["lượt 4x", "lượt 5", "lượt 6", "lượt 7", "lượt 8"],
-    );
-    assert.equal(trimmed[0]!.text.length, 2000);
-  });
-
-  it("lịch sử phải bắt đầu bằng lượt của người dùng", () => {
-    assert.deepEqual(
-      trimHistory([
-        { role: "assistant", text: "chào" },
-        { role: "user", text: "hỏi" },
-      ]),
-      [{ role: "user", text: "hỏi" }],
-    );
-  });
-});
-
 describe("suggestionsFor", () => {
   it("chỉ gợi ý câu về bản thân khi tài khoản đã gắn hồ sơ", () => {
     assert.ok(suggestionsFor(true).includes("Ông nội tôi là ai?"));
@@ -212,7 +181,7 @@ describe("suggestionsFor", () => {
   });
 });
 
-describe("hạn mức hỏi mỗi ngày (lưu trong DB)", () => {
+describe("hạn mức hỏi mỗi ngày (store giả)", () => {
   const saved = {
     questions: process.env.AI_DAILY_QUESTION_LIMIT,
     images: process.env.AI_DAILY_IMAGE_LIMIT,
@@ -313,7 +282,6 @@ describe("lưu hội thoại", () => {
     assert.deepEqual(
       detail.messages.map((m) => [m.id, m.role, m.status, m.text]),
       [
-        // câu hỏi lưu đúng như người dùng gõ (bỏ khoảng trắng hai đầu), tên thì gộp khoảng trắng
         [start.questionId, "user", "done", "Ông nội   tôi là ai?"],
         [start.answerId, "assistant", "done", "Ông nội bạn là cụ Khang."],
       ],
@@ -395,7 +363,7 @@ describe("lưu hội thoại", () => {
   });
 
   it("hỏi lại (retryOf) xóa cặp hỏi – đáp cũ rồi lưu cặp mới", async () => {
-    const { service } = setup([apiError(503, "overloaded"), apiError(503, "overloaded"), apiError(503, "overloaded"), [{ text: "Đáp." }]]);
+    const { service } = setup([apiError(400, "Request contains an invalid argument."), [{ text: "Đáp." }]]);
     const first = await ask(service, { question: "Hỏi?" });
     const again = await ask(service, {
       question: "Hỏi?",
@@ -410,13 +378,35 @@ describe("lưu hội thoại", () => {
   });
 
   it("retryOf của cuộc trò chuyện khác thì không xóa gì", async () => {
-    const { service, store } = setup([[{ text: "A" }], [{ text: "B" }]]);
+    const { service, store } = setup([[{ text: "A" }], [{ text: "B" }], [{ text: "C" }]]);
     const mine = await ask(service, { question: "Của Minh?" });
     const other = await ask(service, { question: "Cuộc khác?" });
-    await assert.doesNotReject(
-      ask(service, { question: "x", conversationId: other.start.conversationId, retryOf: mine.start.questionId }).catch(() => {}),
-    );
+    const again = await ask(service, {
+      question: "x",
+      conversationId: other.start.conversationId,
+      retryOf: mine.start.questionId,
+    });
+    assert.equal(again.error, null);
     assert.ok(store.messagesById.has(mine.start.questionId));
+    assert.ok(store.messagesById.has(mine.start.answerId));
+    const mineDetail = await service.getConversation(TREE, "u-minh", mine.start.conversationId);
+    assert.deepEqual(
+      mineDetail.messages.map((m) => [m.id, m.text]),
+      [
+        [mine.start.questionId, "Của Minh?"],
+        [mine.start.answerId, "A"],
+      ],
+    );
+    const otherDetail = await service.getConversation(TREE, "u-minh", other.start.conversationId);
+    assert.deepEqual(
+      otherDetail.messages.map((m) => [m.id, m.text]),
+      [
+        [other.start.questionId, "Cuộc khác?"],
+        [other.start.answerId, "B"],
+        [again.start.questionId, "x"],
+        [again.start.answerId, "C"],
+      ],
+    );
   });
 });
 
@@ -438,7 +428,6 @@ describe("chỉ chủ cuộc trò chuyện đọc được", () => {
       service.prepare(TREE, "u-hung", { question: "x", conversationId } as ChatRequestDto),
       notFound,
     );
-    // Bị từ chối trước khi trừ lượt hỏi.
     assert.deepEqual(await store.usage("u-hung", new Date().toISOString().slice(0, 10)), usageBefore);
     assert.deepEqual((await service.listConversations(TREE, "u-hung")).conversations, []);
   });
@@ -472,7 +461,6 @@ describe("chỉ chủ cuộc trò chuyện đọc được", () => {
     store.conversations[0]!.updatedAt = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
     const today = new Date().toISOString().slice(0, 10);
     store.usageByKey.set("u-minh|2020-01-01", { questions: 3, images: 0, files: 0 });
-    // Máy chủ mới khởi động (mỗi instance dọn tối đa mỗi giờ một lần).
     const service = new TestChatService(store, fakeModel([[{ text: "Đáp." }]]).model);
     await ask(service, { question: "Hỏi tiếp?", conversationId });
     await new Promise((resolve) => setImmediate(resolve));
@@ -493,7 +481,6 @@ describe("chỉ chủ cuộc trò chuyện đọc được", () => {
     await assert.rejects(service.setFeedback(TREE, "u-hung", answerId, "down"), {
       response: { code: "CHAT_MESSAGE_NOT_FOUND", message: "Không tìm thấy câu trả lời" },
     });
-    // câu hỏi không phải câu trả lời
     await assert.rejects(service.setFeedback(TREE, "u-minh", detail.messages[0]!.id, "up"), NotFoundException);
   });
 });
@@ -561,5 +548,306 @@ describe("tệp gửi kèm câu hỏi (Task 23)", () => {
     const second = JSON.stringify(calls[1]);
     assert.ok(!second.includes("Nội dung riêng của tệp."));
     assert.match(calls[1]![0]!.parts![0]!.text!, /^\[Kèm tệp "ghi-chep\.txt", nay không còn nội dung\] Tóm tắt$/);
+  });
+});
+
+const ENV_KEYS = [
+  "AI_DAILY_QUESTION_LIMIT",
+  "AI_DAILY_IMAGE_LIMIT",
+  "AI_DAILY_FILE_LIMIT",
+  "AI_MAX_TOOL_ROUNDS",
+] as const;
+
+function isolatedEnv() {
+  const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  beforeEach(() => {
+    for (const key of ENV_KEYS) delete process.env[key];
+  });
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      const value = saved[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
+
+const quotaError = async (run: Promise<unknown>) => {
+  try {
+    await run;
+  } catch (error) {
+    assert.ok(error instanceof HttpException);
+    const response = error.getResponse() as { code: string; message: string };
+    return { status: error.getStatus(), code: response.code, message: response.message };
+  }
+  assert.fail("không ném lỗi");
+};
+
+const TODAY_KEY = () => new Date().toISOString().slice(0, 10);
+
+describe("hạn mức: thứ tự ưu tiên và thông báo", () => {
+  isolatedEnv();
+  const day1 = new Date("2026-11-29T08:00:00Z");
+
+  it("vừa hết câu hỏi vừa hết ảnh thì báo hết câu hỏi, không trừ thêm lượt nào", async () => {
+    process.env.AI_DAILY_QUESTION_LIMIT = "1";
+    process.env.AI_DAILY_IMAGE_LIMIT = "1";
+    const { service, store } = setup();
+    await service.consume("u1", "image", day1);
+    assert.deepEqual(await quotaError(service.consume("u1", "image", day1)), {
+      status: 429,
+      code: "AI_QUOTA_EXCEEDED",
+      message: "Bạn đã hỏi đủ 1 câu hôm nay. Hẹn bạn ngày mai nhé.",
+    });
+    assert.deepEqual(await store.usage("u1", "2026-11-29"), { questions: 1, images: 1, files: 0 });
+  });
+
+  it("vừa hết câu hỏi vừa hết tệp thì cũng báo hết câu hỏi", async () => {
+    process.env.AI_DAILY_QUESTION_LIMIT = "1";
+    process.env.AI_DAILY_FILE_LIMIT = "1";
+    const { service, store } = setup();
+    await service.consume("u1", "file", day1);
+    assert.equal((await quotaError(service.consume("u1", "file", day1))).code, "AI_QUOTA_EXCEEDED");
+    assert.deepEqual(await store.usage("u1", "2026-11-29"), { questions: 1, images: 0, files: 1 });
+  });
+
+  it("thông báo hết lượt ảnh, tệp nêu số lượt; giới hạn 0 thì nói máy chủ chưa bật", async () => {
+    process.env.AI_DAILY_IMAGE_LIMIT = "2";
+    process.env.AI_DAILY_FILE_LIMIT = "2";
+    const { service } = setup();
+    for (let i = 0; i < 2; i++) {
+      await service.consume("u1", "image", day1);
+      await service.consume("u1", "file", day1);
+    }
+    assert.deepEqual(await quotaError(service.consume("u1", "image", day1)), {
+      status: 429,
+      code: "AI_IMAGE_QUOTA_EXCEEDED",
+      message: "Bạn đã gửi đủ 2 ảnh hôm nay. Bạn vẫn hỏi bằng chữ được nhé.",
+    });
+    assert.deepEqual(await quotaError(service.consume("u1", "file", day1)), {
+      status: 429,
+      code: "AI_FILE_QUOTA_EXCEEDED",
+      message: "Bạn đã gửi đủ 2 tệp hôm nay. Bạn vẫn hỏi bằng chữ được nhé.",
+    });
+    process.env.AI_DAILY_IMAGE_LIMIT = "0";
+    process.env.AI_DAILY_FILE_LIMIT = "0";
+    assert.deepEqual(await quotaError(service.consume("u2", "image", day1)), {
+      status: 429,
+      code: "AI_IMAGE_QUOTA_EXCEEDED",
+      message: "Máy chủ chưa bật hỏi bằng ảnh.",
+    });
+    assert.deepEqual(await quotaError(service.consume("u2", "file", day1)), {
+      status: 429,
+      code: "AI_FILE_QUOTA_EXCEEDED",
+      message: "Máy chủ chưa bật gửi kèm tệp.",
+    });
+    await service.consume("u2", null, day1);
+  });
+
+  it("AI_DAILY_QUESTION_LIMIT=0 hoặc âm thì dùng mặc định 15, còn ảnh và tệp âm thì dùng mặc định", async () => {
+    process.env.AI_DAILY_QUESTION_LIMIT = "0";
+    process.env.AI_DAILY_IMAGE_LIMIT = "-1";
+    process.env.AI_DAILY_FILE_LIMIT = "";
+    const { service } = setup();
+    for (let i = 0; i < 10; i++) await service.consume("u1", "image", day1);
+    assert.equal((await quotaError(service.consume("u1", "image", day1))).code, "AI_IMAGE_QUOTA_EXCEEDED");
+    for (let i = 0; i < 5; i++) await service.consume("u1", null, day1);
+    assert.equal((await quotaError(service.consume("u1", null, day1))).code, "AI_QUOTA_EXCEEDED");
+  });
+});
+
+describe("prepare: kiểm tra câu hỏi và tệp đính kèm", () => {
+  isolatedEnv();
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString("base64");
+
+  it("câu hỏi chỉ có khoảng trắng thì báo VALIDATION_ERROR, không trừ lượt", async () => {
+    const { service, store } = setup();
+    for (const question of ["", "   ", "\n\t  "])
+      assert.deepEqual(
+        await quotaError(service.prepare(TREE, "u-minh", { question } as ChatRequestDto)),
+        { status: 400, code: "VALIDATION_ERROR", message: "Bạn chưa nhập câu hỏi" },
+      );
+    assert.deepEqual(await store.usage("u-minh", TODAY_KEY()), { questions: 0, images: 0, files: 0 });
+    assert.equal(store.conversations.length, 0);
+  });
+
+  it("gửi cả ảnh lẫn tệp thì báo VALIDATION_ERROR dù cả hai đều hợp lệ", async () => {
+    const { service, store } = setup();
+    assert.deepEqual(
+      await quotaError(
+        service.prepare(TREE, "u-minh", {
+          question: "Hỏi?",
+          image: { mimeType: "image/png", data: png },
+          file: { kind: "txt", name: "a.txt", text: "chữ" },
+        } as never),
+      ),
+      { status: 400, code: "VALIDATION_ERROR", message: "Mỗi câu hỏi chỉ gửi kèm một ảnh hoặc một tệp" },
+    );
+    assert.deepEqual(await store.usage("u-minh", TODAY_KEY()), { questions: 0, images: 0, files: 0 });
+  });
+
+  it("ảnh hỏng, sai định dạng hoặc khai sai loại thì báo INVALID_IMAGE, không trừ lượt", async () => {
+    const { service, store } = setup();
+    const bad = [
+      { mimeType: "image/png", data: "%%%" },
+      { mimeType: "image/png", data: Buffer.from("GIF89a").toString("base64") },
+      { mimeType: "image/jpeg", data: png },
+    ];
+    for (const image of bad) {
+      const error = await quotaError(service.prepare(TREE, "u-minh", { question: "Ai đây?", image } as never));
+      assert.equal(error.status, 400);
+      assert.equal(error.code, "INVALID_IMAGE");
+    }
+    assert.deepEqual(await store.usage("u-minh", TODAY_KEY()), { questions: 0, images: 0, files: 0 });
+    assert.equal(store.conversations.length, 0);
+  });
+
+  it("ảnh hợp lệ: gửi ảnh đã chuẩn hóa cho model, lưu câu hỏi có ảnh, trừ một lượt ảnh", async () => {
+    const { service, store, calls } = setup([[{ text: "Ảnh không có chữ." }]]);
+    const { start, error } = await ask(service, {
+      question: "Ảnh này là gì?",
+      image: { mimeType: "image/png", data: `data:image/png;base64,${png}` },
+    } as never);
+    assert.equal(error, null);
+    assert.deepEqual(calls[0]!.at(-1)!.parts![0], { inlineData: { mimeType: "image/png", data: png } });
+    assert.equal(store.messagesById.get(start.questionId)!.hasImage, true);
+    assert.deepEqual(await store.usage("u-minh", TODAY_KEY()), { questions: 1, images: 1, files: 0 });
+  });
+});
+
+describe("phản hồi chỉ cho câu trả lời đã hoàn tất", () => {
+  it("câu trả lời lỗi hoặc đã dừng thì báo CHAT_FEEDBACK_NOT_ALLOWED, không lưu phản hồi", async () => {
+    const { service, store } = setup([apiError(400, "Request contains an invalid argument."), "wait-abort"]);
+    const failed = await ask(service, { question: "Hỏi lỗi?" });
+    const stopped = await ask(service, { question: "Hỏi dừng?" }, { abortOn: (e) => e.type === "delta" });
+    for (const answerId of [failed.start.answerId, stopped.start.answerId]) {
+      assert.deepEqual(await quotaError(service.setFeedback(TREE, "u-minh", answerId, "up")), {
+        status: 400,
+        code: "CHAT_FEEDBACK_NOT_ALLOWED",
+        message: "Chỉ đánh giá được câu trả lời đã hoàn tất",
+      });
+      assert.equal(store.messagesById.get(answerId)!.feedback, null);
+    }
+    assert.deepEqual(
+      [store.messagesById.get(failed.start.answerId)!.status, store.messagesById.get(stopped.start.answerId)!.status],
+      ["ERROR", "STOPPED"],
+    );
+  });
+});
+
+class ConfiguredChatService extends ChatService {
+  constructor(
+    memory: MemoryChatStore,
+    private readonly fixedAi: ChatAi,
+    private readonly configured = true,
+  ) {
+    super(fakePrisma, fakeAccess as never, memory);
+  }
+  protected override isConfigured() {
+    return this.configured;
+  }
+  protected override createAi(): ChatAi {
+    return this.fixedAi;
+  }
+}
+
+function declaringModel(text = "Đáp.") {
+  const declared: string[][] = [];
+  const model: ChatModel = {
+    async generateContentStream(params: GenerateContentParameters) {
+      declared.push(
+        (params.config?.tools?.[0] as { functionDeclarations: Array<{ name: string }> }).functionDeclarations.map(
+          (d) => d.name,
+        ),
+      );
+      return (async function* () {
+        yield {
+          candidates: [{ content: { role: "model", parts: [{ text }] } }],
+        } as unknown as GenerateContentResponse;
+      })();
+    },
+  };
+  return { model, declared };
+}
+
+describe("cấu hình AI trên máy chủ", () => {
+  isolatedEnv();
+
+  it("chưa có GEMINI_API_KEY: prepare và assistAi báo AI_NOT_CONFIGURED, không trừ lượt; context báo chưa bật", async () => {
+    const store = new MemoryChatStore();
+    const service = new ConfiguredChatService(
+      store,
+      { model: fakeModel([]).model, chatModel: "fake", contentStore: null },
+      false,
+    );
+    const notConfigured = {
+      response: {
+        code: "AI_NOT_CONFIGURED",
+        message: "Trợ lý AI chưa được bật trên máy chủ (thiếu GEMINI_API_KEY)",
+      },
+    };
+    await assert.rejects(
+      service.prepare(TREE, "u-minh", { question: "Hỏi?" } as ChatRequestDto),
+      (error: unknown) => error instanceof ServiceUnavailableException && error.getStatus() === 503,
+    );
+    await assert.rejects(service.prepare(TREE, "u-minh", { question: "Hỏi?" } as ChatRequestDto), notConfigured);
+    assert.throws(() => service.assistAi(), notConfigured);
+    assert.deepEqual(await store.usage("u-minh", TODAY_KEY()), { questions: 0, images: 0, files: 0 });
+    assert.equal((await service.context(TREE, "u-minh")).available, false);
+  });
+
+  it("kho embedding lỗi khi đồng bộ: bỏ qua, vẫn trả lời nhưng không khai báo search_content", async () => {
+    const store = new MemoryChatStore();
+    const { model, declared } = declaringModel("Đáp khi không có tìm kiếm.");
+    let synced = 0;
+    const service = new ConfiguredChatService(store, {
+      model,
+      chatModel: "fake",
+      contentStore: {
+        forTree: async () => {
+          synced++;
+          throw new Error("pgvector chưa sẵn sàng");
+        },
+      } as never,
+    });
+    const { start, error } = await ask(service, { question: "Ai làm bác sĩ?" });
+    assert.equal(error, null);
+    assert.equal(synced, 1);
+    assert.ok(!declared[0]!.includes("search_content"));
+    const answer = store.messagesById.get(start.answerId)!;
+    assert.deepEqual([answer.status, answer.text], ["DONE", "Đáp khi không có tìm kiếm."]);
+  });
+
+  it("kho embedding đồng bộ được thì có search_content", async () => {
+    const { model, declared } = declaringModel();
+    const service = new ConfiguredChatService(new MemoryChatStore(), {
+      model,
+      chatModel: "fake",
+      contentStore: { forTree: async () => ({ search: async () => ({ results: [] }) }) } as never,
+    });
+    await ask(service, { question: "Ai làm bác sĩ?" });
+    assert.ok(declared[0]!.includes("search_content"));
+  });
+
+  const toolCall = (): Part[] => [{ functionCall: { name: "find_person", args: { name: "Khang" } } }];
+  const roundsUsed = async (value: string | undefined) => {
+    if (value === undefined) delete process.env.AI_MAX_TOOL_ROUNDS;
+    else process.env.AI_MAX_TOOL_ROUNDS = value;
+    const { service, store, calls } = setup(Array.from({ length: 12 }, toolCall));
+    const { start, error } = await ask(service, { question: "Ông Khang là ai?" });
+    assert.equal(error, null);
+    assert.equal(store.messagesById.get(start.answerId)!.text, STOP_MESSAGES.too_many_steps);
+    return calls.length - 1;
+  };
+
+  it("AI_MAX_TOOL_ROUNDS hợp lệ (1 đến 10) quyết định số vòng gọi tool tối đa", async () => {
+    assert.equal(await roundsUsed("1"), 1);
+    assert.equal(await roundsUsed("3"), 3);
+    assert.equal(await roundsUsed("10"), 10);
+  });
+
+  it("AI_MAX_TOOL_ROUNDS không hợp lệ hoặc không đặt thì dùng mặc định", async () => {
+    for (const value of [undefined, "", "0", "11", "-2", "2.5", "abc"])
+      assert.equal(await roundsUsed(value), MAX_TOOL_ROUNDS, String(value));
   });
 });

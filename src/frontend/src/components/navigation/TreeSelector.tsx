@@ -18,7 +18,6 @@ const actionClass =
 const subtitle = (tree: FamilyTreeSummary) =>
   `${roleLabel[tree.myRole]} · ${tree.personCount} thành viên`;
 
-/** Chọn gia phả đang làm việc. Thu gọn thì chỉ còn ảnh gia phả, danh sách mở sang phải. */
 export function TreeSelector({
   treeId,
   treeView,
@@ -27,7 +26,6 @@ export function TreeSelector({
   onNavigate,
 }: {
   treeId: string | null;
-  /** Trang đang mở trong gia phả, để chuyển gia phả mà vẫn ở đúng trang đó. */
   treeView: string;
   trees: TreeGroups | undefined;
   collapsed: boolean;
@@ -104,7 +102,6 @@ export function TreeSelector({
         <TreeAvatar tree={selected} />
         {!collapsed && (
           <>
-            {/* Tên dài xuống tối đa 2 dòng thay vì bị cắt cụt; quá 2 dòng mới có dấu "…". */}
             <span className="grid min-w-0 flex-1 gap-0.5">
               <strong className="line-clamp-2 text-sm leading-snug font-semibold break-words">{name}</strong>
               <small className="truncate text-xs text-ink-subtle">

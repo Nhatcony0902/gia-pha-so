@@ -28,11 +28,6 @@ const notFound = () =>
     message: "Không tìm thấy gia phả công khai",
   });
 
-/**
- * Xem gia phả công khai, không cần đăng nhập. Gia phả PRIVATE trả 404.
- * Trường đang ẩn không bao giờ trả ra; người còn sống chưa map chỉ hiện năm sinh.
- * Sự kiện, ảnh sự kiện, PDF và chatbot không có ở đây.
- */
 @Injectable()
 export class PublicService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -130,7 +125,6 @@ export class PublicService {
         if (date) fields[key] = date;
         continue;
       }
-      // Trang công khai chỉ hiện địa chỉ dạng chữ, không kèm tọa độ.
       const columns = key === "address" ? ["address"] : PRIVACY_COLUMNS[key];
       const values = columns.map((column) => person[column]);
       if (

@@ -51,6 +51,12 @@ describe("lịch sử: giá trị trước và sau", () => {
   });
 
   it("không đổi gì thì không có bản ghi", () => {
+    const same = profile();
+    assert.equal(profileDiff(same, same), null);
+    assert.equal(profileDiff(profile(), profile()), null);
+  });
+
+  it("chỉ đổi trường không theo dõi (avatarPublicId) thì không có bản ghi", () => {
     assert.equal(profileDiff(profile(), profile({ avatarPublicId: "khac" })), null);
   });
 

@@ -13,21 +13,12 @@ import {
   type SnapshotPerson,
 } from "./tree-snapshot.js";
 
-/**
- * Tool truy vấn dữ liệu người (Task 8): hồ sơ đầy đủ, lọc – liệt kê, đếm – nhóm, tổ tiên – con cháu
- * nhiều đời. Hàm thuần trên FamilyGraph, nên chỉ thấy dữ liệu đã lọc theo quyền người hỏi: trường
- * Riêng tư người hỏi không được xem đã là null từ lúc tải, và được tính là "không rõ".
- */
-
 export const LIST_PERSONS_LIMIT = 20;
 export const COUNT_GROUPS_LIMIT = 30;
 export const LINEAGE_LIMIT = 40;
 export const LINEAGE_MAX_DEPTH = 10;
-/** Mặc định lấy hết các đời: "con cháu của cụ A" là toàn bộ, không chỉ ba đời đầu. */
 const LINEAGE_DEFAULT_DEPTH = LINEAGE_MAX_DEPTH;
 const TEXT_MAX_LENGTH = 1500;
-
-// ── get_person ────────────────────────────────────────────────────────────
 
 const text = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -37,10 +28,6 @@ const text = (value: string | null | undefined) => {
     : trimmed;
 };
 
-/**
- * Người hỏi có sửa được hồ sơ không (cùng quy tắc với nút Chỉnh sửa, TreeAccess.canEditProfile)
- * và ai sửa được, để hướng dẫn "sửa hồ sơ của ông" nói đúng người cần nhờ.
- */
 function editRights(
   graph: FamilyGraph,
   personId: string,
@@ -60,7 +47,6 @@ function editRights(
   };
 }
 
-/** Hồ sơ đầy đủ của một người, trường Riêng tư người hỏi không được xem thì nêu tên trường. */
 export function getPerson(graph: FamilyGraph, args: { personId: string }) {
   const person = graph.person(args.personId);
   const hidden = hiddenFields(person, PROFILE_PRIVACY_FIELDS);
@@ -78,7 +64,6 @@ export function getPerson(graph: FamilyGraph, args: { personId: string }) {
     biography: text(person.biography),
     notes: text(person.notes),
   };
-  // Người thân trực tiếp, chỉ tên và link (chi tiết: get_relatives), để trả lời "có mấy vợ, là ai".
   const brief = (id: string) => {
     const relative = graph.person(id);
     return { personId: relative.id, name: relative.fullName, link: graph.link(relative.id) };
@@ -93,7 +78,6 @@ export function getPerson(graph: FamilyGraph, args: { personId: string }) {
   };
   return {
     ...graph.summary(person),
-    // Chỉ các trường có giá trị, cho gọn.
     profile: Object.fromEntries(
       Object.entries(profile).filter(([, value]) => value !== null),
     ),
@@ -107,12 +91,9 @@ export function getPerson(graph: FamilyGraph, args: { personId: string }) {
   };
 }
 
-// ── Bộ lọc dùng chung cho list_persons, count_persons ─────────────────────
-
 type Verdict = "match" | "no" | "unknown";
 
 type PersonFilter = {
-  /** Tên trường cho người đọc (dùng trong ghi chú "không rõ …"). */
   label: string;
   test(person: SnapshotPerson): Verdict;
 };
@@ -188,7 +169,6 @@ const strArg = (args: Record<string, unknown>, name: string) => {
   return normalized || undefined;
 };
 
-/** Năm dương lịch của ngày mất (ngày âm lịch đổi ra), null nếu không rõ. */
 const deathYear = (person: SnapshotPerson) =>
   person.isDeceased ? (deathDateSolar(person.deathDate)?.year ?? null) : null;
 
@@ -211,7 +191,6 @@ const range = (
         },
       };
 
-/** Đọc bộ lọc model gửi. Sai kiểu thì báo lỗi cho model sửa. */
 export function parseFilters(graph: FamilyGraph, args: Record<string, unknown>) {
   const filters: PersonFilter[] = [];
   const applied: Record<string, unknown> = {};
@@ -323,10 +302,6 @@ export function parseFilters(graph: FamilyGraph, args: Record<string, unknown>) 
   return { filters, applied };
 }
 
-/**
- * Áp bộ lọc: người khớp hết, và người bị loại chỉ vì thiếu dữ liệu (chưa ghi hoặc Riêng tư)
- * để báo "chưa xét được", không coi là không khớp.
- */
 export function applyFilters(graph: FamilyGraph, filters: PersonFilter[]) {
   const matched: SnapshotPerson[] = [];
   const unknownBy = new Map<string, number>();
@@ -356,8 +331,6 @@ const unknownInfo = (unknown: number, unknownBy: Map<string, number>) =>
       }
     : {};
 
-// ── list_persons ──────────────────────────────────────────────────────────
-
 const SORTS = ["birth_asc", "birth_desc", "generation", "name", "children_desc"] as const;
 type Sort = (typeof SORTS)[number];
 
@@ -366,7 +339,6 @@ function sorter(graph: FamilyGraph, sort: Sort) {
     comparePartialDates(a.birthDate, b.birthDate);
   switch (sort) {
     case "birth_desc":
-      // người không rõ ngày sinh vẫn xếp cuối
       return (a: SnapshotPerson, b: SnapshotPerson) =>
         !a.birthDate || !b.birthDate ? byBirth(a, b) : -byBirth(a, b);
     case "generation":
@@ -384,7 +356,6 @@ function sorter(graph: FamilyGraph, sort: Sort) {
   }
 }
 
-/** Các trường người dùng lọc theo: trả kèm giá trị để model trả lời được ("làm giáo viên ở …"). */
 function details(graph: FamilyGraph, person: SnapshotPerson, applied: Record<string, unknown>) {
   const result: Record<string, unknown> = {};
   for (const [name, field] of Object.entries(TEXT_FIELDS))
@@ -417,8 +388,6 @@ export function listPersons(graph: FamilyGraph, args: Record<string, unknown>) {
     ...(page.total ? {} : noData("Không có ai khớp các điều kiện này trong gia phả.")),
   };
 }
-
-// ── count_persons ─────────────────────────────────────────────────────────
 
 const GROUPS = [
   "gender",
@@ -521,12 +490,6 @@ export function countPersons(graph: FamilyGraph, args: Record<string, unknown>) 
   };
 }
 
-// ── get_lineage ───────────────────────────────────────────────────────────
-
-/**
- * Tổ tiên (đi lên theo cha mẹ) hoặc con cháu (đi xuống theo con) của một người, tới `depth` đời.
- * Mỗi người kèm đời cách người gốc và người nối với họ, để model kể lại được cây.
- */
 export function getLineage(graph: FamilyGraph, args: Record<string, unknown>) {
   const direction = args.direction;
   if (direction !== "ancestors" && direction !== "descendants")

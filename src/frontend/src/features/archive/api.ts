@@ -25,13 +25,11 @@ import {
   errorFromResponse,
 } from "../../lib/api/client";
 
-/** Nơi tải tư liệu lên: kho của gia phả, hồ sơ một người, hoặc trang cá nhân. */
 export type AssetTarget =
   | { type: "archive"; treeId: string }
   | { type: "person"; treeId: string; personId: string }
   | { type: "me" };
 
-/** Nơi sửa, xóa tư liệu: trong một gia phả (kho, hồ sơ người) hoặc trang cá nhân. */
 export type AssetPlace = { treeId: string } | "me";
 
 const base = (target: AssetTarget) =>
@@ -49,8 +47,6 @@ const assetPath = (place: AssetPlace, assetId: string) =>
 export const placeOf = (target: AssetTarget): AssetPlace =>
   target.type === "me" ? "me" : { treeId: target.treeId };
 
-// ── Đọc ─────────────────────────────────────────────────────────────────
-
 function queryString(query: ArchiveQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
@@ -63,7 +59,6 @@ function queryString(query: ArchiveQuery) {
 export const getArchive = (treeId: string, query: ArchiveQuery) =>
   apiGet<ArchiveListResponse>(`/trees/${treeId}/archive${queryString(query)}`);
 
-/** Ngày của mọi tư liệu khớp bộ lọc (bỏ qua cursor, limit), cho thanh trượt ngày. */
 export const getArchiveDates = (
   treeId: string,
   { cursor: _cursor, limit: _limit, ...query }: ArchiveQuery,
@@ -74,8 +69,6 @@ export const getArchiveSummary = (treeId: string) =>
 
 export const getMyAssets = () => apiGet<MyAssetsResponse>("/me/assets");
 
-// ── Sửa, xóa ─────────────────────────────────────────────────────────────
-
 export const updateAsset = (
   place: AssetPlace,
   assetId: string,
@@ -84,8 +77,6 @@ export const updateAsset = (
 
 export const deleteAsset = (place: AssetPlace, assetId: string) =>
   apiDelete<{ success: true }>(assetPath(place, assetId));
-
-// ── Album ────────────────────────────────────────────────────────────────
 
 export const createAlbum = (treeId: string, body: AlbumInput) =>
   apiPost<ArchiveAlbum>(`/trees/${treeId}/archive/albums`, body);
@@ -100,7 +91,6 @@ export const addToAlbum = (treeId: string, albumId: string, assetIds: string[]) 
   apiPost<ArchiveAlbum>(`/trees/${treeId}/archive/albums/${albumId}/assets`, {
     assetIds,
   });
-/** Chuyển tư liệu của kho sang album `albumId` (mỗi tư liệu tối đa một album), null là bỏ khỏi album. */
 export const setAssetsAlbum = (treeId: string, assetIds: string[], albumId: string | null) =>
   apiPost<{ album: ArchiveAlbum | null }>(`/trees/${treeId}/archive/album-assets`, { assetIds, albumId });
 export const removeFromAlbum = (
@@ -112,12 +102,9 @@ export const removeFromAlbum = (
     `/trees/${treeId}/archive/albums/${albumId}/assets/${assetId}`,
   );
 
-// ── Tải lên ──────────────────────────────────────────────────────────────
-
 const extension = (name: string) =>
   /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1]?.toLowerCase() ?? "";
 
-/** Loại tư liệu của một tệp, theo kiểu và đuôi tệp. Null nếu không nhận. */
 export function kindOfFile(file: File, limits: ArchiveLimits): AssetKind | null {
   const ext = extension(file.name);
   if (file.type.startsWith("image/") || limits.imageFormats.includes(ext))
@@ -127,7 +114,6 @@ export function kindOfFile(file: File, limits: ArchiveLimits): AssetKind | null 
   return limits.documentFormats.includes(ext) ? "DOCUMENT" : null;
 }
 
-/** Lý do một tệp không tải được, hoặc null nếu hợp lệ. */
 export function fileProblem(file: File, limits: ArchiveLimits) {
   const kind = kindOfFile(file, limits);
   if (!kind) return "Định dạng tệp không được hỗ trợ";
@@ -142,7 +128,6 @@ export function fileProblem(file: File, limits: ArchiveLimits) {
   return null;
 }
 
-/** Chuỗi `accept` cho ô chọn tệp. */
 export const acceptOf = (limits: ArchiveLimits) =>
   [
     "image/*",
@@ -196,7 +181,6 @@ async function uploadToCloudinary(
   return result;
 }
 
-/** Tải một tệp: ảnh, video thẳng lên Cloudinary rồi đăng ký; tài liệu đi qua máy chủ. */
 export async function uploadAssetFile(
   target: AssetTarget,
   file: File,
@@ -231,7 +215,6 @@ export async function uploadAssetFile(
   return apiUpload<ArchiveAsset>(`${base(target)}/files`, body);
 }
 
-/** Ảnh đại diện trên trang cá nhân: chỉ tải lên Cloudinary, lưu khi bấm Lưu hồ sơ. */
 export async function uploadProfileAvatar(file: File) {
   if (!file.type.startsWith("image/")) throw new Error("Hãy chọn một tệp hình ảnh");
   const uploaded = await uploadToCloudinary({ type: "me" }, file, "IMAGE");
@@ -241,9 +224,6 @@ export async function uploadProfileAvatar(file: File) {
 export const addAssetLink = (target: AssetTarget, body: AssetLinkInput) =>
   apiPost<ArchiveAsset>(`${base(target)}/links`, body);
 
-// ── Nội dung file riêng tư ──────────────────────────────────────────────
-
-/** Tải nội dung file riêng tư qua API (kèm token). */
 export async function fetchAssetContent(asset: ArchiveAsset, download = false) {
   if (!asset.contentPath) throw new Error("Tư liệu không có nội dung riêng tư");
   const response = await authorizedFetch(
@@ -253,7 +233,6 @@ export async function fetchAssetContent(asset: ArchiveAsset, download = false) {
   return response.blob();
 }
 
-/** Tên file khi lưu về máy. */
 export function downloadName(asset: ArchiveAsset) {
   const base = (asset.title ?? "tu-lieu").replace(/[\\/:*?"<>|]+/g, " ").trim() || "tu-lieu";
   return asset.format && !base.toLowerCase().endsWith(`.${asset.format}`)
@@ -261,7 +240,6 @@ export function downloadName(asset: ArchiveAsset) {
     : base;
 }
 
-/** Lưu tư liệu về máy: file riêng tư qua API, file công khai bằng chế độ tải về của Cloudinary. */
 export async function downloadAsset(asset: ArchiveAsset) {
   let href: string;
   let revoke = false;

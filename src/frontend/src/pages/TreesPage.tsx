@@ -92,7 +92,6 @@ function Hero({
   );
 }
 
-/** Gia phả mở gần nhất. */
 function ContinuePanel({ tree }: { tree: Entry }) {
   const base = `/trees/${tree.id}`;
   return (
@@ -180,7 +179,6 @@ function InvitationStrip({ invitations }: { invitations: MyInvitation[] }) {
   );
 }
 
-/** Quản trị viên đang tạm khóa gia phả: mở vào sẽ thấy thông báo, không xem được nội dung. */
 function SuspendedBadge() {
   return (
     <Badge
@@ -261,7 +259,6 @@ function Onboarding({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-/** Trang chủ: các gia phả của tài khoản. Sửa, xóa gia phả nằm ở trang Tổng quan của từng gia phả. */
 export function TreesPage() {
   const client = useQueryClient();
   const notice = useNotifications();
@@ -277,7 +274,6 @@ export function TreesPage() {
     (invitation) => invitation.status === "PENDING" && !invitation.alreadyMember,
   );
 
-  // ?create=1 (từ bộ chọn gia phả ở sidebar) mở hộp tạo gia phả, kể cả khi đang ở trang này.
   useEffect(() => {
     if (searchParams.get("create") !== "1") return;
     setCreating(true);
@@ -308,7 +304,6 @@ export function TreesPage() {
   const featured =
     entries.find((tree) => tree.id === active.treeId) ??
     [...entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  // Mỗi người chỉ có vài gia phả: chỉ lọc theo nguồn, xếp theo lần cập nhật gần nhất.
   const rows = useMemo(
     () =>
       entries

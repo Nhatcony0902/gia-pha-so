@@ -1,18 +1,3 @@
-/**
- * Sự kiện, bình luận, cảm xúc, tư liệu và album của họ Lê Đình, từ cuối năm 2023 đến nay và vài
- * sự kiện sắp tới. Chạy sau events-books.ts.
- * - Sự kiện đủ 7 loại: họp họ đầu xuân, giỗ (ngày âm lịch tính đúng theo ngày mất), tảo mộ Thanh
- *   minh, khen thưởng khuyến học, tu bổ và khánh thành nhà thờ họ, cưới, đầy tháng, mừng thọ,
- *   tốt nghiệp, về nguồn, họp tổng kết công khai thu chi. Có ảnh, video, PDF, tài liệu riêng tư.
- * - Sự kiện ngày sinh, ngày mất (tự tạo từ hồ sơ): lời chúc mừng sinh nhật, chia buồn, tưởng nhớ,
- *   có trả lời qua lại, gắn tên, ảnh, video đính kèm và cảm xúc phù hợp.
- * - Kho lưu trữ: ảnh xưa (có chân dung cụ Khang, câu Q48 của chatbot), minh chứng khuyến học,
- *   thu chi quỹ họ, tu bổ nhà thờ họ... gom thành album.
- * - Phân quyền và quy trình duyệt: tài khoản cần duyệt, khách, nhánh giao lồng nhau, lời mời, yêu
- *   cầu phân quyền, bản nháp chờ duyệt, bị từ chối, đã duyệt (cuối tệp).
- * Bộ câu hỏi chatbot (Q44, Q48) và verify-seed.ts lấy đáp án từ dữ liệu ở đây.
- * Không thêm người, quan hệ hay tộc ước (Q15, Q37, Q45 vẫn đúng).
- */
 import type { ReactionType } from "@prisma/client";
 import { solarToLunar } from "@family-tree/shared-types/person";
 import { milestonePersonSelect, syncMilestones } from "../../src/modules/events/milestones.js";
@@ -48,23 +33,17 @@ const HALL = "Nhà thờ họ Lê Đình, làng An Phú, Nam Định";
 const CEMETERY = "Nghĩa trang làng An Phú, Nam Định";
 const ZALO = "Trực tuyến qua nhóm Zalo “Họ Lê Đình An Phú”";
 
-/** Thành viên được trưởng họ (ông Hùng) cho tạo sự kiện (ban liên lạc của họ). */
 export const LE_DINH_EVENT_CREATORS = ["tuan", "thao"] as const;
 
-/** Id tài khoản trưởng họ Lê Đình (người tạo gia phả, xem le-dinh-family.ts). */
 async function leOwnerId(env: SeedEnv) {
   const tree = await env.prisma.familyTree.findUniqueOrThrow({ where: { id: TREE }, select: { createdById: true } });
   return tree.createdById;
 }
 
-/** Tư liệu kho có ảnh cụ Khang (câu Q48 của chatbot). */
 export const LE_DINH_KHANG_PORTRAIT = "seed-asset-le-chan-dung-khang";
-
-// ── Ngày tháng ──────────────────────────────────────────────────────────────
 
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY_MS);
 
-/** Ngày mất (ghi dương lịch trong seed) đổi ra âm lịch: ngày giỗ. */
 function lunarDeath(key: string) {
   const person = leDinhPeople.find((item) => item.key === key);
   if (!person?.death || !/^\d{4}-\d{2}-\d{2}$/.test(person.death))
@@ -73,13 +52,11 @@ function lunarDeath(key: string) {
   return solarToLunar(day, month, year);
 }
 
-/** Lần giỗ của `key` trong năm âm `lunarYear`: ngày dương và giỗ lần thứ mấy. */
 function gio(key: string, lunarYear: number, hour = 9) {
   const death = lunarDeath(key);
   return { start: lunarDay(lunarYear, death.day, death.month, hour), nth: lunarYear - death.year };
 }
 
-/** Lần giỗ kế tiếp của `key`, sau lúc chạy seed ít nhất một ngày. */
 function nextGio(now: Date, key: string, hour = 9) {
   const death = lunarDeath(key);
   const start = nextLunar(now, death.day, death.month, hour);
@@ -87,18 +64,14 @@ function nextGio(now: Date, key: string, hour = 9) {
   return { start, nth: lunarYear - death.year };
 }
 
-/** Ngày thứ `offset` sau mùng 1 Tết năm âm `lunarYear` (offset 3 là mùng 4), lúc `hour` giờ. */
 function tetDay(lunarYear: number, offset: number, hour: number) {
   const value = addDays(tetOf(lunarYear), offset);
   value.setHours(hour, 0, 0, 0);
   return value;
 }
 
-// ── Sự kiện ─────────────────────────────────────────────────────────────────
-
 type GuestStatus = "PENDING" | "ACCEPTED" | "DECLINED";
 type LeEvent = {
-  /** id: `seed-ev-le-${key}`. */
   key: string;
   title: string;
   category: EventCategorySeed;
@@ -106,9 +79,7 @@ type LeEvent = {
   location?: string;
   cover?: DemoImage;
   startAt: Date;
-  /** Thời lượng (giờ). */
   hours: number;
-  /** Người tạo: key của người trong họ (trưởng họ là "hung"). */
   by: string;
   guests?: Array<[key: string, status: GuestStatus]>;
 };
@@ -119,7 +90,6 @@ const accepted = (...keys: string[]) => keys.map((key) => [key, "ACCEPTED"] as [
 function leEvents(now: Date): LeEvent[] {
   const gioKhang = [2024, 2025, 2026].map((year) => gio("khang", year));
   const gioTam = [2024, 2026].map((year) => gio("tam", year));
-  // Ông Lộc mất tháng Chạp năm Mậu Tuất: giỗ năm âm 2024, 2025 rơi vào tháng 1, tháng 2 dương.
   const gioLoc = [2024, 2025].map((year) => gio("loc", year));
   const locNext = nextGio(now, "loc");
   const tongKetNext = nextSolar(now, 12, 27, 8);
@@ -148,7 +118,6 @@ function leEvents(now: Date): LeEvent[] {
   });
 
   return [
-    // ── Cuối 2023 – 2024 (Giáp Thìn) ──
     {
       key: "cuoi-nam-anh",
       title: "Lễ cưới Lê Đình Nam và Lưu Thị Ánh",
@@ -250,7 +219,6 @@ function leEvents(now: Date): LeEvent[] {
       hours: 3,
       by: "hung",
     },
-    // ── 2025 (Ất Tỵ) ──
     {
       key: "gio-loc-2025",
       title: `Giỗ ông Lê Đình Lộc (lần thứ ${gioLoc[0]!.nth})`,
@@ -361,7 +329,6 @@ function leEvents(now: Date): LeEvent[] {
       hours: 3,
       by: "hung",
     },
-    // ── 2026 (Bính Ngọ) ──
     {
       key: "gio-loc-2026",
       title: `Giỗ ông Lê Đình Lộc (lần thứ ${gioLoc[1]!.nth})`,
@@ -460,7 +427,6 @@ function leEvents(now: Date): LeEvent[] {
       by: "tuan",
       guests: accepted("hung", "lan", "hai", "huong", "duc"),
     },
-    // ── Sắp tới (tính theo lúc chạy seed) ──
     {
       key: "tong-ket-sap-toi",
       title: `Họp tổng kết năm ${tongKetNext.getFullYear()}, công khai thu chi quỹ họ`,
@@ -517,21 +483,15 @@ function leEvents(now: Date): LeEvent[] {
   ];
 }
 
-// ── Bình luận ───────────────────────────────────────────────────────────────
-
 type FileSeed = { image: DemoImage; name: string } | { video: DemoVideo; name: string } | { pdf: string };
 type CommentSeed = {
   by: string;
-  /** Ngày giờ, hoặc số giờ tính từ lúc bắt đầu sự kiện (âm: trước sự kiện). */
   when: Date | number;
-  /** `{@key}`: gắn tên người đó. */
   text: string;
-  /** Cảm xúc với bình luận: "hung:LOVE tuan:LIKE". */
   reacts?: string;
   files?: FileSeed[];
   replies?: CommentSeed[];
 };
-/** `target`: key sự kiện, hoặc "BIRTH:key" / "DEATH:key" cho sự kiện ngày sinh, ngày mất. */
 type Thread = { target: string; comments: CommentSeed[] };
 
 const gioAt = (key: string, lunarYear: number, hour: number, minute = 0) => {
@@ -547,7 +507,6 @@ function threads(now: Date): Thread[] {
     return value;
   };
   return [
-    // ── Ngày sinh ──
     {
       target: "BIRTH:hung",
       comments: [
@@ -784,7 +743,6 @@ function threads(now: Date): Thread[] {
         },
       ],
     },
-    // ── Ngày mất ──
     {
       target: "DEATH:tam",
       comments: [
@@ -1023,7 +981,6 @@ function threads(now: Date): Thread[] {
         },
       ],
     },
-    // ── Sự kiện của dòng họ ──
     {
       target: "cuoi-nam-anh",
       comments: [
@@ -1361,8 +1318,6 @@ function threads(now: Date): Thread[] {
   ];
 }
 
-// ── Tư liệu ─────────────────────────────────────────────────────────────────
-
 type Pic = [picture: DemoImage, title?: string];
 
 function assets(now: Date, events: Map<string, { id: string; start: Date }>, uploaders: Map<string, string>): AssetSeed[] {
@@ -1377,7 +1332,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     if (!found) throw new Error(`Seed: không có sự kiện ${key}`);
     return found;
   };
-  /** Ảnh của sự kiện, tải lên ngay sau sự kiện. */
   const pics = (key: string, by: string, items: Pic[]): AssetSeed[] => {
     const { id, start } = event(key);
     return items.map(([picture, title], index) => ({
@@ -1417,7 +1371,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   };
   type ArchiveItem = Omit<AssetSeed, "source" | "treeId" | "uploadedById" | "createdDaysAgo"> & {
     by: string;
-    /** Ngày tải lên. Mặc định ngày `takenAt` (hoặc 30 ngày trước). */
     uploadedAt?: Date;
   };
   const archive = (item: ArchiveItem): AssetSeed => {
@@ -1435,7 +1388,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   const doc = (document: DemoDocument) => ({ document });
 
   return [
-    // ── Tư liệu của sự kiện ──
     ...pics("cuoi-nam-anh", "thao", [
       ["couple", "Cô dâu chú rể"],
       ["flowers", "Cổng hoa nhà trai"],
@@ -1544,7 +1496,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       ["family-bench", "Con cháu dâng hương"],
     ]),
 
-    // ── Kho: ảnh xưa, giấy tờ cũ ──
     archive({
       id: LE_DINH_KHANG_PORTRAIT,
       kind: "IMAGE",
@@ -1647,7 +1598,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
       uploadedAt: at(2024, 7, 1, 21),
     }),
 
-    // ── Kho: minh chứng khuyến học ──
     archive({ id: "seed-asset-le-kh-giay-bao-huy", kind: "IMAGE", by: "long", title: "Giấy báo trúng tuyển Đại học Hàng hải của Đinh Gia Huy", image: "sample-png", takenAt: at(2024, 8, 20) }),
     archive({ id: "seed-asset-le-kh-ngan-tieng-anh", kind: "IMAGE", by: "huong", title: "Giấy chứng nhận giải Nhì HSG tỉnh môn Tiếng Anh của Mai Thị Ngân", image: "sample", takenAt: at(2024, 3, 25) }),
     archive({ id: "seed-asset-le-kh-bao-lop-8", kind: "IMAGE", by: "tuan", title: "Giấy khen học sinh giỏi lớp 8 của Lê Đình Bảo", image: "sample-png", takenAt: at(2024, 5, 28) }),
@@ -1663,7 +1613,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     archive({ id: "seed-asset-le-kh-bien-nhan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên nhận tiền thưởng của các cháu năm 2025.docx", ...doc("docx-private"), takenAt: at(2025, 8, 24, 14) }),
     archive({ id: "seed-asset-le-kh-quy-che", kind: "DOCUMENT", by: "hung", title: "Mức thưởng khuyến học của dòng họ (áp dụng từ 2024).pdf", ...doc("pdf"), takenAt: at(2024, 2, 13, 15) }),
 
-    // ── Kho: thu chi quỹ họ ──
     archive({ id: "seed-asset-le-tc-so-2024", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2024.xlsx", ...doc("xlsx-private"), takenAt: at(2024, 12, 29, 12) }),
     archive({ id: "seed-asset-le-tc-so-2025", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2025.xlsx", ...doc("xlsx-private"), takenAt: at(2025, 12, 28, 12) }),
     archive({ id: "seed-asset-le-tc-so-2026", kind: "DOCUMENT", by: "tuan", title: "Sổ thu chi quỹ họ năm 2026 (đến tháng 11).xlsx", ...doc("xlsx-private"), takenAt: at(2026, 11, 30, 21) }),
@@ -1675,7 +1624,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     archive({ id: "seed-asset-le-tc-sao-ke", kind: "IMAGE", by: "tuan", title: "Sao kê tài khoản quỹ họ tháng 1/2026", image: "sample", takenAt: at(2026, 2, 1), isPrivate: false }),
     archive({ id: "seed-asset-le-tc-hoa-don-co", kind: "IMAGE", by: "tuan", title: "Hóa đơn đặt cỗ giỗ bà Tâm năm 2026", image: "sample-gif", takenAt: new Date(event("gio-tam-2026").start.getTime() - 2 * DAY_MS) }),
 
-    // ── Kho: tu bổ nhà thờ họ ──
     archive({ id: "seed-asset-le-tb-truoc", kind: "IMAGE", by: "hung", title: "Nhà thờ họ trước khi tu bổ", description: "Mái ngói vỡ nhiều chỗ, tiền đường dột khi mưa.", image: "architecture-signs", takenAt: at(2024, 6, 10) }),
     archive({ id: "seed-asset-le-tb-du-toan", kind: "DOCUMENT", by: "ngoc", title: "Dự toán tu bổ nhà thờ họ.xlsx", ...doc("xlsx-private"), takenAt: at(2024, 11, 5) }),
     archive({ id: "seed-asset-le-tb-hop-dong", kind: "DOCUMENT", by: "hung", title: "Hợp đồng thi công với hợp tác xã xây dựng An Phú.pdf", ...doc("pdf-multi"), takenAt: at(2025, 2, 25) }),
@@ -1683,7 +1631,6 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
     archive({ id: "seed-asset-le-tb-thi-cong", kind: "IMAGE", by: "toan", title: "Đang lợp lại mái nhà thờ", image: "mountain", takenAt: at(2025, 5, 18) }),
     archive({ id: "seed-asset-le-tb-sau", kind: "IMAGE", by: "ngoc", title: "Nhà thờ họ sau tu bổ", image: "architecture-signs", takenAt: at(2025, 8, 9, 16) }),
 
-    // ── Kho: văn bản và liên kết ──
     archive({ id: "seed-asset-le-thu-moi-hop-xuan-2026", kind: "DOCUMENT", by: "tuan", title: "Thư mời họp họ đầu xuân Bính Ngọ.pdf", ...doc("pdf"), takenAt: at(2026, 2, 5) }),
     archive({ id: "seed-asset-le-bien-ban-hop-xuan-2025", kind: "DOCUMENT", by: "tuan", title: "Biên bản họp họ đầu xuân Ất Tỵ.docx", ...doc("docx"), takenAt: tetDay(2025, 5, 12) }),
     archive({ id: "seed-asset-le-so-do-duong", kind: "IMAGE", by: "thao", title: "Sơ đồ đường về nhà thờ họ", image: "girl-urban-view", takenAt: at(2025, 8, 1) }),
@@ -1709,20 +1656,11 @@ function assets(now: Date, events: Map<string, { id: string; start: Date }>, upl
   ];
 }
 
-// ── Ảnh khuôn mặt (nhận diện khuôn mặt) ─────────────────────────────────────
-
-/** Sự kiện đã qua nhận ảnh nhóm, lần lượt. */
 const FACE_EVENTS = ["cuoi-nam-anh", "day-thang-an-nhien", "mung-tho-tho-80", "khanh-thanh-2025", "ve-nguon-2026"];
 const FACE_EVENT_GROUPS = 9;
 const FACE_PREFIX = "seed-asset-le-face-";
-/** Ảnh kho của bộ ảnh khuôn mặt nằm trong album này. */
 const FACE_ALBUM_PREFIX = `${FACE_PREFIX}kho-`;
 
-/**
- * Ảnh có mặt người để thử nhận diện khuôn mặt (face-fixtures/manifest.json): ảnh hồ sơ công khai và
- * đang ẩn trên trang cá nhân của 10 người, ảnh một người và ảnh nhóm trong kho, ảnh nhóm của 5 sự
- * kiện đã qua, thêm 2 ảnh không có mặt người. Tiêu đề trung tính, không nhắc cụ Khang (Q48).
- */
 function faceAssets(now: Date, events: Map<string, { id: string; start: Date }>, uploaders: Map<string, string>): AssetSeed[] {
   const user = (key: string) => {
     const id = uploaders.get(key);
@@ -1797,7 +1735,6 @@ function faceAssets(now: Date, events: Map<string, { id: string; start: Date }>,
       createdDaysAgo: daysAgo(takenAt),
     });
   }
-  // Ảnh không có mặt người: nhận diện không được tạo mặt nào.
   for (const [index, picture] of (["beach-boat", "dessert"] as const).entries()) {
     const takenAt = at(2025, 6 + index, 12, 16);
     result.push({
@@ -1817,7 +1754,6 @@ function faceAssets(now: Date, events: Map<string, { id: string; start: Date }>,
 
 type AlbumSeed = { id: string; name: string; description?: string; cover: string; assets: string[]; by: string; createdAt: Date };
 
-/** Album thường chỉ chứa tư liệu của kho; ảnh, tài liệu sự kiện đã nằm trong album sự kiện. */
 function albums(all: AssetSeed[]): AlbumSeed[] {
   const ids = (prefix: string) => all.filter((asset) => asset.id.startsWith(prefix)).map((asset) => asset.id);
   return [
@@ -1856,7 +1792,6 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
       name: "Thu chi quỹ họ",
       description: "Sổ thu chi, bảng công khai cuối năm, phiếu thu, phiếu chi, sao kê tài khoản của quỹ họ.",
       cover: "seed-asset-le-tc-phieu-chi-duong",
-      // Mỗi tư liệu chỉ thuộc một album: phiếu thu đầu xuân nằm ở album Họp họ đầu xuân.
       assets: ids("seed-asset-le-tc-").filter((id) => id !== "seed-asset-le-tc-phieu-thu"),
       by: "tuan",
       createdAt: at(2024, 12, 29, 13),
@@ -1904,9 +1839,6 @@ function albums(all: AssetSeed[]): AlbumSeed[] {
   ];
 }
 
-// ── Cảm xúc ─────────────────────────────────────────────────────────────────
-
-/** Thành viên đã lớn, hay vào xem và bày tỏ cảm xúc. */
 const ACTIVE = [
   "tho", "hoa", "hanh", "hung", "dung-phan", "lan", "hai", "thu", "lam", "tai", "toan", "lien",
   "ngoc", "an", "minh", "thuy", "quang", "van", "thao", "thang", "ha", "long", "xuan", "tuan",
@@ -1923,7 +1855,6 @@ const MOOD: Record<string, Array<[ReactionType, number]>> = {
   DEFAULT: [["LIKE", 45], ["LOVE", 35], ["WOW", 12], ["CARE", 8]],
 };
 
-/** Cảm xúc với sự kiện ngày sinh, ngày mất (người thân của từng người). */
 const MILESTONE_REACTIONS: Record<string, string> = {
   "BIRTH:hung": "tuan:LOVE huong:LOVE dung-phan:LOVE lan:LOVE hai:LIKE minh:LIKE diep:LOVE tri:LIKE bao:LOVE vy:LOVE ngan:LOVE duc:LIKE tho:CARE",
   "BIRTH:tho": "minh:LOVE quang:LOVE thao:LOVE hoa:LOVE thuy:LOVE van:LOVE thang:LIKE nam:LOVE anh:LOVE linh:LOVE phong:LOVE trang:LOVE hung:LIKE hanh:CARE",
@@ -1956,8 +1887,6 @@ function parseReactions(spec: string | undefined) {
     });
 }
 
-// ── Ghi dữ liệu ─────────────────────────────────────────────────────────────
-
 type Account = { id: string; name: string; email: string };
 
 export async function seedLeDinhContent(env: SeedEnv) {
@@ -1976,15 +1905,12 @@ export async function seedLeDinhContent(env: SeedEnv) {
   };
   const clamp = (date: Date) => new Date(Math.min(date.getTime(), now.getTime() - 60_000));
 
-  // Ban liên lạc được tạo sự kiện.
   await prisma.membership.updateMany({
     where: { treeId: TREE, userId: { in: LE_DINH_EVENT_CREATORS.map((key) => account(key).id) } },
     data: { canCreateEvent: true },
   });
-  // Ai cần duyệt, khách, nhánh giao lồng nhau (lời mời, yêu cầu, bản nháp ghi ở workflows.ts).
   await seedLeDinhAccess(env);
 
-  // Sự kiện của dòng họ.
   const drafts = leEvents(now);
   const keys = new Set(drafts.map((event) => event.key));
   if (keys.size !== drafts.length) throw new Error("Seed: trùng key sự kiện họ Lê Đình");
@@ -2011,7 +1937,6 @@ export async function seedLeDinhContent(env: SeedEnv) {
   });
   await writeEvents(env, events);
 
-  // Sự kiện ngày sinh, ngày mất: tạo như khi mở dòng thời gian, rồi lấy id để gắn bình luận.
   const persons = await prisma.person.findMany({
     where: { familyTrees: { some: { treeId: TREE } } },
     select: milestonePersonSelect,
@@ -2037,14 +1962,11 @@ export async function seedLeDinhContent(env: SeedEnv) {
       upcoming: false,
     });
 
-  // Tư liệu và album.
   const uploaders = new Map([...accounts].map(([key, value]) => [key, value.id]));
   const assetList = [...assets(now, targets, uploaders), ...faceAssets(now, targets, uploaders)];
-  // Khuôn mặt trong ảnh ở trên được tạo ở bước cuối của seed (le-dinh-faces.ts).
   const assetIds = new Set(assetList.map((asset) => asset.id));
   if (assetIds.size !== assetList.length) throw new Error("Seed: trùng id tư liệu họ Lê Đình");
   await writeAssets(env, assetList);
-  // Hai album cũ chỉ có ảnh sự kiện: nay đã là album sự kiện.
   await prisma.album.deleteMany({ where: { id: { in: ["seed-album-le-gio-ta-mo", "seed-album-le-hy-su"] } } });
   const archiveIds = new Set(assetList.filter((asset) => asset.source === "ARCHIVE").map((asset) => asset.id));
   const albumOf = new Map<string, string>();
@@ -2078,7 +2000,6 @@ export async function seedLeDinhContent(env: SeedEnv) {
     });
   }
 
-  // Cảm xúc với sự kiện.
   const reactions: Array<{ eventId: string; userId: string; type: ReactionType; createdAt: Date }> = [];
   for (const [key, target] of targets) {
     if (key.includes(":")) {
@@ -2105,7 +2026,6 @@ export async function seedLeDinhContent(env: SeedEnv) {
       create: reaction,
     });
 
-  // Bình luận, trả lời, tệp đính kèm, cảm xúc với bình luận.
   let commentCount = 0;
   for (const thread of threads(now)) {
     const target = targets.get(thread.target);
@@ -2151,7 +2071,6 @@ export async function seedLeDinhContent(env: SeedEnv) {
     for (const [index, comment] of thread.comments.entries()) {
       const rootId = `seed-le-cmt-${slug}-${index + 1}`;
       await write(comment, rootId, null);
-      // Chỉ một cấp: trả lời một phản hồi cũng gắn vào bình luận gốc.
       for (const [replyIndex, reply] of (comment.replies ?? []).entries())
         await write(reply, `${rootId}-${replyIndex + 1}`, rootId);
     }
@@ -2159,7 +2078,6 @@ export async function seedLeDinhContent(env: SeedEnv) {
   return { events: events.length, assets: assetList.length, comments: commentCount, reactions: reactions.length };
 }
 
-/** Dữ liệu file của tệp đính kèm bình luận (file mẫu công khai). */
 function attachmentFile(file: FileSeed) {
   if ("image" in file) {
     const info = demoImageInfo(file.image);
@@ -2192,7 +2110,6 @@ function attachmentFile(file: FileSeed) {
   return {
     kind: "DOCUMENT" as const,
     url: DEMO_PDF_URL,
-    // PDF trên Cloudinary thuộc loại image.
     resourceType: "image",
     name: file.pdf,
     mimeType: "application/pdf",
@@ -2203,24 +2120,14 @@ function attachmentFile(file: FileSeed) {
   };
 }
 
-// ── Phân quyền, lời mời, yêu cầu duyệt, bản nháp ────────────────────────────
-// Mọi người còn sống đã có tài khoản và quản lý nhánh của mình (le-dinh-family.ts), nên ở đây chỉ
-// thêm: vài tài khoản cần trưởng họ duyệt, hai khách (cộng tác viên chép gia phả, người chỉ xem),
-// một nhánh giao lồng nhau, rồi lời mời, yêu cầu phân quyền, bản nháp chờ duyệt, bị từ chối và đã
-// duyệt. Không đụng tới Minh, Nam (bộ câu hỏi chatbot) và không thêm người vào cây: người mới chỉ
-// nằm trong bản nháp chờ duyệt.
-
-/** Thành viên có chế độ cần duyệt: sửa cây, mời, giao quyền đều thành yêu cầu cho trưởng họ. */
 export const LE_DINH_NEEDS_APPROVAL = ["toan", "duc", "hanh", "khoi"] as const;
 
-/** Khách của họ Lê Đình (không liên kết hồ sơ). */
 export const LE_DINH_GUESTS = [
   {
     key: "congtac",
     id: "seed-user-le-congtac",
     email: "congtac.ledinh@example.com",
     name: "Phan Văn Nghiêm",
-    // Cộng tác viên chép, dịch gia phả chi ông Lộc; mọi thay đổi cần duyệt.
     branch: "loc",
     requiresApproval: true,
     joinedDaysAgo: 120,
@@ -2230,7 +2137,6 @@ export const LE_DINH_GUESTS = [
     id: "seed-user-le-khach",
     email: "khach.ledinh@example.com",
     name: "Đoàn Thị Thanh",
-    // Thông gia, chỉ xem.
     branch: null,
     requiresApproval: false,
     joinedDaysAgo: 30,
@@ -2239,7 +2145,6 @@ export const LE_DINH_GUESTS = [
 
 const lePerson = (key: string) => `seed-le-${key}`;
 
-/** Tài khoản đã liên kết hồ sơ (theo key người) và khách (theo key khách) của họ Lê Đình. */
 async function leAccounts(env: SeedEnv) {
   const rows = await env.prisma.membership.findMany({
     where: { treeId: TREE, role: { not: "OWNER" } },
@@ -2258,7 +2163,6 @@ async function leAccounts(env: SeedEnv) {
   };
 }
 
-/** Chế độ cần duyệt, khách, nhánh giao lồng nhau. Chạy trước lịch sử (lịch sử dựa vào ai cần duyệt). */
 async function seedLeDinhAccess(env: SeedEnv) {
   const { prisma, now, passwordHash } = env;
   const ownerId = await leOwnerId(env);
@@ -2284,7 +2188,6 @@ async function seedLeDinhAccess(env: SeedEnv) {
     if (guest.branch)
       await upsertGrant(prisma, { treeId: TREE, userId: user.id, personId: lePerson(guest.branch), grantedById: ownerId, createdAt: joinedAt });
   }
-  // Anh Toàn giao nhánh của mình cho con trai Khôi (yêu cầu đã được trưởng họ duyệt, xem bên dưới).
   await upsertGrant(prisma, {
     treeId: TREE,
     userId: before("khoi").id,
@@ -2294,25 +2197,21 @@ async function seedLeDinhAccess(env: SeedEnv) {
   });
 }
 
-/** Giá trị hiện tại của các trường hồ sơ (làm `base` của thao tác sửa trong bản nháp). */
 async function currentFields(env: SeedEnv, key: string, fields: string[]) {
   const row = (await env.prisma.person.findUniqueOrThrow({ where: { id: lePerson(key) } })) as unknown as Record<string, unknown>;
   return Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
 }
 
-/** Lời mời, yêu cầu phân quyền và bản nháp của họ Lê Đình; workflows.ts ghi vào DB. */
 export async function leDinhWorkflows(env: SeedEnv): Promise<{
   invitations: InvitationSeed[];
   accessRequests: AccessRequestSeed[];
   changeSets: ChangeSetSeed[];
 }> {
   const { now } = env;
-  // Trưởng họ (ông Hùng) gửi lời mời, duyệt yêu cầu và bản nháp.
   const ownerId = await leOwnerId(env);
   const ago = (days: number) => addDays(now, -days);
   const account = await leAccounts(env);
   const id = (key: string) => account(key).id;
-  // Nhánh anh Toàn đã giao cho Khôi (seedLeDinhAccess): yêu cầu thu hồi cần id quyền.
   const khoiGrant = await env.prisma.treeGrant.findUniqueOrThrow({
     where: { treeId_userId_personId: { treeId: TREE, userId: id("khoi"), personId: lePerson("toan") } },
     select: { id: true },
@@ -2341,7 +2240,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
 
   const accessRequests: AccessRequestSeed[] = [
     {
-      // Anh Toàn (cần duyệt) xin giao nhánh của Khôi cho con dâu My.
       id: "seed-ar-le-pending-change",
       treeId: TREE,
       requesterId: id("toan"),
@@ -2352,7 +2250,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       createdAt: ago(2),
     },
     {
-      // Cộng tác viên xin mời thêm một người cùng nhóm dịch giúp chi ông Lộc.
       id: "seed-ar-le-pending-invite",
       treeId: TREE,
       requesterId: id("congtac"),
@@ -2399,7 +2296,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       createdAt: ago(25),
     },
     {
-      // Anh Toàn (người giao nhánh cho Khôi) xin tắt chế độ cần duyệt của Khôi.
       id: "seed-ar-le-pending-approval-off",
       treeId: TREE,
       requesterId: id("toan"),
@@ -2410,7 +2306,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       createdAt: ago(3),
     },
     {
-      // Anh Toàn xin thu hồi nhánh đã giao cho Khôi, trưởng họ từ chối kèm lý do.
       id: "seed-ar-le-rejected-remove",
       treeId: TREE,
       requesterId: id("toan"),
@@ -2431,7 +2326,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
     throw new Error("Seed: thiếu chức danh ông Kiên hoặc nơi mất ông Lộc (legacy-enrichment.ts) cho bản nháp đã duyệt");
   const changeSets: ChangeSetSeed[] = [
     {
-      // Anh Đức (cần duyệt) thêm vợ và con trai, đang chờ trưởng họ duyệt.
       id: "seed-cs-le-duc-pending",
       treeId: TREE,
       authorId: id("duc"),
@@ -2467,7 +2361,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       ],
     },
     {
-      // Bà Hạnh (cần duyệt) bổ sung nơi an táng và ghi chú của chồng.
       id: "seed-cs-le-hanh-pending",
       treeId: TREE,
       authorId: id("hanh"),
@@ -2488,7 +2381,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       ],
     },
     {
-      // Cộng tác viên (khách, cần duyệt) bổ sung nơi an táng ông Lộc.
       id: "seed-cs-le-congtac-pending",
       treeId: TREE,
       authorId: id("congtac"),
@@ -2499,7 +2391,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       ops: [{ kind: "PERSON_UPDATE", personId: lePerson("loc"), changes: { burialPlace: CEMETERY }, base: { burialPlace: loc.burialPlace } }],
     },
     {
-      // Bị trưởng họ từ chối, đã trở lại thành bản nháp kèm lý do.
       id: "seed-cs-le-khoi-rejected",
       treeId: TREE,
       authorId: id("khoi"),
@@ -2519,7 +2410,6 @@ export async function leDinhWorkflows(env: SeedEnv): Promise<{
       ],
     },
     {
-      // Đã duyệt (giá trị mới đúng là dữ liệu hiện tại).
       id: "seed-cs-le-hanh-approved",
       treeId: TREE,
       authorId: id("hanh"),

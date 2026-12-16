@@ -1,13 +1,3 @@
-"""
-API nhận diện khuôn mặt cho backend Gia Phả Số.
-
-- POST /detect: thân yêu cầu là bytes của ảnh (JPEG, PNG, WebP...). Trả về các khuôn mặt từ trái
-  sang phải: khung theo tỉ lệ 0..1, điểm phát hiện và embedding 512 chiều đã chuẩn hóa L2.
-- GET /health: model đã sẵn sàng chưa.
-
-Service không tự tải ảnh từ URL: backend tải và gửi bytes, nên service không cần ra Internet.
-"""
-
 from __future__ import annotations
 
 import os

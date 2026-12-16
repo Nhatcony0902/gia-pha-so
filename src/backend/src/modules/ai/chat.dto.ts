@@ -40,9 +40,7 @@ import {
   CHAT_FILE_MAX_CHARS,
 } from "./chat-file.js";
 
-/** Giới hạn độ dài để chặn chi phí mỗi lượt hỏi (LMS-016, S07). */
 export const QUESTION_MAX_LENGTH = 500;
-/** Số lượt (tin nhắn) gần nhất của cuộc trò chuyện gửi kèm làm ngữ cảnh. */
 export const HISTORY_MAX_TURNS = 6;
 export const HISTORY_TEXT_MAX_LENGTH = 2000;
 export const CONVERSATION_TITLE_MAX_LENGTH = 100;
@@ -51,7 +49,6 @@ const idMessage = { message: "Mã không hợp lệ" };
 
 const imageMessage = { message: "Ảnh gửi kèm không hợp lệ" };
 
-/** Kiểm tra hình thức. Nội dung (magic bytes, dung lượng thật) kiểm ở `decodeChatImage`. */
 export class ChatImageDto {
   @IsIn(CHAT_IMAGE_MIME_TYPES, {
     message: "Chỉ nhận ảnh JPEG, PNG hoặc WebP",
@@ -60,7 +57,6 @@ export class ChatImageDto {
 
   @IsString(imageMessage)
   @MinLength(1, imageMessage)
-  // cho phép thêm chút khoảng trắng/xuống dòng trong base64
   @MaxLength(CHAT_IMAGE_MAX_BASE64_LENGTH + 4096, {
     message: "Ảnh quá lớn",
   })
@@ -69,7 +65,6 @@ export class ChatImageDto {
 
 const chatFileMessage = { message: "Tệp gửi kèm không hợp lệ" };
 
-/** Kiểm tra hình thức. Nội dung (PDF thật, dung lượng, độ dài chữ) kiểm ở `decodeChatFile`. */
 export class ChatFileDto {
   @IsIn(CHAT_FILE_KINDS, { message: "Chỉ nhận tệp PDF, Word (.docx) hoặc TXT" })
   kind!: ChatFileKind;
@@ -78,13 +73,11 @@ export class ChatFileDto {
   @MaxLength(1000, chatFileMessage)
   name!: string;
 
-  /** PDF: base64. */
   @IsOptional()
   @IsString(chatFileMessage)
   @MaxLength(CHAT_FILE_MAX_BASE64_LENGTH + 4096, { message: "Tệp quá lớn" })
   data?: string;
 
-  /** Word, TXT: chữ đã đọc ở trình duyệt. Dài hơn giới hạn thì `decodeChatFile` báo rõ số ký tự. */
   @IsOptional()
   @IsString(chatFileMessage)
   @MaxLength(CHAT_FILE_MAX_CHARS * 4, { message: "Tệp dài quá" })
@@ -178,7 +171,6 @@ export class AssistTreeDto {
   treeId!: string;
 }
 
-/** Body của `POST /ai/assist`. Nội dung từng khóa của `context` kiểm ở buildAssistPrompt. */
 export class AiAssistDto {
   @IsIn(ASSIST_FIELDS, { message: "Ô này chưa hỗ trợ AI viết giúp" })
   field!: AiAssistField;
@@ -239,7 +231,6 @@ export class ExtractFileDto {
   name?: string;
 }
 
-/** Body của `POST /trees/:treeId/ai/extract`. Nội dung file kiểm ở decodeExtractFile. */
 export class AiExtractDto {
   @IsObject(fileMessage)
   @ValidateNested()
@@ -252,7 +243,6 @@ export class AiExtractDto {
   hint?: string;
 }
 
-/** Body của `POST /trees/:treeId/ai/branch-summary`. */
 export class AiBranchSummaryDto {
   @IsString(idMessage)
   @MinLength(1, idMessage)
@@ -277,7 +267,6 @@ export class RenameConversationDto {
 }
 
 export class ChatFeedbackDto {
-  /** null: bỏ phản hồi. */
   @IsOptional()
   @IsIn(["up", "down"], { message: "Phản hồi phải là up hoặc down" })
   value!: "up" | "down" | null;

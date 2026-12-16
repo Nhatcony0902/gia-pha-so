@@ -1,11 +1,6 @@
 import type { AiExtractFileType, ExtractedDate } from "@family-tree/shared-types";
 import { ImagePrepareError, compressImage } from "../chatbot/image";
 
-/**
- * Chuẩn bị file gửi cho AI đọc (Task 21). Ảnh được nén ở trình duyệt nhưng vẫn đủ nét để đọc chữ
- * viết tay (cạnh dài tới 2560 px); PDF gửi nguyên. Giới hạn khớp với máy chủ (8 MB).
- */
-
 export const EXTRACT_MAX_BYTES = 8 * 1024 * 1024;
 const EXTRACT_IMAGE_ATTEMPTS = [
   { side: 2560, quality: 0.9 },
@@ -44,7 +39,6 @@ export async function prepareExtractFile(file: File): Promise<PreparedExtractFil
   return { ...image, name: file.name };
 }
 
-/** "12/3/1905", "3/1905 âm lịch", "1905". */
 export function extractedDateText(date: ExtractedDate | null) {
   if (!date) return "";
   const parts = [date.month && date.day ? date.day : null, date.month, date.year].filter(

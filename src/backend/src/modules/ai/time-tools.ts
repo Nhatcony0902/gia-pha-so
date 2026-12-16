@@ -8,19 +8,13 @@ import {
   lunarAnniversaryOf,
   solarToLunar,
 } from "@family-tree/shared-types/person";
-import { FamilyGraph, ToolError, normalizeText } from "./family-graph.js";
+import { FamilyGraph, ToolError, normalizeText, paddedWords } from "./family-graph.js";
 import { noData, paginate } from "./tool-result.js";
 import type {
   SnapshotEvent,
   SnapshotEventCategory,
   SnapshotPerson,
 } from "./tree-snapshot.js";
-
-/**
- * Tool thời gian và sự kiện (Task 9): sinh nhật, ngày giỗ (âm lịch) và sự kiện sắp tới, tra sự kiện,
- * dòng thời gian của một người. Ngày tính theo giờ Việt Nam. Hàm thuần trên FamilyGraph: ngày sinh,
- * ngày mất Riêng tư người hỏi không được xem đã bị xóa từ lúc tải nên không xuất hiện ở đây.
- */
 
 export const UPCOMING_LIMIT = 30;
 export const EVENTS_LIMIT = 20;
@@ -53,13 +47,11 @@ const fromIndex = (index: number): Day => {
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
 };
 
-/** Ngày (theo giờ Việt Nam) của một thời điểm. */
 export function vietnamDay(at: Date): Day {
   const local = new Date(at.getTime() + VN_OFFSET_MS);
   return { year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate() };
 }
 
-/** "2026-12-05", "Thứ Bảy, 05/12/2026", "15/10 âm lịch": đủ để model nói đúng ngày, thứ, ngày âm. */
 export function describeDay(d: Day) {
   const lunar = solarToLunar(d.day, d.month, d.year);
   return {
@@ -69,13 +61,11 @@ export function describeDay(d: Day) {
   };
 }
 
-/** Giờ Việt Nam của một thời điểm, "09:30". */
 const vietnamTime = (at: Date) => {
   const local = new Date(at.getTime() + VN_OFFSET_MS);
   return `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
 };
 
-/** Hôm nay để đưa vào system prompt: ngày dương, thứ, ngày âm, theo giờ Việt Nam. */
 export function todayText(now: Date) {
   const today = describeDay(vietnamDay(now));
   return `${today.date} (${today.display}, ${today.lunar})`;
@@ -83,7 +73,6 @@ export function todayText(now: Date) {
 
 const isLeapYear = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 
-/** Ngày đọc từ model: "YYYY-MM-DD". */
 function readDay(value: unknown, name: string): Day | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const match = typeof value === "string" ? /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(value.trim()) : null;
@@ -104,7 +93,6 @@ const short = (value: string | null) => {
   return text.length > DESCRIPTION_MAX_LENGTH ? `${text.slice(0, DESCRIPTION_MAX_LENGTH)}…` : text;
 };
 
-/** Sự kiện cho model: thời gian theo giờ Việt Nam, khách mời chỉ có số đếm và tên người trong gia phả. */
 function eventView(graph: FamilyGraph, event: SnapshotEvent, today: Day) {
   const start = vietnamDay(event.startAt);
   const mine = event.guests.find((g) => g.userId === graph.context.userId);
@@ -135,12 +123,9 @@ function eventView(graph: FamilyGraph, event: SnapshotEvent, today: Day) {
   };
 }
 
-// ── get_upcoming ──────────────────────────────────────────────────────────
-
 const KINDS = ["birthday", "death_anniversary", "event"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** Lần sinh nhật kế tiếp (tính cả hôm nay). 29/2 năm không nhuận thì làm 28/2. */
 function nextBirthday(birth: { month: number; day: number }, today: Day): Day {
   for (const year of [today.year, today.year + 1]) {
     const day = birth.month === 2 && birth.day === 29 && !isLeapYear(year) ? 28 : birth.day;
@@ -150,7 +135,6 @@ function nextBirthday(birth: { month: number; day: number }, today: Day): Day {
   throw new Error("unreachable");
 }
 
-/** Lần giỗ kế tiếp (tính cả hôm nay) và năm âm lịch của lần giỗ đó. */
 function nextAnniversary(person: SnapshotPerson, today: Day) {
   const lunar = lunarAnniversaryOf(person);
   if (!lunar) return null;
@@ -162,10 +146,6 @@ function nextAnniversary(person: SnapshotPerson, today: Day) {
   return null;
 }
 
-/**
- * Lần giỗ kế tiếp của một người (ngày dương, thứ, ngày âm, còn bao nhiêu ngày, giỗ lần thứ mấy), để
- * model nói đúng ngày dương của lần giỗ thay vì ngày dương của năm mất. Null nếu chưa tính được.
- */
 export function nextAnniversaryView(graph: FamilyGraph, person: SnapshotPerson) {
   if (!person.isDeceased) return null;
   const today = vietnamDay(graph.now);
@@ -262,7 +242,6 @@ export function getUpcoming(graph: FamilyGraph, args: Record<string, unknown>) {
           missingNote: `${missing.join("; ")} (chưa ghi hoặc được đặt riêng tư) nên chưa tính được sinh nhật, ngày giỗ của họ.`,
         }
       : {}),
-    // Sinh nhật, ngày giỗ tính từ hồ sơ; "sự kiện" là sự kiện tạo trên trang Sự kiện: nói rõ khi không có.
     ...(kinds.includes("event") && !upcomingEvents
       ? {
           eventsNote: eventCount
@@ -274,22 +253,43 @@ export function getUpcoming(graph: FamilyGraph, args: Record<string, unknown>) {
   };
 }
 
-// ── get_events ────────────────────────────────────────────────────────────
+export function personsNamedIn(
+  graph: FamilyGraph,
+  event: Pick<SnapshotEvent, "title" | "description" | "category">,
+) {
+  const text = paddedWords(`${event.title} ${event.description ?? ""}`);
+  const mentions = graph.persons
+    .filter((person) => event.category !== "DEATH_ANNIVERSARY" || person.isDeceased)
+    .flatMap((person) =>
+      [person.fullName, person.preferredName]
+        .map((name) => paddedWords(name ?? ""))
+        .filter((name) => name.trim() && text.includes(name))
+        .map((name) => ({ person, name })),
+    );
+  return new Set(
+    mentions
+      .filter(
+        (mention) =>
+          !mentions.some(
+            (other) =>
+              other.person !== mention.person &&
+              other.name.length > mention.name.length &&
+              other.name.includes(mention.name),
+          ),
+      )
+      .map((mention) => mention.person.id),
+  );
+}
 
-/** Sự kiện có liên quan tới người này: họ (tài khoản của họ) là khách, hoặc tên họ có trong sự kiện. */
 function involves(graph: FamilyGraph, event: SnapshotEvent, person: SnapshotPerson) {
   if (event.guests.some((g) => g.personId === person.id)) return true;
-  const haystack = normalizeText(`${event.title} ${event.description ?? ""}`);
-  return [person.fullName, person.preferredName]
-    .filter((name): name is string => Boolean(name?.trim()))
-    .some((name) => haystack.includes(normalizeText(name)));
+  return personsNamedIn(graph, event).has(person.id);
 }
 
 export function getEvents(graph: FamilyGraph, args: Record<string, unknown>) {
   const today = vietnamDay(graph.now);
   let from = readDay(args.from, "from");
   let to = readDay(args.to, "to");
-  // Không nói khoảng thời gian thì xem các sự kiện sắp tới.
   if (!from && !to) {
     from = today;
     to = fromIndex(dayIndex(today) + EVENTS_DEFAULT_DAYS);
@@ -344,8 +344,6 @@ export function getEvents(graph: FamilyGraph, args: Record<string, unknown>) {
   };
 }
 
-// ── get_timeline ──────────────────────────────────────────────────────────
-
 const MARRIAGE_LABEL: Record<string, string> = {
   UNMARRIED: "chung sống, chưa kết hôn",
   MARRIED: "đang là vợ chồng",
@@ -353,7 +351,6 @@ const MARRIAGE_LABEL: Record<string, string> = {
   SEPARATED: "đã ly thân",
 };
 
-/** Dòng thời gian một người: sinh, hôn nhân, sinh con, mất, các sự kiện có họ. Thiếu ngày thì để cuối. */
 export function getTimeline(graph: FamilyGraph, args: { personId: string }) {
   const person = graph.person(args.personId);
   const today = vietnamDay(graph.now);
@@ -373,7 +370,6 @@ export function getTimeline(graph: FamilyGraph, args: { personId: string }) {
   for (const spouse of [...graph.spousesOf(person.id)].sort((a, b) => (a.order ?? 1) - (b.order ?? 1))) {
     const other = graph.person(spouse.personId);
     entries.push({
-      // Gia phả không ghi ngày cưới nên mốc này không có ngày, xếp cuối.
       sortKey: null,
       entry: {
         kind: "hôn nhân",
@@ -401,7 +397,6 @@ export function getTimeline(graph: FamilyGraph, args: { personId: string }) {
     const lunar = lunarAnniversaryOf(person);
     const nextDeathAnniversary = nextAnniversaryView(graph, person);
     entries.push({
-      // Ngày mất âm lịch đổi ra dương lịch để xếp cùng các mốc khác.
       sortKey: partialKey(deathDateSolar(person.deathDate)),
       entry: {
         kind: "mất",

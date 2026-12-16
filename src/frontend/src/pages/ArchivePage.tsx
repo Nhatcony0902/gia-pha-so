@@ -86,7 +86,6 @@ import { useAutoLoad } from "../lib/useAutoLoad";
 import { compactPrimaryButtonClass, surfaceCardClass } from "../lib/ui-classes";
 
 type View = "all" | "albums" | "faces";
-/** Ba dạng album: album thường, album sự kiện, album hồ sơ. */
 type AlbumType = "normal" | "event" | "profile";
 
 const pageHeaderClass = "z-3 border-b border-border-default bg-surface-soft px-5";
@@ -94,17 +93,13 @@ const searchInputClass =
   "w-full min-h-9 rounded-control border border-border-control bg-surface py-1.5 pr-3 pl-9 text-sm text-ink outline-none transition-colors placeholder:text-ink-subtle focus:border-focus";
 const nameInputClass =
   "w-full min-w-0 rounded-none border-0 border-b border-focus bg-transparent px-0 py-0.5 text-sm font-semibold text-ink outline-none";
-/** Giá trị "Bỏ khỏi album" trong ô Chuyển album. */
 const NO_ALBUM = "__none__";
-/** Nút chỉ có biểu tượng, không nền, không hiệu ứng khi bấm (bút sửa tên). */
 const plainIconClass =
   "inline-grid shrink-0 cursor-pointer place-items-center border-0 bg-transparent p-0 text-ink-subtle outline-none";
 const iconButtonClass =
   "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-ink-soft no-underline hover:bg-surface-hover hover:text-ink";
-/** Khoảng cách giữa hai ngày nằm chung một hàng (lớn hơn khoảng cách giữa hai ảnh). */
 const DAY_GAP = 24;
 const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
-/** "Hôm nay", "Hôm qua" hoặc "T5, 12/03/2025". */
 function shortDayLabel(key: string) {
   const [year, month, day] = key.split("-").map(Number) as [number, number, number];
   const date = new Date(year, month - 1, day);
@@ -124,18 +119,12 @@ const ALBUM_TYPES: Array<[AlbumType, string, LucideIcon]> = [
 ];
 const albumTypeLabel: Record<AlbumType, string> = { normal: "Album", event: "Sự kiện", profile: "Hồ sơ" };
 const PAGE_SIZE = 60;
-/** Cột lưới tư liệu: ô vuông rộng tối thiểu, khoảng cách giữa các ô (px, khớp gap-2). */
 const TILE_MIN = 140;
 const TILE_MIN_NARROW = 104;
 const TILE_GAP = 8;
 
-/**
- * Tư liệu hồ sơ chỉ xem ở trang này (sửa, ẩn hiện ở trang hồ sơ). Tư liệu kho và sự kiện thì ai có
- * quyền (theo `canEdit`, `canDelete` của từng tư liệu) sửa, xóa được ngay đây.
- */
 const readOnlyHere = (asset: ArchiveAsset) => asset.source === "PROFILE";
 
-/** Ô nhập tên tại chỗ: Enter để lưu, Esc để thôi, bấm ra ngoài thì lưu nếu đã gõ tên. */
 function NameInput({
   initial = "",
   placeholder,
@@ -186,9 +175,7 @@ export function ArchivePage() {
   const client = useQueryClient();
   const notice = useNotifications();
 
-  // Người ngoài xem gia phả công khai: không có mục Khuôn mặt.
   const publicView = usePublicView(treeId);
-  // Liên kết cũ (?view=people, ?view=events) vẫn mở tab Album.
   const view: View =
     params.get("view") === "faces" && publicView !== true
       ? "faces"
@@ -201,7 +188,6 @@ export function ArchivePage() {
   const albumId = view === "albums" ? (params.get("albumId") ?? "") : "";
   const eventId = view === "albums" ? (params.get("eventId") ?? "") : "";
   const personId = view === "albums" ? (params.get("personId") ?? "") : "";
-  // Dạng album đang xem: theo album đang mở, không thì theo ?type (mặc định album thường).
   const albumType: AlbumType = eventId
     ? "event"
     : personId
@@ -210,7 +196,6 @@ export function ArchivePage() {
         ? "normal"
         : (ALBUM_TYPES.find(([type]) => type === params.get("type"))?.[0] ??
           (params.get("view") === "events" ? "event" : params.get("view") === "people" ? "profile" : "normal"));
-  // Liên kết cũ có thể còn ?kind=IMAGE…: bỏ qua giá trị không thuộc ba nhóm.
   const kind = KIND_GROUPS.find((item) => item === params.get("kind"));
   const uploadedById = params.get("uploadedById") ?? "";
   const sort = (params.get("sort") as ArchiveSort | null) ?? "newest";
@@ -250,10 +235,8 @@ export function ArchivePage() {
   const eventAlbum = eventAlbums.find((item) => item.id === eventId);
   const profileAlbum = profileAlbums.find((item) => item.person.id === personId);
   const openAlbum = Boolean(albumId || eventId || personId);
-  /** Album sự kiện, album hồ sơ: chỉ xem, không tải lên, không chọn. */
   const readOnlyAlbum = Boolean(eventId || personId);
 
-  // Danh sách chỉ tải khi đang xem lưới: tất cả, hoặc đã mở một album.
   const showingGrid = view === "all" || openAlbum;
 
   const query: ArchiveQuery = useMemo(
@@ -287,7 +270,6 @@ export function ArchivePage() {
     [summary.data],
   );
 
-  // Thanh trượt ngày: mọi ngày có tư liệu khớp bộ lọc, kể cả trang chưa tải.
   const dates = useQuery({
     queryKey: ["archive", treeId, "dates", query],
     queryFn: () => getArchiveDates(treeId, query),
@@ -320,7 +302,6 @@ export function ArchivePage() {
     },
     [railDays],
   );
-  // Ngày chưa tải: tải thêm từng trang cho tới khi có ngày đó rồi cuộn tới.
   useLayoutEffect(() => {
     if (!pendingDay) return;
     const section = feedRef.current?.querySelector<HTMLElement>(
@@ -334,7 +315,6 @@ export function ArchivePage() {
     } else if (!list.isFetching) setPendingDay(null);
   }, [pendingDay, assets.length, list.hasNextPage, list.isFetchingNextPage, list.isFetching]);
 
-  // Bề rộng thật của lưới: tính số cột, cỡ ô và xếp nhiều ngày ít ảnh chung một hàng.
   const [feedWidth, setFeedWidth] = useState(0);
   useEffect(() => {
     const node = feedRef.current;
@@ -349,7 +329,6 @@ export function ArchivePage() {
     const columns = Math.max(2, Math.floor((feedWidth + TILE_GAP) / (min + TILE_GAP)));
     const tile = (feedWidth - (columns - 1) * TILE_GAP) / columns;
     const widthOf = (span: number) => span * tile + (span - 1) * TILE_GAP;
-    // Ngày tiếp theo còn vừa phần còn lại của hàng (kể cả khoảng cách giữa hai ngày) thì xếp cạnh.
     const rows: Array<Array<{ group: (typeof groups)[number]; span: number }>> = [];
     let used = 0;
     for (const group of groups) {
@@ -366,7 +345,6 @@ export function ArchivePage() {
     return { rows, widthOf };
   }, [feedWidth, groups]);
 
-  // Tự tải thêm khi cuộn gần tới cuối.
   const sentinel = useAutoLoad({
     hasMore: Boolean(showingGrid && list.hasNextPage),
     loading: list.isFetching,
@@ -375,15 +353,12 @@ export function ArchivePage() {
 
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
-  /** Album đang đổi tên tại chỗ, hoặc "new" khi đang nhập tên album mới. */
   const [naming, setNaming] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   useEffect(() => setSelectedIds(new Set()), [view, albumId, eventId, personId]);
 
   const canContribute = Boolean(summary.data?.canContribute);
   const editableAlbums = albums.filter((item) => item.canEdit && item.id !== albumId);
-  // Rê chuột vào tư liệu thì hiện ô chọn nếu làm được gì với nó: tư liệu kho (xóa, chuyển album),
-  // tư liệu sự kiện người xem xóa được (cả trong album sự kiện). Tư liệu hồ sơ thì không.
   const canAlbum = !readOnlyAlbum && (Boolean(album?.canEdit) || editableAlbums.length > 0);
   const selectable = (asset: ArchiveAsset) =>
     asset.source === "ARCHIVE"
@@ -407,7 +382,6 @@ export function ArchivePage() {
       client.invalidateQueries({ queryKey: ["archive-summary", treeId] }),
     ]);
 
-  /** Chuyển các tư liệu đã chọn sang một album (mỗi tư liệu tối đa một album), null là bỏ khỏi album. */
   const moveSelected = useMutation({
     mutationFn: (target: string | null) =>
       setAssetsAlbum(
@@ -522,7 +496,6 @@ export function ArchivePage() {
       })),
     },
   ];
-  // Danh sách album: ô tìm lọc theo tên, sắp xếp cũ nhất thì đảo thứ tự.
   const albumKeyword = q.toLocaleLowerCase("vi");
   const listedSections = albumSections.map((section) => {
     const items = section.items.filter((item) =>
@@ -530,21 +503,18 @@ export function ArchivePage() {
     );
     return { ...section, items: sort === "oldest" ? [...items].reverse() : items };
   });
-  // Album thường luôn hiện khi tạo được album (ô đầu là "Tạo album mới").
   const shownSections = listedSections.filter(
     (section) =>
       section.type === albumType &&
       (section.items.length > 0 || (section.type === "normal" && canContribute)),
   );
 
-  // Thanh tiêu đề album đang mở.
   const openType: AlbumType = eventId ? "event" : personId ? "profile" : "normal";
   const openTitle =
     album?.name ??
     eventAlbum?.title ??
     (profileAlbum ? personLabel(profileAlbum.person) : null) ??
     "Đang tải…";
-  /** Tên album sự kiện, hồ sơ là link tới trang sự kiện, hồ sơ. */
   const openLink = eventAlbum
     ? `/trees/${treeId}/events/${eventAlbum.id}`
     : profileAlbum
@@ -559,11 +529,8 @@ export function ArchivePage() {
         : "";
   const OpenIcon = ALBUM_TYPES.find(([type]) => type === openType)![2];
 
-  /** Đã chọn tư liệu: số lượng và thao tác, nằm ngang với tên trang hoặc tên album. */
   const busySelection = moveSelected.isPending || removeAssets.isPending;
-  /** Đang mở một album, hoặc có tư liệu đã chọn đang nằm trong album: có mục "Bỏ khỏi album". */
   const canLeaveAlbum = Boolean(album?.canEdit) || selected.some((asset) => asset.album);
-  // Chỉ tư liệu kho có album: chọn lẫn tư liệu sự kiện thì chỉ còn xóa.
   const allArchive = selected.every((asset) => asset.source === "ARCHIVE");
   const selectionTools = (
     <SelectionBar count={selected.length} onClear={clearSelection}>
@@ -628,13 +595,11 @@ export function ArchivePage() {
         )}
       </PageBreadcrumbBar>
 
-      {/* Cột trái: chế độ xem và bộ lọc; giữa: tư liệu; phải: thanh trượt ngày sát mép. */}
       <div className="grid items-start lg:grid-cols-[17rem_minmax(0,1fr)_3.5rem]">
         <aside
           aria-label="Chế độ xem và bộ lọc"
           className={sideColumnClass}
         >
-          {/* Tất cả tư liệu, hoặc danh sách một dạng album (đang mở album thì dạng của album đó sáng). */}
           <nav aria-label="Chế độ xem" className="grid gap-0.5">
             <SideNavRow
               active={view === "all"}
@@ -681,7 +646,6 @@ export function ArchivePage() {
             </section>
           )}
 
-          {/* Đã xác nhận: tìm người theo tên hoặc mã. */}
           {view === "faces" && facesTab === "people" && !facePerson && (
             <section aria-label="Bộ lọc khuôn mặt" className="grid gap-2">
               <h2 className={`${sectionTitleClass} mb-0`}>Bộ lọc</h2>
@@ -702,7 +666,6 @@ export function ArchivePage() {
             </section>
           )}
 
-          {/* Danh sách album chỉ lọc theo tên và sắp xếp; Chưa xác định không có bộ lọc. */}
           {view !== "faces" && (
             <section aria-label="Bộ lọc tư liệu" className="grid gap-2">
               <div className="flex items-center justify-between gap-2">
@@ -831,7 +794,6 @@ export function ArchivePage() {
               >
                 <ArrowLeft size={20} />
               </button>
-              {/* Album sự kiện, hồ sơ: ảnh đại diện của sự kiện, của người. Album thường: không có. */}
               {eventAlbum && (
                 <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-neutral-250 text-ink-subtle">
                   {eventAlbum.coverUrl ? (
@@ -899,7 +861,6 @@ export function ArchivePage() {
           )}
           {selecting && selectionTools}
 
-          {/* Danh sách album: album thường (ô đầu là tạo album mới), album sự kiện, album hồ sơ. */}
           {view === "albums" && !openAlbum && (
             <div className="grid gap-6">
               {summary.isSuccess && !shownSections.length && (
@@ -944,10 +905,6 @@ export function ArchivePage() {
                   {hasFilters ? "Không có tư liệu phù hợp." : "Chưa có tư liệu."}
                 </div>
               )}
-              {/*
-                Mỗi ngày rộng đúng số ảnh của ngày đó (tối đa cả hàng). Ngày tiếp theo còn vừa
-                phần còn lại của hàng thì nằm cạnh, cách một khoảng rộng hơn khoảng giữa hai ảnh.
-              */}
               {layout && (
                 <div className="grid gap-y-5">
                   {layout.rows.map((row) => (
@@ -1048,7 +1005,6 @@ type CardItem = {
   subtitle: string;
   image: string | null;
   Icon: LucideIcon;
-  /** Album thường người xem sửa được: đổi tên, xóa ngay trên thẻ. */
   canRename?: boolean;
   onDelete?: () => void;
   onClick: () => void;
@@ -1056,7 +1012,6 @@ type CardItem = {
 
 const cardClass = `${surfaceCardClass} group relative cursor-pointer overflow-hidden p-0 text-left outline-none focus-visible:border-focus`;
 
-/** Bấm hoặc Enter/Space ở bất kỳ chỗ nào trên thẻ để mở. */
 const cardActivation = (onActivate: () => void) => ({
   role: "button" as const,
   tabIndex: 0,
@@ -1070,7 +1025,6 @@ const cardActivation = (onActivate: () => void) => ({
   },
 });
 
-/** Thẻ album có ảnh bìa; album thường sửa được thì có nút bút để đổi tên ngay trên thẻ. */
 function AlbumCard({
   item,
   renaming,
@@ -1152,7 +1106,6 @@ function AlbumCard({
   );
 }
 
-/** Ô đầu danh sách album thường: bấm để nhập tên album mới ngay tại chỗ. */
 function NewAlbumCard({
   naming,
   busy,

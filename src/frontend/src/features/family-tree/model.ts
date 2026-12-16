@@ -4,11 +4,6 @@ import type {
   PrimitiveRelationship,
 } from "@family-tree/shared-types";
 
-/**
- * Mô hình gia đình dựng từ đồ thị quan hệ, dùng chung cho mọi kiểu sơ đồ:
- * cặp vợ chồng (kể cả cặp chỉ có con chung), đời, cha mẹ/con, thu gọn nhánh.
- */
-
 export type GraphData = Pick<FamilyTreeGraph, "nodes" | "edges">;
 
 export type FamilyUnion = {
@@ -64,7 +59,6 @@ export function buildUnions(graph: GraphData) {
   return { unions, parentsByChild };
 }
 
-/** Đời tính từ 0. Con ít nhất bằng đời cha mẹ + 1, vợ chồng cùng đời (lấy đời lớn hơn). */
 export function calculateGenerations(
   graph: GraphData,
   unions: Map<string, FamilyUnion>,
@@ -104,29 +98,20 @@ export interface FamilyModel {
   unions: Map<string, FamilyUnion>;
   parentsByChild: Map<string, string[]>;
   childrenByParent: Map<string, string[]>;
-  /** Vợ/chồng hoặc người có con chung, theo thứ tự lần kết hôn nếu có. */
   partnersByPerson: Map<string, string[]>;
-  /** Đời tính từ 0. */
   generation: Map<string, number>;
   generationCount: number;
-  /**
-   * Các "nhà" thu gọn/mở được: mỗi nhóm con chung cha mẹ là một nhà, khóa theo cặp cha mẹ
-   * (hoặc `solo:<id>` khi chỉ ghi một người). Người có hai vợ/chồng nên có hai nút riêng.
-   */
   families: Map<string, ToggleFamily>;
-  /** Nhà (khóa trong `families`) mà một người là con. */
   familyOfChild: Map<string, string>;
 }
 
 export type ToggleFamily = {
   key: string;
-  /** Người giữ nút: người trong họ (có cha mẹ trong cây), rồi người có mã số nhỏ hơn. */
   ownerId: string;
   parentIds: string[];
   childIds: string[];
 };
 
-/** Khóa nhà của một nhóm con theo cha mẹ: cặp cha mẹ, hoặc `solo:<id>` khi chỉ có một người. */
 export const familyKeyOf = (parentIds: readonly string[]) =>
   parentIds.length >= 2
     ? pairKey(parentIds[0]!, parentIds[1]!)
@@ -168,8 +153,6 @@ export function buildFamilyModel(graph: GraphData): FamilyModel {
     ? Math.max(...generation.values()) + 1
     : 0;
 
-  // Mỗi nhóm anh chị em cùng cha mẹ là một nhà có nút riêng. Người giữ nút (để đặt nút khi không
-  // có đường vợ chồng, và tính đời của nhà): ưu tiên người trong họ, rồi người có mã số nhỏ hơn.
   const families = new Map<string, ToggleFamily>();
   const familyOfChild = new Map<string, string>();
   const ownerScore = (id: string) =>
@@ -219,11 +202,6 @@ export const ancestorsOf = (model: FamilyModel, personId: string) =>
 export const descendantsOf = (model: FamilyModel, personId: string) =>
   walk([personId], (id) => model.childrenByParent.get(id));
 
-/**
- * Người bị ẩn khi thu gọn một số nhà (khóa trong `model.families`). Con bị ẩn nếu nhà của mình
- * đang thu gọn, hoặc cha/mẹ bị ẩn. Người không có cha mẹ trong cây (dâu, rể) bị ẩn khi mọi
- * vợ/chồng của họ đều bị ẩn.
- */
 export function hiddenByCollapse(model: FamilyModel, collapsed: ReadonlySet<string>) {
   const hidden = new Set<string>();
   if (!collapsed.size) return hidden;
@@ -252,15 +230,12 @@ export function hiddenByCollapse(model: FamilyModel, collapsed: ReadonlySet<stri
   return hidden;
 }
 
-/** Số người bị ẩn khi chỉ thu gọn một nhà. */
 export const hiddenCountWhenCollapsed = (model: FamilyModel, familyKey: string) =>
   hiddenByCollapse(model, new Set([familyKey])).size;
 
-/** Đời (tính từ 0) của một nhà: đời của người giữ nút. */
 export const familyGeneration = (model: FamilyModel, family: ToggleFamily) =>
   model.generation.get(family.ownerId) ?? 0;
 
-/** Thu gọn mọi nhà ở đời `generation` (tính từ 0): chỉ còn thấy đời 0…generation. */
 export function collapseFromGeneration(model: FamilyModel, generation: number) {
   return new Set(
     [...model.families.values()]
@@ -269,10 +244,6 @@ export function collapseFromGeneration(model: FamilyModel, generation: number) {
   );
 }
 
-/**
- * Đổi danh sách thu gọn đã lưu sang khóa nhà. Bản cũ lưu id người giữ nút: đổi thành mọi nhà
- * của người đó. Khóa không còn tồn tại thì bỏ.
- */
 export function normalizeCollapsed(model: FamilyModel, saved: readonly string[]) {
   const result = new Set<string>();
   for (const value of saved) {
@@ -284,7 +255,6 @@ export function normalizeCollapsed(model: FamilyModel, saved: readonly string[])
   return result;
 }
 
-/** Bỏ thu gọn các nhánh đang che một người, để tìm thấy là nhìn thấy được. */
 export function revealPerson(
   model: FamilyModel,
   collapsed: ReadonlySet<string>,
@@ -296,7 +266,6 @@ export function revealPerson(
     related.add(partnerId);
     for (const id of ancestorsOf(model, partnerId)) related.add(id);
   }
-  // Mở nhà (nhóm con của cha mẹ) chứa mỗi người trên đường từ tổ tiên xuống người cần thấy.
   for (const id of related) {
     const family = model.familyOfChild.get(id);
     if (family) next.delete(family);
@@ -304,7 +273,6 @@ export function revealPerson(
   return next;
 }
 
-/** Đồ thị chỉ còn những người không bị ẩn. */
 export function visibleGraph<T extends GraphData>(graph: T, hidden: ReadonlySet<string>): T {
   if (!hidden.size) return graph;
   return {
@@ -316,7 +284,6 @@ export function visibleGraph<T extends GraphData>(graph: T, hidden: ReadonlySet<
   };
 }
 
-/** Bỏ dấu tiếng Việt, viết thường, để tìm kiếm không phân biệt dấu. */
 export const normalizeSearch = (value: unknown) =>
   String(value ?? "")
     .normalize("NFD")

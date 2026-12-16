@@ -24,7 +24,6 @@ import {
   normalizePrivateFields,
 } from "../access/person-privacy.js";
 
-/** Các cột hồ sơ có ở cả Person và UserProfile. */
 export const PROFILE_COLUMNS = [
   "fullName",
   "preferredName",
@@ -57,7 +56,6 @@ export const PROFILE_COLUMNS = [
 
 export type ProfileColumn = (typeof PROFILE_COLUMNS)[number];
 
-/** Vị trí địa chỉ của một dòng Person/UserProfile; có cả hai tọa độ hoặc không có. */
 export const addressLocationOf = (row: {
   addressLatitude?: unknown;
   addressLongitude?: unknown;
@@ -66,7 +64,6 @@ export const addressLocationOf = (row: {
     ? { latitude: row.addressLatitude, longitude: row.addressLongitude }
     : null;
 
-/** Cột thông tin về mất: chỉ có giá trị khi người đó đã mất. */
 export const DEATH_COLUMNS = [
   "deathCalendar",
   "deathYear",
@@ -80,19 +77,16 @@ export const DEATH_COLUMNS = [
 const emptyDeathColumn = (column: (typeof DEATH_COLUMNS)[number]) =>
   column === "deathLeap" ? false : null;
 
-/** Giá trị hồ sơ đọc từ Person hoặc UserProfile. */
 export type ProfileValues = Record<ProfileColumn, unknown> & {
   privateFields: string[];
 };
 
-/** Ngày sinh (dương lịch) của một dòng Person/UserProfile. */
 export const birthDateOf = (row: {
   birthYear: number | null;
   birthMonth: number | null;
   birthDay: number | null;
 }): PartialDate | null => partialDateFromParts(row.birthYear, row.birthMonth, row.birthDay);
 
-/** Ngày mất (theo lịch đã nhập) của một dòng Person/UserProfile. */
 export const deathDateOf = (row: {
   deathCalendar: DeathCalendar | null;
   deathYear: number | null;
@@ -119,7 +113,6 @@ const STRING_FIELDS = [
   "avatarPublicId",
 ] as const;
 
-/** Phần body sửa hồ sơ, dùng chung cho Person và trang cá nhân. */
 export type ProfileWriteInput = Partial<
   Record<(typeof STRING_FIELDS)[number], string | null> & {
     fullName: string;
@@ -127,7 +120,6 @@ export type ProfileWriteInput = Partial<
     birthDate: PartialDate | null;
     isDeceased: boolean;
     deathDate: DeathDate | null;
-    /** null là bỏ ghim vị trí của địa chỉ. */
     addressLocation: GeoPoint | null;
     privateFields: PersonPrivacyField[];
   }
@@ -147,15 +139,9 @@ const trimmed = (value: unknown) => {
   return text ? text : null;
 };
 
-/** Có gửi thông tin về mất khác rỗng không. */
 const sendsDeathInfo = (body: ProfileWriteInput) =>
   Boolean(body.deathDate || trimmed(body.deathPlace) || trimmed(body.burialPlace));
 
-/**
- * Kiểm tra trước khi ghi (tính cả giá trị đang có): họ tên không trống, giới tính hợp lệ,
- * ngày đúng dạng năm/tháng/ngày (ngày mất âm lịch phải có thật), người còn sống không có thông
- * tin về mất. `current` là null khi tạo mới: khi đó giới tính bắt buộc.
- */
 export function assertProfileWrite(
   body: ProfileWriteInput,
   current: { isDeceased: boolean } | null,
@@ -188,10 +174,6 @@ export function assertProfileWrite(
     );
 }
 
-/**
- * Dữ liệu ghi vào Person hoặc UserProfile từ body sửa hồ sơ (chỉ các trường có gửi).
- * Gửi `isDeceased: false` thì xóa luôn mọi thông tin về mất.
- */
 export function profileWriteData(body: ProfileWriteInput) {
   const data: Record<string, unknown> = {};
   if (body.fullName !== undefined) data.fullName = String(body.fullName).trim();
@@ -219,7 +201,6 @@ export function profileWriteData(body: ProfileWriteInput) {
   return data;
 }
 
-/** Sao chép các trường hồ sơ (để tạo UserProfile từ Person đã liên kết). */
 export function copyProfile(source: ProfileValues) {
   const data: Record<string, unknown> = {};
   for (const column of PROFILE_COLUMNS) data[column] = source[column];
@@ -227,10 +208,6 @@ export function copyProfile(source: ProfileValues) {
   return data as Prisma.UserProfileUncheckedCreateInput & { fullName: string };
 }
 
-/**
- * Các nhóm cột gộp và ghi đè cùng nhau khi liên kết tài khoản, để không ghép năm của bên này
- * với tháng của bên kia. Cột đầu tiên quyết định nhóm có giá trị hay không.
- */
 const MERGE_GROUPS: Array<{ columns: readonly ProfileColumn[]; label: string }> = [
   { columns: ["fullName"], label: "Họ và tên" },
   { columns: ["preferredName"], label: "Tên thường gọi" },
@@ -258,11 +235,6 @@ const comparable = (value: unknown) =>
 
 export const PRIVATE_FIELDS_LABEL = "Cài đặt Công khai/Riêng tư";
 
-/**
- * Gộp khi liên kết tài khoản với một hồ sơ: trang cá nhân thắng. Nhóm có giá trị trên trang cá
- * nhân ghi đè Person; nhóm trống trên trang cá nhân lấy giá trị từ Person. Cài đặt Công khai/Riêng
- * tư lấy theo trang cá nhân. `labels` là các trường của Person bị thay (để báo cho người dùng).
- */
 export function mergePlan(profile: ProfileValues, person: ProfileValues) {
   const toPerson: Record<string, unknown> = {};
   const toProfile: Record<string, unknown> = {};
@@ -281,7 +253,6 @@ export function mergePlan(profile: ProfileValues, person: ProfileValues) {
       if (!isEmpty(theirs)) labels.add(label);
     } else if (!isEmpty(theirs)) copy(person, toProfile);
   }
-  // Hồ sơ sau khi gộp là người còn sống thì không giữ thông tin về mất.
   const deceased = (toPerson.isDeceased ?? person.isDeceased) as boolean;
   if (!deceased)
     for (const column of DEATH_COLUMNS) {
@@ -336,10 +307,6 @@ export function toProfileDetail(
   };
 }
 
-/**
- * Hồ sơ của một dòng Person theo dạng API (như PersonUpdateInput, đủ mọi trường), để so sánh
- * và lưu giá trị trước/sau của bản nháp và lịch sử thay đổi.
- */
 export function profileShapeOf(row: Partial<ProfileValues> & { fullName: unknown }) {
   const { saved: _saved, ...shape } = toProfileDetail(row, true);
   return shape;

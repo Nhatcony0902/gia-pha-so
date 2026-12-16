@@ -6,7 +6,6 @@ import type { EdgeShape } from "./ops.js";
 
 type Db = PrismaService | Prisma.TransactionClient;
 
-/** Cây hiện tại của gia phả (đủ hồ sơ, quan hệ, người đã liên kết) để chồng bản nháp lên. */
 export async function loadBaseTree(db: Db, treeId: string): Promise<BaseTree> {
   const [members, relationships, mapped] = await Promise.all([
     db.familyTreePerson.findMany({ where: { treeId }, include: { person: true } }),

@@ -35,7 +35,6 @@ const when = (iso: string | null) =>
       })
     : "";
 
-/** Cuộn tới mục được mở từ thông báo (`?changeSet=`). */
 export function useScrollIntoView<T extends HTMLElement>(active: boolean) {
   const ref = useRef<T>(null);
   useEffect(() => {
@@ -44,7 +43,6 @@ export function useScrollIntoView<T extends HTMLElement>(active: boolean) {
   return ref;
 }
 
-/** Biểu tượng và màu theo loại thay đổi, cùng bảng màu với lịch sử thay đổi. */
 const opKindMeta: Record<DraftOpStatus["kind"], { icon: LucideIcon; tone: string }> = {
   PERSON_CREATE: { icon: UserPlus, tone: "bg-[#eaf6ee] text-[#2f6b45]" },
   PERSON_UPDATE: { icon: Pencil, tone: "bg-[#fff4e0] text-[#7a571e]" },
@@ -54,13 +52,8 @@ const opKindMeta: Record<DraftOpStatus["kind"], { icon: LucideIcon; tone: string
   REL_DELETE: { icon: GitFork, tone: "bg-[#fdf0ed] text-[#a33d32]" },
 };
 
-/** Trường là người (đã nói trong câu chính) hoặc không có nhãn: không liệt kê dòng giá trị. */
 const hiddenFields = new Set(["fromPersonId", "toPersonId", "type"]);
 
-/**
- * Bản nháp đang chờ trưởng họ duyệt: một cột, mỗi yêu cầu hiện luôn các thay đổi và nút duyệt,
- * từ chối. Đã duyệt thì thay đổi nằm trong lịch sử thay đổi.
- */
 export function ChangeRequestsPanel({
   treeId,
   pending,
@@ -95,7 +88,6 @@ export function ChangeRequestsPanel({
   );
 }
 
-/** Một bản nháp chờ duyệt, cùng bố cục với một khối lịch sử: người gửi, ghi chú, các thay đổi. */
 function ChangeRequestItem({
   treeId,
   request,
@@ -162,7 +154,6 @@ function ChangeRequestItem({
       ref={ref}
       className={`grid scroll-mt-24 gap-3 rounded-xl border bg-white p-3 ${highlighted ? "border-focus ring-2 ring-brand-200" : "border-border-default"}`}
     >
-      {/* Ảnh đại diện cùng cỡ (size-8) và cùng cột với biểu tượng từng thay đổi bên dưới. */}
       <header className="flex items-center gap-3 text-[0.8rem] text-ink-muted">
         <Avatar name={request.author.name} size="sm" />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
@@ -258,7 +249,6 @@ function ChangeRequestItem({
   );
 }
 
-/** Một thay đổi trong bản nháp, như một dòng lịch sử: biểu tượng, câu chính, các trường trước → sau. */
 function OpRow({ op, text }: { op: DraftOpStatus; text: (value: string) => ReactNode }) {
   const meta = opKindMeta[op.kind];
   const Icon = meta.icon;

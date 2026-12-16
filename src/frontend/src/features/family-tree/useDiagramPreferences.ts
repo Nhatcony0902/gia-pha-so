@@ -9,12 +9,6 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { useNotifications } from "../../app/providers/NotificationProvider";
 import { apiGet, apiRequest } from "../../lib/api/client";
 
-/**
- * Cài đặt sơ đồ của tài khoản. Lưu trong DB (theo tài khoản, không mất khi đổi máy), localStorage
- * chỉ là bản đệm để mở trang là có ngay màu và trường đã chọn. Đổi liên tục (kéo chọn màu) thì
- * gom lại, chỉ gửi lên máy chủ sau khi ngừng đổi một lúc.
- */
-
 const SAVE_DELAY_MS = 800;
 const queryKey = (userId: string | undefined) => ["diagram-preferences", userId ?? null] as const;
 const storageKey = (userId: string) => `gia-pha:diagram-preferences:${userId}`;
@@ -41,11 +35,9 @@ function writeCache(userId: string, preferences: DiagramPreferences) {
   try {
     localStorage.setItem(storageKey(userId), JSON.stringify(preferences));
   } catch {
-    // Hết chỗ hoặc bị chặn: vẫn còn bản trong DB.
   }
 }
 
-// Một hẹn giờ cho cả ứng dụng, để nhiều thành phần cùng sửa cũng chỉ gửi một lần.
 let saveTimer: number | undefined;
 
 export function useDiagramPreferences() {
@@ -73,14 +65,12 @@ export function useDiagramPreferences() {
       const next =
         typeof change === "function" ? change(current) : { ...current, ...change };
       client.setQueryData(key, next);
-      // Khách xem gia phả công khai: chỉ đổi trong phiên, không lưu.
       if (!userId) return;
       writeCache(userId, next);
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(() => {
         putDiagramPreferences(next)
           .then((saved) => {
-            // Chỉ ghi đè khi không có thay đổi mới hơn trong lúc chờ.
             if (client.getQueryData(key) === next) client.setQueryData(key, saved);
           })
           .catch((error: unknown) =>

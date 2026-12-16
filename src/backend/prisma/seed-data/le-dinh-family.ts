@@ -1,8 +1,3 @@
-/**
- * Dòng họ mẫu Lê Đình (hư cấu): 54 người, 5 đời, có tái hôn, ly hôn, cặp chưa kết hôn, con nuôi,
- * anh chị em cùng cha khác mẹ, người trùng tên, ngày mất âm lịch và tiểu sử để chatbot (LMS-016) tìm kiếm.
- * Bộ câu hỏi đánh giá chatbot lấy đáp án từ đúng dữ liệu này, sửa dữ liệu thì phải chạy lại test của module `ai`.
- */
 import {
   Gender,
   MarriageStatus,
@@ -27,18 +22,11 @@ export type FamilySeedPerson = {
   key: string;
   name: string;
   gender: Gender;
-  /** "1905" (chỉ năm), "1905-03" (năm và tháng) hoặc "1905-03-12" (đủ ngày). */
   birth?: string;
-  /** Chỉ có ở người đã mất. Viết theo dương lịch. */
   death?: string;
-  /**
-   * Lưu ngày mất theo âm lịch (như gia đình thường ghi), đổi từ `death` nên vẫn là cùng một ngày.
-   * Mặc định lưu dương lịch.
-   */
   deathLunar?: boolean;
   occupation?: string;
   hometown?: string;
-  /** Nơi ở hiện tại. */
   address?: string;
   burialPlace?: string;
   biography?: string;
@@ -49,7 +37,6 @@ const F = Gender.FEMALE;
 const HOMETOWN = "Làng An Phú, Nam Định";
 
 export const leDinhPeople: FamilySeedPerson[] = [
-  // Đời 1
   {
     key: "khang",
     name: "Lê Đình Khang",
@@ -83,7 +70,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     biography:
       "Vợ kế của cụ Khang từ năm 1941. Một mình buôn vải ở chợ Rồng, nuôi dạy cả con riêng của chồng lẫn con chung.",
   },
-  // Đời 2
   {
     key: "phuc",
     name: "Lê Đình Phúc",
@@ -182,7 +168,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     occupation: "Thuyền trưởng",
     biography: "Làm thuyền trưởng tàu biển chạy tuyến Hải Phòng – Hồng Kông.",
   },
-  // Đời 3
   {
     key: "hung",
     name: "Lê Đình Hùng",
@@ -343,7 +328,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: F,
     birth: "1980",
   },
-  // Đời 4
   {
     key: "tuan",
     name: "Lê Đình Tuấn",
@@ -438,7 +422,6 @@ export const leDinhPeople: FamilySeedPerson[] = [
     gender: M,
     birth: "2006",
   },
-  // Đời 5
   { key: "bao", name: "Lê Đình Bảo", gender: M, birth: "2010" },
   { key: "vy", name: "Lê Thị Vy", gender: F, birth: "2013" },
   { key: "ngan", name: "Mai Thị Ngân", gender: F, birth: "2009" },
@@ -470,7 +453,6 @@ children(
     ["mai", 2],
   ],
 );
-// Thứ tự con tính riêng cho từng cặp: con của cụ Khang với cụ Hiền đánh số lại từ 1.
 children(
   ["khang", "hien"],
   [
@@ -568,22 +550,15 @@ export const leDinhSpouseLinks: FamilySpouseLink[] = [
   { first: "long", second: "xuan" },
   { first: "tuan", second: "diep" },
   { first: "huong", second: "tri" },
-  // Sống chung, có con, chưa đăng ký kết hôn.
   { first: "khoi", second: "my", status: MarriageStatus.UNMARRIED },
   { first: "nam", second: "anh" },
 ];
 
-/** Hai tài khoản bộ câu hỏi chatbot dùng để hỏi "tôi là ai", giữ nguyên email cũ. */
 const evalAccountEmails: Record<string, string> = {
   minh: "minh@example.com",
   nam: "nam@example.com",
 };
 
-/**
- * Mỗi người còn sống có một tài khoản đã liên kết hồ sơ và được trưởng họ giao nhánh của mình.
- * Người đã mất không có tài khoản, nên trưởng họ và người quản lý nhánh vẫn sửa được hồ sơ họ.
- * Email: `<key>.ledinh@example.com` (trừ minh, nam). Mật khẩu chung với seed.
- */
 export const leDinhAccountEmail = (key: string) =>
   evalAccountEmails[key] ?? `${key}.ledinh@example.com`;
 
@@ -594,18 +569,12 @@ export const leDinhAccounts = leDinhPeople
     person: person.key,
   }));
 
-/**
- * Trưởng họ Lê Đình: ông Lê Đình Hùng (đời 3, làm trưởng họ từ năm 2010 theo tiểu sử), tài khoản
- * hung.ledinh@example.com. Quản trị viên hệ thống không tham gia gia phả này.
- */
 export const LE_DINH_OWNER_KEY = "hung";
 
 export const leDinhPersonId = (key: string) => `seed-le-${key}`;
 
-/** Trường Riêng tư mặc định của hồ sơ trong seed: thông tin liên hệ. */
 export const SEED_PRIVATE_FIELDS = ["phone", "email", "address"] as const;
 
-/** "1905", "1905-03" hoặc "1905-03-12" thành năm, tháng, ngày (phần thiếu là null). */
 export function parseSeedDate(value: string | undefined) {
   if (!value) return { year: null, month: null, day: null };
   const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
@@ -617,11 +586,9 @@ export function parseSeedDate(value: string | undefined) {
   };
 }
 
-/** Dữ liệu Person dạng Prisma, dùng chung cho seed và test của module `ai`. */
 export function leDinhPersonData(person: FamilySeedPerson) {
   const birth = parseSeedDate(person.birth);
   const isDeceased = Boolean(person.death);
-  // Người còn sống không có thông tin về mất.
   const solar = parseSeedDate(isDeceased ? person.death : undefined);
   const solarDeath = deathDateFromParts("SOLAR", solar.year, solar.month, solar.day, false);
   const death =
@@ -639,7 +606,6 @@ export function leDinhPersonData(person: FamilySeedPerson) {
     address: person.address ?? null,
     burialPlace: isDeceased ? (person.burialPlace ?? null) : null,
     biography: person.biography ?? null,
-    // Thông tin liên hệ mặc định Riêng tư, như hồ sơ tạo trên giao diện.
     privateFields: [...SEED_PRIVATE_FIELDS],
   };
 }
@@ -664,8 +630,6 @@ export async function seedLeDinhFamily(
     })),
   );
   const treeId = LE_DINH_TREE_ID;
-  // Trưởng họ là ông Lê Đình Hùng (thành viên có hồ sơ trong cây), không phải quản trị viên hệ thống.
-  // Tạo tài khoản trước vì gia phả cần người tạo; liên kết hồ sơ ở vòng tài khoản bên dưới.
   const ownerPerson = leDinhPeople.find((person) => person.key === LE_DINH_OWNER_KEY)!;
   const owner = await prisma.user.upsert({
     where: { email: leDinhAccountEmail(LE_DINH_OWNER_KEY) },
@@ -690,7 +654,6 @@ export async function seedLeDinhFamily(
       createdById: owner.id,
     },
   });
-  // Bản seed cũ để quản trị viên làm trưởng họ: bỏ hẳn khỏi gia phả (quản trị viên chỉ còn Hoàng gia Anh).
   await prisma.membership.deleteMany({ where: { treeId, userId: adminId } });
   for (const person of leDinhPeople) {
     const id = leDinhPersonId(person.key);

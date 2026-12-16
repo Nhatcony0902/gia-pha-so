@@ -10,18 +10,12 @@ import { genderColor, genderLabel, genderSymbol, tint } from "./person-style";
 
 export type FamilyPersonNodeData = PersonNode & {
   selectedPerson: boolean;
-  /** Đời tính từ 0. */
   generation: number;
-  /** Cách "tôi" gọi người này theo bộ xưng hô đang dùng. Null nếu chưa gắn hồ sơ hoặc không xác định. */
   kinshipCall?: string | null;
   isMe?: boolean;
-  /** Không khớp tìm kiếm, bộ lọc hoặc chế độ tập trung. */
   dimmed?: boolean;
-  /** Thuộc huyết thống trực hệ của tôi (tổ tiên hoặc con cháu). */
   lineage?: boolean;
-  /** Đang xem bản nháp: người này Mới / Đã sửa / Sẽ xóa. */
   draftMark?: DraftMark | null;
-  /** Thay đổi của người này bị xung đột hoặc không còn ghi được. */
   draftProblem?: OpProblem | null;
 } & Record<string, unknown>;
 export type FamilyFlowNode = Node<FamilyPersonNodeData, "person">;
@@ -34,14 +28,8 @@ const initialsOf = (name: string) =>
     .join("")
     .toUpperCase();
 
-/** Chữ dài thì xuống dòng (kể cả giữa từ), không bao giờ bị cắt. */
 const wrapClass = "[overflow-wrap:anywhere]";
 
-/**
- * Cạnh thẻ của từng điểm nối. Dọc: cha mẹ ở trên, con ở dưới, vợ chồng hai bên. Ngang: cha mẹ
- * bên trái, con bên phải, vợ chồng trên dưới. `pairStart`/`pairEnd` là phía người đứng trước/sau
- * trong cặp vợ chồng.
- */
 const verticalHandles = {
   child: Position.Top,
   parent: Position.Bottom,
@@ -62,7 +50,6 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
   const content = cardContent(person, details.get(person.id), fields);
   const sexColor = genderColor(preferences.colors, person.gender);
   const deceased = person.isDeceased;
-  // Thẻ của chính mình: kinshipCall là từ SELF của bộ xưng hô (mặc định "tôi").
   const call = showKinship && person.kinshipCall ? capitalize(person.kinshipCall) : null;
   const selfCall = person.kinshipCall ?? "tôi";
   const mark = person.draftMark ?? null;
@@ -88,9 +75,6 @@ function FamilyPersonNodeView({ data: person }: NodeProps<FamilyFlowNode>) {
   return (
     <article
       className={`family-node relative flex flex-col rounded-[10px] border-2 transition-[opacity,box-shadow,translate] duration-200 ${deceased ? "bg-neutral-200 text-neutral-900" : "bg-white text-ink"} ${borderClass} ${shadowClass} ${hoverClass} ${person.dimmed ? "opacity-25" : removed ? "opacity-60" : ""}`}
-      // Lấp đầy khung node (React Flow đặt cỡ khung theo cỡ thẻ của đời trong bố cục), không theo
-      // cỡ đã đo lần trước: mọi thẻ cùng đời luôn cao bằng nhau, nên điểm nối vợ chồng (giữa cạnh
-      // thẻ) thẳng hàng và đường vợ chồng không bị chéo.
       style={{ width: "100%", minHeight: "100%" }}
       aria-label={`${person.code ? `#${person.code} ` : ""}${person.fullName}, ${genderLabel[person.gender]}, đời ${person.generation + 1}${deceased ? ", đã mất" : ", còn sống"}${person.isMe ? `, là ${selfCall}` : call ? `, bạn gọi là ${call}` : ""}${mark === "ADDED" ? ", mới trong bản nháp" : mark === "MODIFIED" ? ", đã sửa trong bản nháp" : removed ? ", sẽ xóa" : ""}`}
     >

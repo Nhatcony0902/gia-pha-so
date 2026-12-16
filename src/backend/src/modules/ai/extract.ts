@@ -9,22 +9,14 @@ import { formatPartialDate } from "@family-tree/shared-types/person";
 import { normalizeText, type FamilyGraph } from "./family-graph.js";
 import { sniffImageType } from "./chat-image.js";
 
-/**
- * Đọc ảnh, PDF gia phả (trang chép tay, bản in, sơ đồ, bia mộ…) để trích người và quan hệ (Task 21).
- * Model trả JSON theo schema; phần ở đây kiểm tra file, dựng prompt, làm sạch kết quả và tìm hồ sơ
- * có sẵn có thể trùng. Không lưu gì: bước xem lại và lưu là Task 22.
- */
-
 export const EXTRACT_FILE_TYPES: readonly AiExtractFileType[] = [
   "image/jpeg",
   "image/png",
   "image/webp",
   "application/pdf",
 ];
-/** 8 MB sau khi giải mã: đủ cho ảnh chụp rõ nét hoặc PDF vài chục trang. */
 export const EXTRACT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 export const EXTRACT_FILE_MAX_BASE64_LENGTH = Math.ceil(EXTRACT_FILE_MAX_BYTES / 3) * 4;
-/** Giới hạn body JSON của route trích xuất (file base64 + gợi ý). */
 export const EXTRACT_BODY_LIMIT = "12mb";
 export const EXTRACT_HINT_MAX_LENGTH = 300;
 export const EXTRACT_MAX_PERSONS = 300;
@@ -33,9 +25,7 @@ const MATCH_LIMIT = 3;
 
 export class ExtractInputError extends Error {}
 
-/** Nhận dạng file theo vài byte đầu, không tin `mimeType` client gửi. */
 export function sniffExtractType(bytes: Uint8Array): AiExtractFileType | null {
-  // "%PDF-"
   if ([0x25, 0x50, 0x44, 0x46, 0x2d].every((b, i) => bytes[i] === b)) return "application/pdf";
   return sniffImageType(bytes);
 }
@@ -53,8 +43,6 @@ export function decodeExtractFile(file: { mimeType: string; data: string }) {
   return { mimeType: actual, data: buffer.toString("base64"), bytes: buffer.length };
 }
 
-// ── Schema và prompt ─────────────────────────────────────────────────────
-
 const dateSchema = {
   type: "object",
   properties: {
@@ -67,7 +55,6 @@ const dateSchema = {
 };
 const confidenceSchema = { type: "string", enum: ["high", "medium", "low"] };
 
-/** JSON Schema cho đầu ra của model (responseJsonSchema). Trường không có thì bỏ, không ghi null. */
 export const EXTRACT_SCHEMA = {
   type: "object",
   properties: {
@@ -142,8 +129,6 @@ export function extractUserText(hint: string | undefined, fileName: string | und
     .join("\n");
 }
 
-// ── Làm sạch kết quả ─────────────────────────────────────────────────────
-
 const text = (value: unknown, max: number) => {
   if (typeof value !== "string") return null;
   const clean = value.replace(/\s+/g, " ").trim();
@@ -157,7 +142,6 @@ const confidenceOf = (value: unknown): AiExtractConfidence =>
 
 const DAYS_IN_MONTH = [31, 30, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-/** Ngày hợp lệ hoặc null. Thiếu tháng thì bỏ ngày; ngày âm tối đa 30. */
 export function cleanDate(value: unknown, now = new Date()): ExtractedDate | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -177,11 +161,6 @@ export type ExtractResult = {
   warnings: string[];
 };
 
-/**
- * Kiểm tra và chuẩn hóa JSON model trả về: bỏ người không có tên, ref trùng, ngày sai, quan hệ trỏ
- * tới người không có hoặc với chính mình, quan hệ trùng, con có quá 2 bố mẹ; giới hạn số lượng.
- * Mỗi lần bỏ dữ liệu đều ghi vào warnings để người dùng biết.
- */
 export function normalizeExtraction(raw: unknown, now = new Date()): ExtractResult {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const warnings = (Array.isArray(value.warnings) ? value.warnings : [])
@@ -277,7 +256,6 @@ export function normalizeExtraction(raw: unknown, now = new Date()): ExtractResu
   };
 }
 
-/** Đọc JSON model trả về (có thể kèm khối ```json). Hỏng thì null. */
 export function parseModelJson(raw: string): unknown {
   const body = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   try {
@@ -287,13 +265,6 @@ export function parseModelJson(raw: string): unknown {
   }
 }
 
-// ── Đối chiếu với gia phả ────────────────────────────────────────────────
-
-/**
- * Hồ sơ có sẵn trong gia phả có thể là người đọc được: cùng họ tên (không phân biệt dấu) và năm sinh
- * cách nhau không quá 1 năm (hoặc một bên chưa rõ). Để bước xem lại chọn "dùng hồ sơ có sẵn" thay vì
- * tạo trùng. Dùng ảnh chụp đã lọc theo quyền xem của người hỏi.
- */
 export function matchExisting(graph: FamilyGraph, person: Omit<ExtractedPerson, "matches">) {
   const name = normalizeText(person.fullName);
   const year = person.birthDate?.calendar === "SOLAR" ? person.birthDate.year : null;

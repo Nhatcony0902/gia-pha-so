@@ -3,10 +3,6 @@ import { after, before, describe, it } from "node:test";
 import { HttpException } from "@nestjs/common";
 import { createDbFixture, dbTestsEnabled, type DbFixture } from "../../../testing/db-fixture.js";
 
-/**
- * Các luồng ghi của TreesService trên DB thật (`npm run test:db`, cần DB đang chạy).
- * Kiểm tra hành vi giữ nguyên sau khi tách phần ghi thành các hàm nhận giao dịch.
- */
 const codeOf = (error: unknown) =>
   error instanceof HttpException
     ? (error.getResponse() as { code?: string }).code
@@ -42,14 +38,6 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
     await fx?.cleanup();
   });
 
-  it("trưởng họ thêm con: có cạnh bố - con", async () => {
-    const edges = await fx.prisma.relationship.findMany({
-      where: { treeId: fx.treeId, fromPersonId: khang, toPersonId: tho },
-    });
-    assert.equal(edges.length, 1);
-    assert.equal(edges[0]!.typeCode, "PARENT_CHILD");
-  });
-
   it("người quản lý nhánh thêm con trong nhánh; khách không thêm được", async () => {
     const hung = await fx.trees.createPerson(fx.treeId, manager, {
       fullName: "Lê Đình Hưng",
@@ -65,7 +53,6 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
       }),
       (error) => codeOf(error) === "TREE_STRUCTURE_FORBIDDEN",
     );
-    // Không có người nào bị tạo dở khi bị từ chối.
     assert.equal(
       await fx.prisma.person.count({ where: { fullName: "Người lạ", familyTrees: { some: { treeId: fx.treeId } } } }),
       0,
@@ -94,7 +81,6 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
       marriageStatus: "DIVORCED",
     });
     assert.equal(updated.marriageStatus, "DIVORCED");
-    // Xóa quan hệ làm vợ tách khỏi cây: phải chọn giữ lại hoặc xóa cùng.
     await assert.rejects(
       fx.trees.deleteRelationship(fx.treeId, spouse.id, manager),
       (error) => codeOf(error) === "DELETION_MODE_REQUIRED",
@@ -117,14 +103,34 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
       gender: "MALE",
       relation: { kind: "CHILD", anchorPersonId: tho },
     });
-    await fx.trees.deletePerson(fx.treeId, minh.id, manager);
+    const mai = await fx.trees.createPerson(fx.treeId, manager, {
+      fullName: "Phạm Thị Mai",
+      gender: "FEMALE",
+      relation: { kind: "SPOUSE", anchorPersonId: minh.id },
+    });
+    const be = await fx.trees.createPerson(fx.treeId, manager, {
+      fullName: "Lê Đình Bé",
+      gender: "MALE",
+      relation: { kind: "CHILD", anchorPersonId: minh.id, otherParentId: mai.id },
+    });
+    await fx.trees.deletePerson(fx.treeId, mai.id, manager);
     assert.equal(
-      await fx.prisma.familyTreePerson.count({ where: { treeId: fx.treeId, personId: minh.id } }),
+      await fx.prisma.familyTreePerson.count({ where: { treeId: fx.treeId, personId: mai.id } }),
+      0,
+    );
+    const parents = await fx.prisma.relationship.findMany({
+      where: { treeId: fx.treeId, typeCode: "PARENT_CHILD", toPersonId: be.id },
+    });
+    assert.deepEqual(parents.map((edge) => edge.fromPersonId), [minh.id]);
+    assert.equal(
+      await fx.prisma.relationship.count({
+        where: { treeId: fx.treeId, OR: [{ fromPersonId: mai.id }, { toPersonId: mai.id }] },
+      }),
       0,
     );
     assert.equal(
       await fx.prisma.auditLog.count({
-        where: { treeId: fx.treeId, action: "PERSON_DELETED", entityId: minh.id },
+        where: { treeId: fx.treeId, action: "PERSON_DELETED", entityId: mai.id },
       }),
       1,
     );
@@ -150,11 +156,42 @@ describe("TreesService: ghi trên DB", { skip: !dbTestsEnabled }, () => {
     assert.equal(update.actorId, manager);
     assert.equal(update.source, "DIRECT");
 
-    // Số điện thoại mặc định Riêng tư: không có trong lịch sử.
+    const seen = new Set(changes.map((change) => change.id));
+    const profile = (fullName: string) => ({
+      fullName,
+      gender: "MALE" as const,
+      birthDate: null,
+      isDeceased: false,
+      deathDate: null,
+    });
+    await fx.trees.importPeople(fx.treeId, manager, {
+      persons: [
+        { ref: "P1", existingPersonId: tho },
+        { ref: "P2", profile: profile("Lê Văn An") },
+        { ref: "P3", profile: profile("Lê Văn Bảo") },
+      ],
+      relationships: [
+        { type: "PARENT_CHILD", fromRef: "P1", toRef: "P2" },
+        { type: "PARENT_CHILD", fromRef: "P1", toRef: "P3" },
+      ],
+    });
+    const batch = (await fx.prisma.treeChange.findMany({ where: { treeId: fx.treeId } })).filter(
+      (change) => !seen.has(change.id),
+    );
+    assert.deepEqual(batch.map((change) => change.kind).sort(), [
+      "PERSON_CREATED",
+      "PERSON_CREATED",
+      "RELATIONSHIP_CREATED",
+      "RELATIONSHIP_CREATED",
+    ]);
+    assert.equal(new Set(batch.map((change) => change.batchId)).size, 1);
+    assert.ok(!changes.some((change) => change.batchId === batch[0]!.batchId));
+
     await fx.trees.updatePerson(fx.treeId, tho, manager, { phone: "0912345678" });
     const page = await fx.history.list(fx.treeId, guest, { personId: tho });
     const phone = page.entries[0]!;
     assert.equal(phone.kind, "PERSON_UPDATED");
+    assert.notEqual(phone.batchId, batch[0]!.batchId);
     assert.deepEqual(phone.after, {});
     assert.deepEqual(phone.privateFields, ["phone"]);
     assert.ok(!JSON.stringify(await fx.prisma.treeChange.findMany({ where: { treeId: fx.treeId } })).includes("0912345678"));

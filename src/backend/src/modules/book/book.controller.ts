@@ -25,7 +25,6 @@ type AuthenticatedRequest = Request & { user: { userId: string } };
 export class BookController {
   constructor(@Inject(BookService) private readonly book: BookService) {}
 
-  /** Các phần in được, giới hạn và danh sách bản gia phả đã tạo. */
   @Get()
   overview(
     @Param("treeId") treeId: string,
@@ -38,8 +37,6 @@ export class BookController {
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
   createFile(
     @Param("treeId") treeId: string,
-    // Chỉ rõ kiểu DTO: chạy bằng tsx (esbuild) không có decorator metadata, ValidationPipe
-    // toàn cục không biết kiểu của body nên sẽ bỏ qua kiểm tra.
     @Body(
       new ValidationPipe({
         expectedType: CreateBookFileDto,
@@ -53,7 +50,6 @@ export class BookController {
     return this.book.createFile(treeId, request.user.userId, body);
   }
 
-  /** Nội dung PDF. `?download=1` thì trình duyệt lưu file, không thì mở để xem. */
   @Get("files/:fileId/content")
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async content(

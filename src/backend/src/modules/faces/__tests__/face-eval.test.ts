@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import { evaluate, type EvalPhoto } from "../face-eval.js";
 import { DEFAULT_THRESHOLDS } from "../face-matching.js";
 
-/** Vector đơn vị 512 chiều, gần trục `axis` (thêm chút nhiễu theo trục `noise`). */
 function vec(axis: number, noise = -1, amount = 0) {
   const v = new Array<number>(512).fill(0);
   v[axis] = 1;

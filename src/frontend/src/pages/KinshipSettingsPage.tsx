@@ -34,7 +34,6 @@ import {
   surfaceCardClass,
 } from "../lib/ui-classes";
 
-/** Các từ đang sửa của một bộ tự tạo, chưa lưu. */
 type Draft = { ruleId: string; overrides: KinshipOverrides };
 
 const sameChoice = (a: KinshipChoice, b: KinshipChoice) => a.type === b.type && a.id === b.id;
@@ -58,7 +57,6 @@ export function KinshipSettingsPage() {
   const requested = selected ?? data?.active ?? { type: "preset", id: DEFAULT_KINSHIP_PRESET };
   const rule =
     requested.type === "rule" ? rules.find((item) => item.id === requested.id) : undefined;
-  // Bộ đã chọn bị xóa ở nơi khác thì quay về bộ đang dùng.
   const current: KinshipChoice =
     requested.type === "rule" && !rule
       ? (data?.active ?? { type: "preset", id: DEFAULT_KINSHIP_PRESET })
@@ -108,8 +106,6 @@ export function KinshipSettingsPage() {
     },
     onError: (error) => notice.alert("Không tạo được bộ xưng hô", errorMessage(error)),
   });
-  // Tự lưu: không đặt lại draft khi lưu xong, để chữ đang gõ dở không bị thay.
-  // sent: bảng từ đã gửi gần nhất của từng bộ, để không gửi lại cùng một nội dung.
   const sent = useRef<Record<string, string>>({});
   const save = useMutation({
     mutationFn: (value: Draft) => updateKinshipRule(value.ruleId, { overrides: value.overrides }),
@@ -126,7 +122,6 @@ export function KinshipSettingsPage() {
     return save.mutateAsync(value);
   };
 
-  // Lưu sau khi ngừng gõ một chút.
   const pending = useRef<Draft | null>(null);
   useEffect(() => {
     if (!dirty || !unsent(draft)) {
@@ -139,9 +134,7 @@ export function KinshipSettingsPage() {
       void flush(draft).catch(() => undefined);
     }, 600);
     return () => clearTimeout(timer);
-    // flush/unsent chỉ đọc ref và mutation, không cần làm phụ thuộc.
   }, [draft, dirty]);
-  // Rời trang khi còn thay đổi chưa gửi thì gửi nốt.
   useEffect(
     () => () => {
       const value = pending.current;
@@ -173,7 +166,6 @@ export function KinshipSettingsPage() {
     onError: (error) => notice.alert("Không xóa được bộ xưng hô", errorMessage(error)),
   });
 
-  // Chuyển bộ khác thì lưu ngay các từ vừa sửa (chưa tới lượt tự lưu).
   const select = (choice: KinshipChoice) => {
     if (sameChoice(choice, current)) return;
     flushPending();
@@ -181,7 +173,6 @@ export function KinshipSettingsPage() {
     setDraft(null);
   };
 
-  // Áp dụng bộ đang sửa dở thì lưu trước rồi mới áp dụng.
   const apply = async (choice: KinshipChoice) => {
     if (dirty && draft && sameChoice(choice, current)) {
       pending.current = null;
@@ -248,7 +239,6 @@ export function KinshipSettingsPage() {
         </div>
       ) : (
         <div className="grid items-start lg:grid-cols-[17rem_minmax(0,1fr)]">
-          {/* grid-cols minmax(0,1fr): tên dài thì cắt bớt, không đẩy cột trái rộng ra. */}
           <aside aria-label="Bộ xưng hô" className={`${sideColumnClass} grid-cols-[minmax(0,1fr)]`}>
             <section aria-label="Bộ có sẵn">
               <h2 className={sideSectionTitleClass}>Bộ có sẵn</h2>
@@ -298,7 +288,6 @@ export function KinshipSettingsPage() {
                 onApply={(id) => void apply({ type: "rule", id })}
                 onCopy={(id) => {
                   const item = rules.find((candidate) => candidate.id === id);
-                  // Bộ đang sửa: chép cả các từ vừa gõ.
                   if (item) copyOf(item.name, draft?.ruleId === id ? draft.overrides : item.overrides);
                 }}
                 onRename={(id, name) =>

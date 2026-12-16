@@ -11,7 +11,6 @@ type AuthenticatedRequest = Request & { user: { userId: string } };
 export class HistoryController {
   constructor(@Inject(HistoryService) private readonly history: HistoryService) {}
 
-  /** Lịch sử thay đổi gia phả, mới nhất trước. Lọc theo người, người làm, loại, thời gian. */
   @Get()
   list(
     @Param("treeId") treeId: string,

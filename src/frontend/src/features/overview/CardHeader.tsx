@@ -2,7 +2,6 @@ import { ArrowRight, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-/** Màu nền nhạt và màu biểu tượng của các ô số liệu nhỏ (thẻ Số liệu, Biểu đồ thống kê). */
 export const cardTone = {
   green: "bg-neutral-200 text-brand-700",
   gold: "bg-[#f6ecda] text-[#9a6a27]",
@@ -13,14 +12,8 @@ export const cardTone = {
 
 export type CardTone = keyof typeof cardTone;
 
-/** Kiểu chữ tên thẻ, dùng chung cho các tiêu đề thẻ tự dựng (không qua `CardHeader`). */
 export const cardHeadingClass = "m-0 font-display text-xl leading-tight font-semibold";
 
-/**
- * Tiêu đề thẻ (trang Tổng quan, trang hồ sơ): biểu tượng, tên thẻ, dòng phụ, và bên phải là
- * "Xem thêm →" nếu có trang chi tiết hoặc `action` (nút) tùy thẻ. Biểu tượng không có ô nền,
- * một màu nhấn chung, giống tiêu đề thẻ ở trang Phân quyền và trang Quy tắc.
- */
 export function CardHeader({
   Icon,
   title,

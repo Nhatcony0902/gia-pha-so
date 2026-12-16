@@ -8,13 +8,11 @@ import type {
   DeletionImpact,
   DeletionMode,
   GrantInput,
-  PersonPrivacyField,
   MemberPermissionsInput,
   MyAccountUpdateInput,
   MyInvitation,
   MyInvitationListResponse,
   MyProfileResponse,
-  PersonSidebarDetail,
   PersonUpdateInput,
   TreeInvitation,
   TreeInvitationInput,
@@ -39,7 +37,6 @@ export const roleLabel: Record<TreeRole, string> = {
   GUEST: "Khách",
 };
 
-// ── Thành viên và quyền ──────────────────────────────────────────────────
 export const getTreeMembers = (treeId: string) =>
   apiGet<TreeMemberListResponse>(`/trees/${treeId}/members`);
 export const removeTreeMember = (treeId: string, userId: string) =>
@@ -70,7 +67,6 @@ export const unlinkMember = (treeId: string, userId: string) =>
   apiPost<{ success: true; wipedFieldCount: number }>(
     `/trees/${treeId}/members/${userId}/unlink`,
   );
-/** Người quản lý nhánh (không phải trưởng họ): tài khoản giao quyền được và các nhánh của mình. */
 export const getDelegation = (treeId: string) =>
   apiGet<DelegationResponse>(`/trees/${treeId}/delegation`);
 export const getAuditLog = (
@@ -82,7 +78,6 @@ export const getAuditLog = (
   ).toString();
   return apiGet<AuditLogResponse>(`/trees/${treeId}/audit${params ? `?${params}` : ""}`);
 };
-/** Sửa quyền trong một lần lưu: người được sửa nhận đúng một thông báo. */
 export const updateMemberAccess = (
   treeId: string,
   userId: string,
@@ -95,13 +90,11 @@ export const updateMemberAccess = (
     requiresApproval?: boolean;
   },
 ) =>
-  /** `requestId`: người sửa đang bị bật chế độ duyệt, chưa đổi gì mà đã gửi yêu cầu cho trưởng họ. */
   apiRequest<{ success: true; cascadedCount: number; requestId?: string }>(
     `/trees/${treeId}/members/${userId}/access`,
     { method: "PUT", body: JSON.stringify(body) },
   );
 
-// ── Yêu cầu phân quyền và lời mời chờ trưởng họ duyệt ─────────────────────
 export const getAccessRequests = (treeId: string) =>
   apiGet<AccessRequestListResponse>(`/trees/${treeId}/access-requests`);
 export const approveAccessRequest = (treeId: string, requestId: string) =>
@@ -111,10 +104,8 @@ export const rejectAccessRequest = (treeId: string, requestId: string, reason: s
 export const cancelAccessRequest = (treeId: string, requestId: string) =>
   apiDelete<{ success: true }>(`/trees/${treeId}/access-requests/${requestId}`);
 
-// ── Lời mời (phía người gửi) ─────────────────────────────────────────────
 export const getTreeInvitations = (treeId: string) =>
   apiGet<TreeInvitationListResponse>(`/trees/${treeId}/invitations`);
-/** Người gửi đang bị bật chế độ duyệt: lời mời thành yêu cầu, chưa gửi email. */
 export const createTreeInvitation = (
   treeId: string,
   body: TreeInvitationInput,
@@ -126,7 +117,6 @@ export const resendTreeInvitation = (treeId: string, invitationId: string) =>
 export const cancelTreeInvitation = (treeId: string, invitationId: string) =>
   apiDelete<{ success: true }>(`/trees/${treeId}/invitations/${invitationId}`);
 
-// ── Lời mời (phía người nhận) ────────────────────────────────────────────
 export const getMyInvitations = () =>
   apiGet<MyInvitationListResponse>("/invitations");
 export const getMyInvitation = (invitationId: string) =>
@@ -140,23 +130,12 @@ export const declineInvitation = (invitationId: string) =>
     `/invitations/${encodeURIComponent(invitationId)}/decline`,
   );
 
-// ── Trang cá nhân ───────────────────────────────────────────────────────
 export const getMyProfile = () => apiGet<MyProfileResponse>("/me/profile");
 export const updateMyAccount = (body: MyAccountUpdateInput) =>
   apiPatch<AuthUser>("/me/account", body);
-/** Lưu trang cá nhân. Đã liên kết hồ sơ thì ghi luôn vào các hồ sơ đó. */
 export const saveMyProfile = (body: PersonUpdateInput) =>
   apiPatch<UserProfileDetail>("/me/profile", body);
-export const updateMyVisibility = (
-  personId: string,
-  privateFields: PersonPrivacyField[],
-) =>
-  apiRequest<PersonSidebarDetail>(`/me/persons/${personId}/visibility`, {
-    method: "PUT",
-    body: JSON.stringify({ privateFields }),
-  });
 
-// ── Xóa và node mồ côi ──────────────────────────────────────────────────
 export const getPersonDeletionImpact = (treeId: string, personId: string) =>
   apiGet<DeletionImpact>(
     `/trees/${treeId}/persons/${personId}/deletion-impact`,

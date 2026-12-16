@@ -40,26 +40,17 @@ import { DraftChangeNote } from "../drafts/DraftBadge";
 import { useTreeView, viewHref } from "../drafts/view";
 import { useKinshipTerms } from "../kinship/useKinship";
 
-/** "12/2 âm lịch", tính từ ngày mất. Giỗ làm vào tháng thường kể cả khi mất vào tháng nhuận. */
 function deathAnniversaryText(person: PersonSidebarDetail) {
   const lunar = lunarAnniversaryOf(person);
   return lunar ? formatLunar(lunar.day, lunar.month, false) : null;
 }
 
-/**
- * Khung bảng thông tin bên phải: trên màn hình rộng là cột cố định bên phải sơ đồ/danh sách;
- * trên điện thoại là ngăn kéo từ dưới lên che một phần màn hình.
- */
 const panelBaseClass =
   "right-0 bottom-0 left-0 top-[38%] flex flex-col overflow-hidden rounded-t-2xl border-t border-border-default bg-surface shadow-[0_-12px_32px_rgba(24,51,46,0.12)] animate-[drawer-in_0.22s_ease-out] min-[801px]:left-auto min-[801px]:w-92 min-[801px]:rounded-none min-[801px]:border-t-0 min-[801px]:border-l min-[801px]:shadow-none min-[801px]:animate-[sidebar-in_0.22s_ease-out]";
 const sidebarClass = `absolute z-10 min-[801px]:top-0 ${panelBaseClass}`;
 const fixedSidebarClass = `fixed z-40 min-[801px]:top-[var(--app-header-h)] ${panelBaseClass}`;
 const footerClass = "grid shrink-0 gap-2 border-t border-border-default bg-surface-soft p-4";
 
-/**
- * Nút đóng ở góc trên bên phải. Chỉ dùng khi không có nút ẩn/hiện bảng ở chỗ khác (danh sách
- * thành viên, quan hệ, bảng xem hồ sơ khi thêm thành viên); trên sơ đồ thì không hiện.
- */
 function CloseButton({ onClose }: { onClose: () => void }) {
   return (
     <button
@@ -74,7 +65,6 @@ function CloseButton({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Tiêu đề một nhóm trong bảng: biểu tượng không nền, màu chữ, và tên nhóm. */
 function SectionTitle({ Icon, children }: { Icon: LucideIcon; children: ReactNode }) {
   return (
     <h3 className="m-0 mb-2.5 flex items-center gap-2 font-display text-sm font-semibold text-ink">
@@ -86,10 +76,6 @@ function SectionTitle({ Icon, children }: { Icon: LucideIcon; children: ReactNod
 
 const emptyText = (text: string) => <p className="m-0 text-sm text-ink-subtle">{text}</p>;
 
-/**
- * Bảng thông tin đang mở nhưng chưa chọn ai. Chỉ hiện trên màn hình rộng: trên điện thoại bảng
- * là ngăn kéo che sơ đồ, nên chỉ mở khi đã chọn một người.
- */
 export function EmptySidebar() {
   return (
     <aside className={`${sidebarClass} max-[800px]:hidden`} aria-label="Thông tin thành viên">
@@ -106,10 +92,8 @@ export function EmptySidebar() {
   );
 }
 
-/** Xưng hô của người xem với người đang mở. linked = tài khoản đã gắn với một hồ sơ trong gia phả. */
 export type SidebarKinship = { linked: boolean; isMe: boolean; call: string | null };
 
-/** Tuổi (còn sống) hoặc hưởng thọ (đã mất). Thiếu tháng hoặc ngày thì tính theo năm. */
 function age(person: PersonSidebarDetail) {
   if (!person.birthDate) return null;
   if (person.isDeceased)
@@ -133,7 +117,6 @@ const genderLabel = (gender: RelatedPerson["gender"]) =>
       ? "Nữ"
       : "Khác";
 
-/** Một người thân: ảnh đại diện, tên, vai trò (cha, mẹ, vợ…) hoặc ghi chú, năm sinh. */
 function PersonButton({
   person,
   onSelect,
@@ -191,7 +174,6 @@ function PersonButton({
   );
 }
 
-/** "Bạn gọi là: Chú". Tài khoản chưa gắn hồ sơ trong gia phả thì không hiện gì. */
 export function KinshipBadge({
   kinship,
   className = "mt-2",
@@ -218,7 +200,6 @@ export function KinshipBadge({
   );
 }
 
-/** Xưng hô của người xem với người đang mở, dạng chữ (không dùng nhãn). */
 function KinshipText({ kinship }: { kinship: SidebarKinship }) {
   const terms = useKinshipTerms();
   if (kinship.isMe)
@@ -231,7 +212,6 @@ function KinshipText({ kinship }: { kinship: SidebarKinship }) {
   );
 }
 
-/** Nhóm nhỏ trong danh sách người thân (Cha mẹ, Vợ chồng, Con cái). */
 function RelativeGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
@@ -335,17 +315,14 @@ export function PersonSidebar({
   person?: PersonSidebarDetail;
   loading: boolean;
   onClose: () => void;
-  /** Hiện nút đóng. Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên tắt. */
   closable?: boolean;
   onSelectPerson: (personId: string) => void;
-  /** Không truyền thì ẩn nút xóa (người xem không có quyền xóa người này). */
   onDelete?: () => void;
   deleting?: boolean;
   placement?: "absolute" | "fixed";
   kinship?: SidebarKinship;
 }) {
   const treeView = useTreeView();
-  // Người ngoài xem gia phả công khai: không có nút Hỏi AI.
   const publicView = usePublicView(treeId) !== false;
   const rows = person
     ? [
@@ -360,7 +337,6 @@ export function PersonSidebar({
         ["Quê quán", person.hometown],
         ["Chức danh", person.title],
         ["Nghề nghiệp", person.occupation],
-        // Hồ sơ đã liên kết tài khoản: email của hồ sơ luôn là email đăng ký tài khoản đó.
         ["Email", person.isMapped ? person.email : null],
       ].filter(([, value]) => Boolean(value))
     : [];
@@ -392,7 +368,6 @@ export function PersonSidebar({
               <h2 className="m-0 font-display text-xl leading-snug font-semibold">
                 {person.fullName}
               </h2>
-              {/* Mã số, tên thường gọi và xưng hô gộp thành một dòng chữ, không dùng nhãn. */}
               <p className="m-0 text-sm text-ink-muted">
                 {[
                   `Mã số #${person.code}`,
@@ -473,7 +448,6 @@ type RelationshipSidebarProps = {
   onDelete: (relationship: PrimitiveRelationship) => void;
   deletingId?: string | undefined;
   readOnly?: boolean;
-  /** Hiện nút đóng. Trên sơ đồ đã có nút ẩn/hiện bảng ở thanh công cụ nên tắt. */
   closable?: boolean;
 } & (
   | {

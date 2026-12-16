@@ -1,11 +1,5 @@
 import type { FamilyBranch } from "./hierarchy";
 
-/**
- * Vòng hậu duệ: gốc ở tâm, mỗi đời là một vòng gồm hai dải đồng tâm. Dải trong là người trong
- * họ, dải ngoài là vợ/chồng của họ (chia theo số con với từng người). Con nằm ngay ngoài phần
- * dải của cha/mẹ tương ứng, nên nhìn theo bán kính là thấy cả gia đình.
- */
-
 export type SunburstArc = {
   id: string;
   kind: "blood" | "partner";
@@ -14,20 +8,15 @@ export type SunburstArc = {
   end: number;
   inner: number;
   outer: number;
-  /** Người trong họ mà vợ/chồng này đi kèm. */
   hostId?: string;
-  /** Còn đời con cháu chưa vẽ vì vượt quá số đời hiển thị. */
   truncated?: boolean;
 };
 
 export type SunburstLayout = {
   arcs: SunburstArc[];
-  /** Bán kính ngoài cùng. */
   radius: number;
   centerRadius: number;
-  /** Nhiều gốc thì tâm là nút ảo "Dòng họ". */
   virtualCenter: boolean;
-  /** Bán kính giữa dải trong của từng tầng, để đặt nhãn đời. */
   levels: Array<{ level: number; inner: number; outer: number }>;
 };
 
@@ -40,7 +29,6 @@ export function sunburstLayout(forest: FamilyBranch[], maxLevels: number): Sunbu
   const virtualCenter = forest.length !== 1;
   const arcs: SunburstArc[] = [];
   const levels = new Map<number, { inner: number; outer: number }>();
-  // Tầng 0 là tâm (gốc duy nhất hoặc nút ảo); dải vợ/chồng của gốc bao quanh tâm.
   const bandStart = (level: number): number => {
     if (level === 0) return 0;
     if (level === 1) return CENTER_RADIUS + (virtualCenter ? GAP : partnerThickness(0) + GAP);
@@ -105,7 +93,6 @@ export function sunburstLayout(forest: FamilyBranch[], maxLevels: number): Sunbu
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** Đường viền của một cung (hình vành khăn), hoặc hình tròn nếu bán kính trong là 0. */
 export function arcPath(inner: number, outer: number, start: number, end: number) {
   const span = end - start;
   if (span >= Math.PI * 2 - 1e-6) {

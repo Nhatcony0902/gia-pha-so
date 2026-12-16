@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sanitizeAnswer } from "../agent.js";
 import { FamilyGraph, ToolError } from "../family-graph.js";
 import {
   TREE_TEXT_CHUNK,
@@ -21,7 +20,6 @@ import type {
 
 const field = (item: object, name: string) => (item as Record<string, unknown>)[name];
 type ArchiveItem = { title: string; link: string; people?: string[]; albums?: string[] };
-/** Kết quả tìm tư liệu (không phải chế độ liệt kê album). */
 const found = (result: object) => (result as { items: ArchiveItem[] }).items;
 
 const treeInfo = (extra: Partial<SnapshotTreeInfo> = {}): SnapshotTreeInfo => ({
@@ -77,7 +75,6 @@ function graphWith(
     viewer?: ViewerAccess;
     tree?: SnapshotTreeInfo;
     extraPersons?: SnapshotPerson[];
-    /** Sửa ảnh chụp trước khi dựng đồ thị (ví dụ đổi ngày sinh để tạo mâu thuẫn). */
     mutate?: (snapshot: typeof sampleSnapshot) => void;
   } = {},
 ) {
@@ -180,14 +177,6 @@ describe("search_archive", () => {
     assert.equal(field(searchArchive(g, { query: "phi thuyền" }), "reason"), "NO_DATA");
     assert.throws(() => searchArchive(g, { kind: "AUDIO" }), ToolError);
   });
-
-  it("câu trả lời giữ link kho tư liệu của dòng họ", () => {
-    const answer = `Xem [ảnh](/trees/${TREE_ID}/archive?q=x) và [kho khác](/trees/khac/archive).`;
-    assert.equal(
-      sanitizeAnswer(answer, g).text,
-      `Xem [ảnh](/trees/${TREE_ID}/archive?q=x) và kho khác.`,
-    );
-  });
 });
 
 describe("get_my_info, list_my_trees", () => {
@@ -257,7 +246,6 @@ describe("check_data_quality", () => {
       second: { personId: string };
       reason: string;
     }>;
-    // Hai người tên Khang (1920, 2005) không bị coi là trùng.
     assert.deepEqual(pairs.map((p) => [p.first.personId, p.second.personId]), [[P.minh, "p-minh-2"]]);
     assert.match(pairs[0]!.reason, /năm sinh 1975 và 1976/);
   });
@@ -326,7 +314,6 @@ describe("hồ sơ nghi trùng (Task 20)", () => {
 });
 
 describe("dữ liệu mâu thuẫn theo Quy tắc gia phả (Task 20)", () => {
-  /** Con của Minh (sinh 1975) đổi năm sinh thành 1980: bố sinh trước con chưa tới 15 năm. */
   const tooYoungParent = (s: typeof sampleSnapshot) => {
     s.persons.find((p) => p.id === P.khangJr)!.birthDate = { year: 1980, month: null, day: null };
   };

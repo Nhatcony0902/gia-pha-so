@@ -1,19 +1,15 @@
 import { FACE_DIMENSIONS } from "./face-store.js";
 import type { FaceBox } from "./face-matching.js";
 
-/** Một khuôn mặt face-service trả về: khung theo tỉ lệ 0..1, điểm phát hiện, embedding đã chuẩn hóa. */
 export type DetectedFace = { bbox: FaceBox; score: number; embedding: number[] };
 
 export type DetectResult = {
   model: string;
-  /** Kích thước ảnh (đã xoay theo EXIF), theo pixel. */
   width: number;
   height: number;
-  /** Trái sang phải. */
   faces: DetectedFace[];
 };
 
-/** Phát hiện mặt trong bytes của một ảnh. Thay bằng bản giả trong test. */
 export interface FaceDetector {
   detect(image: Buffer, signal?: AbortSignal): Promise<DetectResult>;
 }
@@ -21,7 +17,6 @@ export interface FaceDetector {
 export class FaceServiceError extends Error {
   constructor(
     message: string,
-    /** Lỗi do ảnh (không đọc được, quá lớn): thử lại không có ích. */
     readonly permanent = false,
   ) {
     super(message);
@@ -51,7 +46,6 @@ function parseFace(value: unknown): DetectedFace {
   };
 }
 
-/** Kiểm tra dữ liệu face-service trả về trước khi ghi vào DB. */
 export function parseDetectResult(value: unknown): DetectResult {
   const body = value as Record<string, unknown>;
   if (
@@ -73,7 +67,6 @@ export function parseDetectResult(value: unknown): DetectResult {
   };
 }
 
-/** Gọi face-service qua HTTP (`FACE_SERVICE_URL`). */
 export class HttpFaceDetector implements FaceDetector {
   constructor(
     private readonly baseUrl: string,
@@ -104,7 +97,6 @@ export class HttpFaceDetector implements FaceDetector {
   }
 }
 
-/** Chưa đặt FACE_SERVICE_URL thì tắt nhận diện. */
 export function faceServiceUrl(env: NodeJS.ProcessEnv = process.env) {
   const value = env.FACE_SERVICE_URL?.trim();
   return value ? value : null;

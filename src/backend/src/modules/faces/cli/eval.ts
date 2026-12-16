@@ -1,13 +1,3 @@
-/**
- * Đánh giá phân loại khuôn mặt trên bộ ảnh seed, không ghi DB, không gọi Gemini:
- *
- *   docker compose up -d face-service
- *   npm run faces:eval -w @family-tree/api            # ngưỡng hiện tại (.env hoặc mặc định)
- *   npm run faces:eval -w @family-tree/api -- --sweep # thử nhiều cặp ngưỡng
- *
- * Ảnh có đáp án: bộ ảnh Wikimedia Commons của họ Lê Đình. Ảnh không đáp án: ảnh mẫu Cloudinary
- * của seed cũ, mặt trong đó là người lạ nên mọi lần tự gắn đều là nhầm.
- */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FACE_PHOTOS } from "../../../../prisma/seed-data/face-fixtures/manifest.js";
@@ -50,7 +40,6 @@ const pct = (part: number, total: number) => (total ? `${Math.round((part / tota
 function report(photos: Array<EvalPhoto & { chat: boolean }>, t: FaceThresholds, verbose: boolean) {
   const gallery = photos.filter((p) => !p.chat);
   const { counts, details, samples } = evaluate(gallery, t);
-  // Ảnh hỏi chatbot: như ảnh tải lên nhưng không ghi gì.
   const chat = evaluate([...gallery.filter((p) => p.bootstrap), ...photos.filter((p) => p.chat)], t);
   if (verbose) {
     console.log(
@@ -66,7 +55,6 @@ function report(photos: Array<EvalPhoto & { chat: boolean }>, t: FaceThresholds,
     console.log(
       `Hỏi chatbot     đúng ${chat.counts.suggestCorrect} (chắc chắn ${chat.counts.confidentCorrect}), sai ${chat.counts.suggestWrong}`,
     );
-    // Mặt mà người giống nhất không có trong ảnh: điểm cao nhất cho biết ngưỡng còn an toàn bao xa.
     const peopleOf = new Map(gallery.map((p) => [p.id, new Set(p.people ?? [])]));
     const impostors = details
       .filter((d) => d.best && !peopleOf.get(d.photo)!.has(d.best.personId))

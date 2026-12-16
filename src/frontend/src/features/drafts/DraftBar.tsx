@@ -35,28 +35,21 @@ const toggleClass = (active: boolean) =>
 
 const pillClass = "rounded-full px-1.5 py-px text-[11px] font-bold leading-4";
 
-/**
- * Nút nhỏ "Bản nháp · N" trên header trang cây, thành viên, quan hệ. Bấm mở bảng: chuyển
- * Bản gốc / Bản nháp, danh sách thay đổi, xuất bản (hoặc gửi duyệt), rút lại, hủy.
- */
 export function DraftMenu({
   treeId,
   requiresApproval,
   onSelect,
 }: {
   treeId: string;
-  /** Người xem phải gửi trưởng họ duyệt thay vì tự xuất bản. */
   requiresApproval: boolean;
   onSelect?: (personId: string) => void;
 }) {
   const view = useTreeView();
   const mine = useMyDraft(treeId);
   const draft = mine.data?.draft ?? null;
-  // Bản gốc: bảng chỉ còn nút chuyển chế độ nên hẹp hơn.
   const popover = usePopover(560, view.isDraft ? 380 : 320);
   const actions = useDraftActions(treeId, () => popover.setOpen(false));
 
-  // Trưởng họ đang xem bản nháp người khác gửi duyệt.
   if (view.changeSetId)
     return (
       <div className="flex shrink-0 items-center gap-1.5">
@@ -125,7 +118,6 @@ export function DraftMenu({
                 <span className="ml-auto text-xs whitespace-nowrap text-ink-subtle">Nháp có {counts.total} thay đổi</span>
               )}
             </div>
-            {/* Danh sách và nút thao tác chỉ thuộc về bản nháp: ở Bản gốc không hiện để khỏi hiểu nhầm. */}
             {view.isDraft && (
               <>
                 <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -164,10 +156,6 @@ export function DraftMenu({
   );
 }
 
-/**
- * Các thao tác trên cả bản nháp. Đặt ở nút luôn hiển thị (không ở trong bảng) để ghi chú và
- * yêu cầu đang gửi không mất khi bảng đóng, ví dụ lúc bấm vào hộp xác nhận.
- */
 function useDraftActions(treeId: string, close: () => void) {
   const client = useQueryClient();
   const notice = useNotifications();
@@ -306,7 +294,6 @@ function DraftFooter({
   );
 }
 
-/** Danh sách thay đổi trong bản nháp kèm trạng thái và nút bỏ từng thay đổi. */
 export function DraftOpList({
   treeId,
   draft,
@@ -318,7 +305,6 @@ export function DraftOpList({
   draft: DraftSummary;
   onSelect?: ((personId: string) => void) | undefined;
   readOnly?: boolean;
-  /** Trong bảng nhỏ của nút bản nháp: không tự cuộn, dòng gọn hơn. */
   compact?: boolean;
 }) {
   const client = useQueryClient();
@@ -394,7 +380,6 @@ function OpRow({
         : "border-border-default";
   const personTarget = op.targetId && op.kind.startsWith("PERSON") ? op.targetId : null;
   const text = compact ? "text-xs" : "text-sm";
-  // Trong bảng nhỏ: không viền, chỉ giữ nền màu cho thay đổi bị xung đột hoặc lỗi.
   const box = compact ? `px-2 py-1 ${background}` : `border px-3 py-2 ${border} ${background}`;
   return (
     <li className={`grid gap-1 rounded-lg ${box}`}>
@@ -432,7 +417,6 @@ function OpRow({
   );
 }
 
-/** Ba cột: lúc soạn, hiện tại (người khác vừa sửa), đề xuất. */
 export function ConflictTable({ conflicts }: { conflicts: DraftFieldConflict[] }) {
   return (
     <table className="ml-7 w-[calc(100%-1.75rem)] border-collapse text-xs">

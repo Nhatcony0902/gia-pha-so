@@ -10,7 +10,6 @@ import { KINSHIP_DIAGRAM, type DiagramCard } from "./diagram";
 import { TermInput } from "./TermInput";
 
 const cardClass = "grid w-34 content-start gap-0.5 rounded-lg border px-1.5 py-1.5 text-center";
-/** Ô của chính mình nổi bật bằng viền và nền vàng nhạt, như thẻ "tôi" trên cây gia phả. */
 const toneClass = (key: KinshipKey) =>
   key === "SELF" ? "border-[#c8913f] bg-[#fff4e0]" : "border-border-control bg-surface";
 
@@ -20,7 +19,6 @@ type EditProps = {
   onChange: (key: KinshipKey, value: string | null) => void;
 };
 
-/** Một ô trên sơ đồ. Bộ tự tạo: ô chứa sẵn từ đang dùng, sửa thẳng trong ô. */
 function TermCard({ termKey, overrides, readOnly, onChange }: EditProps & { termKey: KinshipKey }) {
   const { description } = KINSHIP_CATALOG[termKey];
   const caption = <small className="text-[0.66rem] leading-tight break-words text-ink-subtle">{description}</small>;
@@ -61,7 +59,6 @@ function Card({ card, ...props }: EditProps & { card: DiagramCard }) {
   );
 }
 
-/** Sơ đồ mẫu theo đời. Bộ tự tạo sửa được từ gọi ngay trong từng ô. */
 export function KinshipDiagram(props: EditProps) {
   return (
     <div className="overflow-x-auto rounded-card border border-border-default bg-neutral-25">

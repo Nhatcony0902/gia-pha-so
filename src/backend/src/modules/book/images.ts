@@ -1,10 +1,3 @@
-/**
- * Tải ảnh để in vào cuốn gia phả. Ảnh có thể ở Cloudinary (ảnh tải lên trong ứng dụng) hoặc ở một
- * địa chỉ https công khai khác (ảnh mẫu, ảnh nhập từ nguồn ngoài). Máy chủ tự gửi request nên phải
- * chặn SSRF như phần xem trước liên kết: chỉ https cổng mặc định, địa chỉ IP kiểm tra ngay lúc kết
- * nối (chặn mọi dải nội bộ), mỗi lần chuyển hướng đều kiểm tra lại, tối đa 3 lần.
- */
-
 import https from "node:https";
 import { allowedUrl, safeLookup } from "../archive/link-preview.js";
 
@@ -12,7 +5,6 @@ const CLOUDINARY_HOST = "res.cloudinary.com";
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 
-/** URL ảnh Cloudinary đã thu nhỏ, đổi sang JPEG. Null nếu không phải ảnh Cloudinary. */
 export function cloudinaryVariant(
   url: string,
   transform: string,
@@ -32,23 +24,17 @@ export function cloudinaryVariant(
   return parsed.toString();
 }
 
-/** Địa chỉ ảnh được phép tải: https, cổng mặc định, không trỏ vào mạng nội bộ. */
 const imageUrl = (value: string) => {
   const url = allowedUrl(value);
   return url?.protocol === "https:" ? url : null;
 };
 
-/**
- * Địa chỉ để tải ảnh: ảnh Cloudinary thì lấy bản đã thu nhỏ, ảnh nơi khác thì giữ nguyên.
- * Null nếu địa chỉ không được phép.
- */
 export function printableImageUrl(url: string, transform: string) {
   const variant = cloudinaryVariant(url, transform);
   if (variant) return variant;
   return imageUrl(url)?.toString() ?? null;
 }
 
-/** PDFKit chỉ nhận JPEG và PNG. */
 const isJpegOrPng = (data: Buffer) =>
   (data[0] === 0xff && data[1] === 0xd8) ||
   (data[0] === 0x89 &&
@@ -116,7 +102,6 @@ async function fetchImage(value: string, timeoutMs: number) {
   return null;
 }
 
-/** Tải song song có giới hạn. Ảnh lỗi hoặc quá chậm thì bỏ qua, cuốn sách vẫn in được. */
 export async function fetchImages(
   entries: Array<[key: string, url: string]>,
   { concurrency = 8, timeoutMs = 5000 } = {},

@@ -16,7 +16,6 @@ export const reactionMeta: Record<ReactionType, { emoji: string; label: string; 
   SAD: { emoji: "😢", label: "Buồn", color: "#c98a0b" },
 };
 
-/** Tóm tắt mới sau khi người đang xem chọn (hoặc bỏ) cảm xúc, để cập nhật ngay trên giao diện. */
 export function applyReaction(summary: ReactionSummary, type: ReactionType | null): ReactionSummary {
   const counts = { ...summary.counts };
   let total = summary.total;
@@ -33,20 +32,16 @@ export function applyReaction(summary: ReactionSummary, type: ReactionType | nul
   return { counts, total, mine: type };
 }
 
-/** Các cảm xúc nhiều nhất trước. */
 const topTypes = (summary: ReactionSummary) =>
   reactionOrder
     .filter((type) => summary.counts[type])
     .sort((left, right) => (summary.counts[right] ?? 0) - (summary.counts[left] ?? 0));
 
-/** Nơi của các cảm xúc: sự kiện, hoặc một bình luận của sự kiện. */
 export type ReactionSource = { treeId: string; eventId: string; commentId?: string };
 
-/** Danh sách ai đã bày tỏ cảm xúc, chia theo từng loại (kiểu mạng xã hội). */
 function ReactionListDialog({ source, onClose }: { source: ReactionSource; onClose: () => void }) {
   const [tab, setTab] = useState<ReactionType | "ALL">("ALL");
   const closeRef = useRef<HTMLButtonElement>(null);
-  // Mở lại là tải lại: danh sách đổi theo người khác bấm.
   const query = useQuery({
     queryKey: ["reaction-list", source.treeId, source.eventId, source.commentId ?? ""],
     queryFn: () => getReactionList(source.treeId, source.eventId, source.commentId),
@@ -55,7 +50,6 @@ function ReactionListDialog({ source, onClose }: { source: ReactionSource; onClo
     closeRef.current?.focus();
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // Không đóng luôn trình xem hay hộp thoại bên dưới.
       event.stopPropagation();
       onClose();
     };
@@ -83,7 +77,6 @@ function ReactionListDialog({ source, onClose }: { source: ReactionSource; onClo
         aria-label="Người đã bày tỏ cảm xúc"
         className="grid max-h-[min(36rem,calc(100dvh-2rem))] w-[min(26rem,100%)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl border border-border-default bg-surface-soft text-ink shadow-[0_16px_48px_rgba(4,15,13,0.28)]"
       >
-        {/* Thẻ chọn canh đáy (gạch chân nằm trên viền dưới), nút đóng canh giữa, cách mép. */}
         <header className="flex items-stretch gap-2 border-b border-border-default pr-3 pl-1">
           <div className="flex min-w-0 flex-1 self-end overflow-x-auto" role="tablist">
             <button
@@ -155,10 +148,6 @@ function ReactionListDialog({ source, onClose }: { source: ReactionSource; onClo
   );
 }
 
-/**
- * Biểu tượng các cảm xúc (tối đa 3) chồng lên nhau, kèm tổng số. Có `source` thì bấm vào để xem
- * ai đã bày tỏ cảm xúc.
- */
 export function ReactionCounts({
   summary,
   compact,
@@ -219,7 +208,6 @@ export function ReactionCounts({
   );
 }
 
-/** Hàng chọn cảm xúc nổi phía trên nút. */
 function ReactionPicker({
   current,
   onPick,
@@ -227,11 +215,9 @@ function ReactionPicker({
 }: {
   current: ReactionType | null;
   onPick: (type: ReactionType) => void;
-  /** Nút nằm sát mép phải: hàng chọn canh phải để không tràn khỏi thẻ. */
   alignRight?: boolean;
 }) {
   return (
-    // Lề dưới là padding (không phải margin) để rê chuột từ nút lên hàng chọn không bị đóng.
     <div className={`absolute bottom-full z-30 pb-1.5 ${alignRight ? "right-0" : "left-0"}`}>
       <div
         role="menu"
@@ -259,10 +245,6 @@ function ReactionPicker({
 const OPEN_DELAY = 450;
 const CLOSE_DELAY = 300;
 
-/**
- * Nút cảm xúc kiểu mạng xã hội: bấm là Thích (bấm lại để bỏ), rê chuột hoặc nhấn giữ để chọn
- * cảm xúc khác. Mũi tên lên trên bàn phím cũng mở hàng chọn.
- */
 export function ReactionButton({
   mine,
   onChange,
@@ -272,10 +254,6 @@ export function ReactionButton({
   mine: ReactionType | null;
   onChange: (type: ReactionType | null) => void;
   disabled?: boolean;
-  /**
-   * post: nút lớn giãn hết hàng ở chân bài. inline: nút gọn có biểu tượng (cạnh tiêu đề thẻ,
-   * hàng chọn cảm xúc canh phải). comment: chữ nhỏ dưới bình luận.
-   */
   variant?: "post" | "inline" | "comment";
 }) {
   const [open, setOpen] = useState(false);
@@ -352,7 +330,6 @@ export function ReactionButton({
         onPointerDown={onPointerDown}
         onPointerUp={() => !longPressed.current && clear()}
         onContextMenu={(event) => {
-          // Nhấn giữ trên màn hình cảm ứng: mở hàng chọn thay vì menu của trình duyệt.
           if (timer.current || longPressed.current) event.preventDefault();
         }}
         onKeyDown={onKeyDown}

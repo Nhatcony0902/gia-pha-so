@@ -9,7 +9,6 @@ import { UserProfileService } from "../../profile/user-profile.service.js";
 import { MembershipsService } from "../memberships.service.js";
 import { AccessRequestsService } from "../access-requests.service.js";
 
-/** Yêu cầu phân quyền và lời mời của tài khoản cần duyệt, trên DB thật (`npm run test:db`). */
 const codeOf = (error: unknown) =>
   error instanceof HttpException ? (error.getResponse() as { code?: string }).code : undefined;
 
@@ -86,7 +85,9 @@ describe("AccessRequestsService", { skip: !dbTestsEnabled }, () => {
     assert.equal(list.pending.length, 1);
     assert.equal(list.pending[0]!.invitation!.email, email);
     assert.deepEqual(list.pending[0]!.invitation!.branchGrants.map((person) => person.id), [hung]);
-    // Người khác chỉ thấy yêu cầu của mình.
+    const mine = await requests.list(fx.treeId, a);
+    assert.deepEqual(mine.pending.map((request) => request.id), [requestId]);
+    assert.equal(mine.pending[0]!.requester.id, a);
     assert.equal((await requests.list(fx.treeId, c)).pending.length, 0);
 
     await requests.approve(fx.treeId, requestId, fx.ownerId);

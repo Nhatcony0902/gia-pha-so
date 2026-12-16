@@ -1,14 +1,7 @@
-/**
- * Đổi dương lịch ↔ âm lịch Việt Nam, theo thuật toán của Hồ Ngọc Đức (tính điểm sóc và trung khí
- * theo thiên văn). Dùng múi giờ UTC+7 của Việt Nam. Không dùng lịch "chinese" của Intl vì lịch đó
- * tính theo UTC+8, nên vài năm lệch ngày hoặc lệch tháng nhuận so với âm lịch Việt Nam (ví dụ Tết 1985).
- */
-
 export type LunarDate = {
   day: number;
   month: number;
   year: number;
-  /** Tháng nhuận. */
   leap: boolean;
 };
 
@@ -55,7 +48,6 @@ function jdToDate(jd: number): SolarDate {
   };
 }
 
-/** Thời điểm sóc (trăng mới) thứ k tính từ 1/1/1900, theo ngày Julius. */
 function newMoon(k: number) {
   const T = k / 1236.85;
   const T2 = T * T;
@@ -94,7 +86,6 @@ function newMoon(k: number) {
   return jd1 + C1 - deltaT;
 }
 
-/** Kinh độ mặt trời (radian) tại ngày Julius `jdn`. */
 function sunLongitude(jdn: number) {
   const T = (jdn - 2451545.0) / 36525;
   const T2 = T * T;
@@ -110,13 +101,11 @@ function sunLongitude(jdn: number) {
   return L;
 }
 
-/** Cung hoàng đạo (0–11) của mặt trời lúc nửa đêm giờ địa phương. */
 const sunSector = (dayNumber: number) =>
   INT((sunLongitude(dayNumber - 0.5 - TIME_ZONE / 24) / Math.PI) * 6);
 
 const newMoonDay = (k: number) => INT(newMoon(k) + 0.5 + TIME_ZONE / 24);
 
-/** Ngày bắt đầu tháng 11 âm lịch (tháng chứa đông chí) của năm dương lịch `year`. */
 function lunarMonth11(year: number) {
   const off = jdFromDate(31, 12, year) - 2415021;
   const k = INT(off / 29.530588853);
@@ -124,7 +113,6 @@ function lunarMonth11(year: number) {
   return sunSector(nm) >= 9 ? newMoonDay(k - 1) : nm;
 }
 
-/** Vị trí tháng nhuận tính từ tháng 11 âm lịch bắt đầu ở `a11`. */
 function leapMonthOffset(a11: number) {
   const k = INT((a11 - 2415021.076998695) / 29.530588853 + 0.5);
   let last: number;
@@ -173,7 +161,6 @@ export function solarToLunar(
   return { day: lunarDay, month: lunarMonth, year: lunarYear, leap };
 }
 
-/** Null nếu năm đó không có tháng nhuận như yêu cầu. */
 export function lunarToSolar(lunar: LunarDate): SolarDate | null {
   let a11: number;
   let b11: number;
@@ -197,10 +184,6 @@ export function lunarToSolar(lunar: LunarDate): SolarDate | null {
   return jdToDate(newMoonDay(k + off) + lunar.day - 1);
 }
 
-/**
- * Ngày dương lịch của ngày giỗ trong năm âm lịch `lunarYear`. Giỗ luôn làm vào tháng thường,
- * kể cả khi người mất vào tháng nhuận. Tháng thiếu (29 ngày) thì giỗ ngày 30 làm vào ngày 29.
- */
 export function anniversaryInYear(
   day: number,
   month: number,
@@ -214,6 +197,5 @@ export function anniversaryInYear(
   return back.month === month && back.day === 30 ? candidate : target(29);
 }
 
-/** "24/1 âm lịch". Tháng nhuận: "24/2 nhuận âm lịch". */
 export const formatLunar = (day: number, month: number, leap: boolean) =>
   `${day}/${month}${leap ? " nhuận" : ""} âm lịch`;

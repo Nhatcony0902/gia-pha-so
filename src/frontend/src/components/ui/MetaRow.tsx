@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-/** Một dòng thông tin trong `<dl>`: biểu tượng, nhãn bên trái, giá trị đậm bên phải. */
 export function MetaRow({
   Icon,
   label,

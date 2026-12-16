@@ -1,17 +1,3 @@
-/**
- * Kho lưu trữ và tư liệu hồ sơ bổ sung. Chạy sau events-books.ts.
- * - Kho lưu trữ: họ Phạm, họ Trần, họ Đặng, họ Vũ, Hoàng gia Anh viết tay; cây lớn họ Hoàng sinh
- *   tự động 100 tư liệu (hơn một trang 60 tư liệu). Ngày từ 1890 tới hôm nay, có tư liệu không rõ
- *   ngày, nhiều tư liệu cùng một ngày, đủ ảnh JPG/PNG/WEBP/GIF, video MP4/WEBM, tài liệu PDF, DOCX,
- *   CSV (mở được) và DOC, XLSX, PPTX, ODT, RTF, TXT, ZIP (file giả), liên kết có / không có ảnh.
- * - Tư liệu hồ sơ: mọi người trong 6 gia phả trên đều có 1–6 ảnh, tài liệu, video, liên kết, ngày
- *   nằm trong đời người đó. Người đã liên kết tài khoản: tư liệu nằm ở trang cá nhân của tài khoản
- *   (như khi chủ hồ sơ tự tải lên); chưa liên kết: nằm ở hồ sơ người, do trưởng họ tải lên.
- * - Tư liệu hồ sơ đợt hai: ảnh cưới, giấy khen, thư tay, video đám cưới, bài báo… cho 6 gia phả
- *   trên và mọi người họ Lê Đình (2–6 mục mỗi người).
- * Không thêm vào Cây mẫu A, B, C (bộ test case cần #12 "Chưa có ảnh hoặc tài liệu"). Kho của họ
- * Lê Đình ở le-dinh-content.ts. Mọi id cố định, sinh lại ra đúng dữ liệu cũ: chạy lại seed không tạo trùng.
- */
 import { PRIVACY_FIELDS } from "@family-tree/shared-types/person";
 import { ROYAL_TREE_ID } from "./british-royal-family.js";
 import { writeAssets, type AssetSeed } from "./content.js";
@@ -30,15 +16,10 @@ import { LE_DINH_TREE_ID } from "./le-dinh-family.js";
 import { DANG, PHAM, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
-// ── Công cụ ─────────────────────────────────────────────────────────────────
-
-/** Năm sớm nhất có video gia đình (máy quay cầm tay phổ biến). */
 const FIRST_VIDEO_YEAR = 1990;
 
-/** Giữa trưa giờ máy chạy seed: đổi múi giờ không làm lệch sang ngày khác. */
 const day = (year: number, month = 1, date = 1) => new Date(year, month - 1, date, 12, 0, 0, 0);
 
-/** Số cố định từ chuỗi (FNV-1a), để mỗi người có dãy số ngẫu nhiên riêng, không phụ thuộc người khác. */
 function hashOf(text: string) {
   let hash = 0x811c9dc5;
   for (let index = 0; index < text.length; index++) {
@@ -48,7 +29,6 @@ function hashOf(text: string) {
   return hash >>> 0;
 }
 
-/** Chuỗi dài đúng `length` ký tự. */
 function fit(text: string, length: number, separator = " ") {
   let value = text;
   while (value.length < length) value += separator + text;
@@ -63,7 +43,6 @@ const youtubeSearch = (query: string) => search("https://www.youtube.com/results
 const newsSearch = (query: string) => search("https://vnexpress.net/tim-kiem?q=", query);
 
 type Item = Omit<AssetSeed, "id" | "source" | "treeId" | "createdDaysAgo"> & {
-  /** Tên ngắn, ghép vào id. */
   key: string;
   createdDaysAgo?: number;
 };
@@ -106,7 +85,6 @@ const link = (key: string, title: string, url: string, siteName: string | null, 
   ...extra,
 });
 
-/** Ngày tải lên: sau ngày của tư liệu, trong khoảng `maxDays` ngày trước lúc chạy seed. */
 function uploadedAt(now: Date, rng: Rng, takenAt: Date | null | undefined, maxDays = 400) {
   const earliest = Math.max(now.getTime() - maxDays * DAY_MS, takenAt ? takenAt.getTime() + DAY_MS : 0);
   const latest = now.getTime() - 3_600_000;
@@ -114,7 +92,6 @@ function uploadedAt(now: Date, rng: Rng, takenAt: Date | null | undefined, maxDa
   return new Date(earliest + Math.floor(rng.next() * (latest - earliest)));
 }
 
-/** Tư liệu kho của một gia phả: gán id, nguồn, ngày tải lên. */
 function archiveOf(now: Date, treeId: string, prefix: string, items: Item[], defaultUploader: string): AssetSeed[] {
   const rng = createRng(hashOf(prefix));
   return items.map((item) => {
@@ -130,8 +107,6 @@ function archiveOf(now: Date, treeId: string, prefix: string, items: Item[], def
     };
   });
 }
-
-// ── Kho lưu trữ họ Phạm ─────────────────────────────────────────────────────
 
 function phamArchive(now: Date): AssetSeed[] {
   const reunions: Item[] = Array.from({ length: 11 }, (_, index) => {
@@ -179,12 +154,10 @@ function phamArchive(now: Date): AssetSeed[] {
       description: "Bản vẽ kiến trúc, dự toán, ảnh hiện trạng. File giả: không tải được.",
     }),
     doc("quy-uoc-word", "Quy ước dòng họ (bản Word)", "docx", day(2024, 1, 20)),
-    // Ba tư liệu cùng một ngày.
     image("thanh-minh-2025-1", "Thanh minh 2025: phát cỏ khu mộ", "nature-mountains", day(2025, 4, 4), { uploadedById: U.phamKhanh }),
     image("thanh-minh-2025-2", "Thanh minh 2025: thắp hương", "yellow-tulip", day(2025, 4, 4), { uploadedById: U.phamKhanh }),
     video("thanh-minh-2025-3", "Thanh minh 2025: video ngắn", "dog-webm", day(2025, 4, 4), { uploadedById: U.tranHung, description: "Anh Hưng (khách) quay giúp." }),
     image("nen-tri-an", "Ảnh động: thắp nến tri ân", "sample-gif", day(2025, 7, 27), { uploadedById: U.phamDiep }),
-    // Không có tiêu đề, không rõ ngày, vừa tải lên hôm nay.
     image("chua-ro-ngay", undefined, "dog", null, { uploadedById: U.phamDiep, createdDaysAgo: 0 }),
     image("chua-ro-ngay-2", "Ảnh cũ chưa rõ năm chụp", "cat", null, { uploadedById: U.phamDiep, createdDaysAgo: 4 }),
     link("wiki-gia-pha", "Gia phả – Wikipedia", "https://vi.wikipedia.org/wiki/Gia_ph%E1%BA%A3", "Wikipedia", "sample-png", { description: "Bài viết giới thiệu gia phả và cách ghi chép." }),
@@ -202,8 +175,6 @@ function phamArchive(now: Date): AssetSeed[] {
     ),
   ], U.phamOwner);
 }
-
-// ── Kho lưu trữ họ Trần, họ Đặng, họ Vũ, Hoàng gia Anh ──────────────────────
 
 function tranArchive(now: Date): AssetSeed[] {
   return archiveOf(now, TRAN.id, "tran", [
@@ -266,8 +237,6 @@ function royalArchive(now: Date, adminId: string): AssetSeed[] {
   ], adminId);
 }
 
-// ── Kho lưu trữ cây lớn họ Hoàng: 100 tư liệu sinh tự động ─────────────────
-
 const HOANG_ARCHIVE_COUNT = 100;
 
 function hoangArchive(now: Date): AssetSeed[] {
@@ -294,13 +263,11 @@ function hoangArchive(now: Date): AssetSeed[] {
   const items: Item[] = [];
   for (let index = 0; index < HOANG_ARCHIVE_COUNT; index++) {
     const year = Math.min(1900 + Math.floor((index * 127) / HOANG_ARCHIVE_COUNT), now.getFullYear());
-    // Mỗi 10 tư liệu có một tư liệu trùng ngày với tư liệu trước, mỗi 20 có một tư liệu không rõ ngày.
     const sameDay = index % 10 === 9 && items.at(-1)?.takenAt;
     let takenAt: Date | null = sameDay ? items.at(-1)!.takenAt! : day(year, rng.int(1, 12), rng.int(1, 28));
     if (index % 20 === 19) takenAt = null;
     if (takenAt && takenAt > now) takenAt = day(now.getFullYear(), 1, 1);
     const alive = aliveIn(takenAt?.getFullYear() ?? 2000);
-    // Trước đây chọn người gắn vào tư liệu ở đây: vẫn rút số như cũ để các tư liệu sinh ra không đổi.
     if (rng.chance(0.6) && alive.length) Array.from({ length: rng.int(1, 3) }, () => rng.pick(alive));
     const topic = rng.pick(topics);
     const roll = rng.next();
@@ -322,8 +289,6 @@ function hoangArchive(now: Date): AssetSeed[] {
   return archiveOf(now, HOANG.id, "hoang", items, U.hoangOwner);
 }
 
-// ── Tư liệu hồ sơ của từng người ────────────────────────────────────────────
-
 type ProfilePerson = {
   id: string;
   fullName: string;
@@ -337,7 +302,6 @@ type ProfilePerson = {
   privateFields: string[];
 };
 
-/** Trang Wikipedia tiếng Anh của người trong Hoàng gia Anh (các người khác dùng trang tìm kiếm). */
 const ROYAL_WIKI: Record<string, string> = {
   philip: "Prince_Philip,_Duke_of_Edinburgh",
   elizabeth: "Elizabeth_II",
@@ -361,12 +325,10 @@ const YOUTH: DemoImage[] = ["bicycle", "bike", "girl-urban-view", "beach", "cld-
 const FAMILY: DemoImage[] = ["family-bench", "kitchen-bar", "couple", "dessert", "cld-sample-2"];
 const TRAVEL: DemoImage[] = ["beach-boat", "nature-mountains", "mountain", "architecture-signs", "horses", "flowers", "yellow-tulip", "cld-sample", "cld-sample-3", "cld-sample-4", "sample-webp"];
 
-/** Các loại tư liệu có thể có trong hồ sơ một người. Trả về null nếu không hợp với người đó. */
 function profileCandidates(person: ProfilePerson, rng: Rng, now: Date, treeId: string): Item[] {
   const born = person.birthYear;
   const lastYear = person.isDeceased ? (person.deathYear ?? (born !== null ? born + 60 : null)) : now.getFullYear();
   const lifespan = born !== null && lastYear !== null ? lastYear - born : null;
-  /** Ngày khi người đó `age` tuổi, null nếu chưa tới hoặc đã mất. */
   const atAge = (age: number) => {
     if (born === null || lifespan === null || age > lifespan) return null;
     const value = day(born + age, rng.int(1, 12), rng.int(1, 28));
@@ -408,7 +370,6 @@ function profileCandidates(person: ProfilePerson, rng: Rng, now: Date, treeId: s
   const photos = between(30, 70);
   add(doc("anh-goc", "Ảnh gốc (file nén)", "zip-private", photos), photos);
 
-  // Video gia đình chỉ có từ khoảng năm 1990.
   const filmed = (value: Date | null) => (value && value.getFullYear() >= FIRST_VIDEO_YEAR ? value : null);
   const interview = filmed(atAge(rng.int(60, 85)));
   add(video("phong-van", "Video kể chuyện ngày xưa", rng.pick(["elephants", "sea-turtle"] as const), interview), interview);
@@ -430,7 +391,6 @@ function profileCandidates(person: ProfilePerson, rng: Rng, now: Date, treeId: s
   return items.filter((item): item is Item => item !== null);
 }
 
-/** Giữ thứ tự ngẫu nhiên cố định (Fisher–Yates). */
 function shuffle<T>(items: T[], rng: Rng) {
   const copy = [...items];
   for (let index = copy.length - 1; index > 0; index--) {
@@ -440,7 +400,6 @@ function shuffle<T>(items: T[], rng: Rng) {
   return copy;
 }
 
-/** Số tư liệu trong hồ sơ mỗi người theo gia phả: họ Phạm nhiều nhất, cây lớn ít nhất. */
 const PROFILE_COUNT: Record<string, [number, number]> = {
   [PHAM.id]: [3, 6],
   [TRAN.id]: [2, 5],
@@ -485,10 +444,8 @@ async function profileAssets(env: SeedEnv): Promise<AssetSeed[]> {
     const rng = createRng(hashOf(person.id));
     const [min, max] = PROFILE_COUNT[treeId]!;
     const picked = shuffle(profileCandidates(person, rng, now, treeId), rng).slice(0, rng.int(min, max));
-    // Ảnh chân dung (nếu có) luôn ở đầu hồ sơ.
     picked.sort((a, b) => Number(b.key === "chan-dung") - Number(a.key === "chan-dung"));
     const account = accountOf.get(person.id);
-    // Mọi trường hồ sơ đều Riêng tư (Đặng Minh Khuê) thì mọi tư liệu cũng đang ẩn.
     const allPrivate = PRIVACY_FIELDS.every((field) => person.privateFields.includes(field));
     picked.forEach((item, index) => {
       const { key, createdDaysAgo: _unused, ...rest } = item;
@@ -499,7 +456,6 @@ async function profileAssets(env: SeedEnv): Promise<AssetSeed[]> {
         ...(account ? { ownerUserId: account } : { personId: person.id }),
         uploadedById: account ?? ownerOf.get(treeId)!,
         isVisible: !allPrivate && !rng.chance(0.1),
-        // Sau các tư liệu hồ sơ đã có từ trước (sortOrder 0, 1).
         sortOrder: index + 2,
         createdDaysAgo: 0,
         createdAt: uploadedAt(now, rng, rest.takenAt, 600),
@@ -509,12 +465,6 @@ async function profileAssets(env: SeedEnv): Promise<AssetSeed[]> {
   return assets;
 }
 
-// ── Tư liệu hồ sơ đợt hai: loại tư liệu khác, thêm họ Lê Đình ────────────────
-
-/**
- * Số tư liệu đợt hai trong hồ sơ mỗi người. Họ Lê Đình chưa có tư liệu hồ sơ ở đợt một nên
- * nhiều nhất. Dãy số ngẫu nhiên riêng (`:extra`), nên tư liệu đợt một không đổi.
- */
 const EXTRA_PROFILE_COUNT: Record<string, [number, number]> = {
   [LE_DINH_TREE_ID]: [2, 6],
   [PHAM.id]: [1, 3],
@@ -546,7 +496,6 @@ function extraProfileCandidates(person: ProfilePerson, rng: Rng, now: Date, tree
     if (when !== null) items.push(item(when === "any" ? null : when));
   };
 
-  // Ảnh
   add(atAge(rng.int(20, 30)), (at) => image("anh-cuoi", "Ảnh cưới", rng.pick(WEDDING), at, { description: "Ảnh chụp ở nhà trai ngày đón dâu." }));
   add(person.occupation ? atAge(22) : null, (at) => image("tot-nghiep", "Ảnh ngày tốt nghiệp", rng.pick(["girl-urban-view", "smiling-man", "cld-sample-5"] as const), at));
   add(atAge(60), (at) => image("nghi-huu", "Ảnh ngày nghỉ hưu", rng.pick(["family-bench", "flowers", "jazz"] as const), at));
@@ -554,7 +503,6 @@ function extraProfileCandidates(person: ProfilePerson, rng: Rng, now: Date, tree
   const soldier = person.gender === "MALE" && born !== null && born >= 1925 && born <= 1960;
   add(soldier ? atAge(rng.int(18, 24)) : null, (at) => image("bo-doi", "Ảnh thời đi bộ đội", rng.pick(["face-top", "smiling-man"] as const), at, { description: "Ảnh chụp ở đơn vị, gửi về cho gia đình." }));
   add(atAge(rng.int(55, 85)), (at) => image("con-chau", "Ảnh cùng con cháu", rng.pick(GATHERING), at));
-  // Tài liệu
   add(atAge(rng.int(8, 16)), (at) => doc("giay-khen", "Giấy khen học sinh giỏi", "pdf-w3c", at));
   add(born !== null && born < 1955 ? atAge(rng.int(35, 55)) : null, (at) => doc("huan-chuong", "Bằng huân chương kháng chiến (bản scan)", "pdf-multi", at));
   add(between(20, 70), (at) => doc("thu-tay", "Thư tay gửi gia đình (đánh máy lại)", rng.pick(["txt-private", "rtf-private"] as const), at));
@@ -562,10 +510,8 @@ function extraProfileCandidates(person: ProfilePerson, rng: Rng, now: Date, tree
   add(atAge(rng.pick([70, 80])), (at) => doc("phat-bieu", "Bài phát biểu ngày mừng thọ", "docx", at));
   add(atAge(rng.int(20, 30)), (at) => doc("khach-moi", "Danh sách khách mời đám cưới", "csv", at));
   add(between(25, 60), (at) => doc("ho-khau", "Sổ hộ khẩu cũ (bản scan)", "pdf", at));
-  // Video
   add(filmed(atAge(rng.int(20, 30))), (at) => video("video-cuoi", "Video đám cưới", rng.pick(["sea-turtle", "dog-webm"] as const), at));
   add(person.isDeceased ? null : filmed(between(1, 90)), (at) => video("chuc-tet", "Video chúc Tết cả nhà", rng.pick(["dog", "elephants"] as const), at));
-  // Liên kết
   add("any", () => link("bai-bao", `Bài báo nhắc tới ${person.fullName}`, newsSearch(person.fullName), "VnExpress", rng.chance(0.4) ? rng.pick(HOMEPLACE) : null));
   add(person.isDeceased ? null : "any", () => link("google-photos", "Album ảnh gia đình trên Google Photos", "https://photos.google.com/", "Google Photos", null));
   add(treeId === ROYAL_TREE_ID ? "any" : null, () => link("youtube", `Video về ${person.fullName}`, youtubeSearch(person.fullName), "YouTube", null));
@@ -577,7 +523,6 @@ async function extraProfileAssets(env: SeedEnv): Promise<AssetSeed[]> {
   const treeIds = Object.keys(EXTRA_PROFILE_COUNT);
   const [trees, rows, links] = await Promise.all([
     prisma.familyTree.findMany({ where: { id: { in: treeIds } }, select: { id: true, createdById: true } }),
-    // Chỉ người, tài khoản của seed (không đụng tới dữ liệu tự nhập trên máy đang chạy).
     prisma.familyTreePerson.findMany({
       where: { treeId: { in: treeIds }, personId: { startsWith: "seed-" } },
       select: {
@@ -609,7 +554,6 @@ async function extraProfileAssets(env: SeedEnv): Promise<AssetSeed[]> {
   const assets: AssetSeed[] = [];
   const seen = new Set<string>();
   for (const { treeId, person } of rows) {
-    // Một người có ở nhiều gia phả thì chỉ sinh một lần.
     if (seen.has(person.id)) continue;
     seen.add(person.id);
     const rng = createRng(hashOf(`${person.id}:extra`));
@@ -626,7 +570,6 @@ async function extraProfileAssets(env: SeedEnv): Promise<AssetSeed[]> {
         ...(account ? { ownerUserId: account } : { personId: person.id }),
         uploadedById: account ?? ownerOf.get(treeId)!,
         isVisible: !allPrivate && !rng.chance(0.15),
-        // Sau tư liệu đợt một (tối đa vài chục mục).
         sortOrder: 50 + index,
         createdDaysAgo: 0,
         createdAt: uploadedAt(now, rng, rest.takenAt, 700),
@@ -635,8 +578,6 @@ async function extraProfileAssets(env: SeedEnv): Promise<AssetSeed[]> {
   }
   return assets;
 }
-
-// ── Ghi dữ liệu ─────────────────────────────────────────────────────────────
 
 export async function seedArchiveAndProfiles(env: SeedEnv) {
   const { now, adminId } = env;

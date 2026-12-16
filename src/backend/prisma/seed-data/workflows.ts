@@ -1,8 +1,3 @@
-/**
- * Quy trình: lời mời, yêu cầu duyệt phân quyền (AccessRequest), bản nháp (ChangeSet, ChangeOp) và
- * lịch sử thay đổi (TreeChange). Chủ yếu ở họ Trần – Kim Sơn và họ Lê Đình (dữ liệu của họ Lê Đình
- * ở le-dinh-content.ts); Cây mẫu A, họ Phạm chỉ có lịch sử tạo hồ sơ như khi trưởng họ tự nhập.
- */
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { personLabel } from "../../src/modules/access/person-code.js";
 import { storedOp, type DraftOpBody } from "../../src/modules/change-sets/ops.js";
@@ -16,8 +11,6 @@ import { A, TREE_A } from "./sample-trees.js";
 import { D, DANG, P, PHAM, T, TRAN, VU } from "./scenario-trees.js";
 import { U } from "./users.js";
 
-// ── Lời mời ─────────────────────────────────────────────────────────────────
-
 export type InvitationSeed = {
   id: string;
   treeId: string;
@@ -29,15 +22,12 @@ export type InvitationSeed = {
   canContributeArchive?: boolean;
   inviteeUserId?: string;
   createdById: string;
-  /** Số ngày trước hôm nay. */
   createdDaysAgo: number;
-  /** Hạn (số ngày so với hôm nay, âm là đã hết hạn). Mặc định 14 ngày kể từ lúc tạo. */
   expiresInDays?: number;
   respondedDaysAgo?: number;
 };
 
 export const INVITATIONS: InvitationSeed[] = [
-  // Họ Trần
   { id: "seed-inv-tran-pending-person", treeId: TRAN.id, email: "chua.co.cay@example.com", personId: T.khai, branchGrantIds: [T.khai], status: "PENDING", createdById: U.tranOwner, createdDaysAgo: 4, expiresInDays: 10 },
   { id: "seed-inv-tran-pending-unverified", treeId: TRAN.id, email: "chua.xacthuc@example.com", status: "PENDING", createdById: U.tranOwner, createdDaysAgo: 1, expiresInDays: 13 },
   { id: "seed-inv-tran-expired", treeId: TRAN.id, email: "het.han@example.com", personId: T.han, status: "PENDING", createdById: U.tranOwner, createdDaysAgo: 16, expiresInDays: -2 },
@@ -51,12 +41,9 @@ export const INVITATIONS: InvitationSeed[] = [
   { id: "seed-inv-tran-toan", treeId: TRAN.id, email: "toan.pham@example.com", personId: T.toan, canContributeArchive: false, status: "ACCEPTED", inviteeUserId: U.tranToan, createdById: U.tranOwner, createdDaysAgo: 18, respondedDaysAgo: 17 },
   { id: "seed-inv-tran-my", treeId: TRAN.id, email: "my.tran@example.com", personId: T.my, branchGrantIds: [T.my], status: "ACCEPTED", inviteeUserId: U.tranMy, createdById: U.tranOwner, createdDaysAgo: 9, respondedDaysAgo: 8 },
   { id: "seed-inv-tran-congtac", treeId: TRAN.id, email: "congtac.tran@example.com", branchGrantIds: [T.nghia], status: "ACCEPTED", inviteeUserId: U.tranCollaborator, createdById: U.tranOwner, createdDaysAgo: 96, respondedDaysAgo: 95 },
-  // Gửi khi trưởng họ duyệt yêu cầu mời của cộng tác viên (ACCESS_REQUESTS.approvedInvite); đã hết hạn.
   { id: "seed-inv-tran-hang", treeId: TRAN.id, email: "hang.vu@example.com", personId: T.hang, status: "PENDING", createdById: U.tranCollaborator, createdDaysAgo: 40, expiresInDays: -26 },
-  // Họ Phạm
   { id: "seed-inv-pham-pending", treeId: PHAM.id, email: "chau.ngoai@example.com", personId: P.nhat, status: "PENDING", createdById: U.phamOwner, createdDaysAgo: 3, expiresInDays: 7 },
   { id: "seed-inv-pham-khanh", treeId: PHAM.id, email: "khanh.pham@example.com", personId: P.khanh, branchGrantIds: [P.khanh], canCreateEvent: true, status: "ACCEPTED", inviteeUserId: U.phamKhanh, createdById: U.phamOwner, createdDaysAgo: 272, respondedDaysAgo: 270 },
-  // Họ Đặng: tài khoản tên có ký tự đặc biệt được mời liên kết hồ sơ Khuê
   { id: "seed-inv-dang-special", treeId: DANG.id, email: "ten.dacbiet@example.com", personId: D.khue, status: "PENDING", createdById: U.dangOwner, createdDaysAgo: 2, expiresInDays: 5 },
 ];
 
@@ -83,16 +70,6 @@ async function writeInvitations(env: SeedEnv, list: InvitationSeed[]) {
   }
 }
 
-// ── Yêu cầu duyệt phân quyền ────────────────────────────────────────────────
-
-/**
- * Họ Trần có đủ các dạng yêu cầu (người gửi đều đang cần duyệt: Hồng, cộng tác viên Cộng):
- * - Đổi quyền: giao nhánh, thu hồi nhánh, bật chế độ duyệt, tắt chế độ duyệt, gộp nhiều việc.
- * - Lời mời: chỉ giao nhánh, chỉ liên kết hồ sơ, liên kết hồ sơ kèm giao nhánh. (Mời người chỉ xem
- *   thì chỉ trưởng họ làm được nên không bao giờ thành yêu cầu.)
- * - Trạng thái: chờ duyệt, đã duyệt, bị từ chối (có và không có lý do), người gửi đã rút lại.
- * Các yêu cầu đang chờ đều duyệt được thật (đúng phạm vi người gửi), trừ `pendingChange` có từ trước.
- */
 export const ACCESS_REQUESTS = {
   pendingChange: "seed-ar-tran-pending-change",
   pendingInvite: "seed-ar-tran-pending-invite",
@@ -126,16 +103,13 @@ export type AccessRequestSeed = {
 
 async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
   const { prisma, now } = env;
-  // Quyền nhánh bé Bảo An cộng tác viên đã giao cho Mỹ (scenario-trees.ts): yêu cầu thu hồi cần id.
   const anGrant = await prisma.treeGrant.findUniqueOrThrow({
     where: { treeId_userId_personId: { treeId: TRAN.id, userId: U.tranMy, personId: T.an } },
     select: { id: true },
   });
   const removeAn = [{ id: anGrant.id, personId: T.an }];
   return [
-    // ── Đang chờ ──
     {
-      // Cộng tác viên xin thu hồi nhánh bé Bảo An đã giao cho Mỹ.
       id: ACCESS_REQUESTS.pendingRemove,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -146,7 +120,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addHours(now, -5),
     },
     {
-      // Cộng tác viên (người giao nhánh cho Mỹ) xin bật chế độ cần duyệt cho Mỹ.
       id: ACCESS_REQUESTS.pendingApprovalOn,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -157,7 +130,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addDays(now, -3),
     },
     {
-      // Lời mời chỉ liên kết hồ sơ (bà Nga, vợ trước ông Nghĩa), không giao nhánh.
       id: ACCESS_REQUESTS.pendingInvitePerson,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -168,7 +140,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addHours(now, -20),
     },
     {
-      // Lời mời liên kết hồ sơ anh Khải kèm giao nhánh của anh.
       id: ACCESS_REQUESTS.pendingInvitePersonBranch,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -178,9 +149,7 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       status: "PENDING",
       createdAt: addHours(now, -30),
     },
-    // ── Đã xử lý ──
     {
-      // Tạo ra quyền nhánh bé Bảo An của Mỹ (scenario-trees.ts).
       id: ACCESS_REQUESTS.approvedGrantAn,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -193,7 +162,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addDays(now, -30),
     },
     {
-      // Lời mời bà Hằng đã được duyệt và gửi đi (INVITATIONS: seed-inv-tran-hang), nay đã hết hạn.
       id: ACCESS_REQUESTS.approvedInvite,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -206,7 +174,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addDays(now, -41),
     },
     {
-      // Bị từ chối, không ghi lý do.
       id: ACCESS_REQUESTS.rejectedApprovalOff,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -219,7 +186,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addDays(now, -66),
     },
     {
-      // Hồng mời chồng, rồi rút lại để chờ bản nháp thêm chồng được duyệt rồi mời liên kết hồ sơ.
       id: ACCESS_REQUESTS.cancelledInvite,
       treeId: TRAN.id,
       requesterId: U.tranHong,
@@ -231,7 +197,6 @@ async function tranAccessRequests(env: SeedEnv): Promise<AccessRequestSeed[]> {
       createdAt: addDays(now, -6),
     },
     {
-      // Gộp nhiều việc: giao nhánh anh Khải thay cho nhánh bé Bảo An và bật chế độ duyệt. Đã rút lại.
       id: ACCESS_REQUESTS.cancelledCombo,
       treeId: TRAN.id,
       requesterId: U.tranCollaborator,
@@ -320,8 +285,6 @@ async function writeAccessRequests(env: SeedEnv, rows: AccessRequestSeed[]) {
   }
 }
 
-// ── Bản nháp ────────────────────────────────────────────────────────────────
-
 export const CHANGE_SETS = {
   hungApplied: "seed-cs-tran-hung-applied",
   collaboratorApproved: "seed-cs-tran-congtac-approved",
@@ -350,7 +313,6 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
   const ago = (days: number) => addDays(now, -days);
   return [
     {
-      // Anh Hưng tự xuất bản (không cần duyệt): thêm con gái Gia Hân.
       id: CHANGE_SETS.hungApplied,
       treeId: TRAN.id,
       authorId: U.tranHung,
@@ -372,7 +334,6 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
       ],
     },
     {
-      // Cộng tác viên (cần duyệt) sửa nơi sinh, trưởng họ đã duyệt.
       id: CHANGE_SETS.collaboratorApproved,
       treeId: TRAN.id,
       authorId: U.tranCollaborator,
@@ -386,7 +347,6 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
       ops: [{ kind: "PERSON_UPDATE", personId: T.khai, changes: { birthPlace: "Hà Nội" }, base: { birthPlace: null } }],
     },
     {
-      // Chị Hồng (cần duyệt) gửi thêm chồng và con, đang chờ trưởng họ duyệt.
       id: CHANGE_SETS.hongPending,
       treeId: TRAN.id,
       authorId: U.tranHong,
@@ -422,7 +382,6 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
       ],
     },
     {
-      // Bị trưởng họ từ chối, đã trở lại thành bản nháp kèm lý do.
       id: CHANGE_SETS.collaboratorRejected,
       treeId: TRAN.id,
       authorId: U.tranCollaborator,
@@ -438,7 +397,6 @@ function changeSetSeeds(now: Date): ChangeSetSeed[] {
       ],
     },
     {
-      // Đang soạn. Thao tác sửa nghề của chị Hà có giá trị gốc khác hiện tại: xung đột nhẹ.
       id: CHANGE_SETS.hungDraft,
       treeId: TRAN.id,
       authorId: U.tranHung,
@@ -503,8 +461,6 @@ async function writeChangeSets(env: SeedEnv, list: ChangeSetSeed[]) {
   }
 }
 
-// ── Lịch sử thay đổi ────────────────────────────────────────────────────────
-
 type HistoryTree = {
   treeId: string;
   labels: Map<string, string>;
@@ -545,7 +501,6 @@ function personCreated(tree: HistoryTree, personId: string, related: string[] = 
   };
 }
 
-/** Các quan hệ của `personId` với những người đã có trước (theo `known`). */
 function relationshipsCreated(tree: HistoryTree, personId: string, known: Set<string>): PendingChange[] {
   return tree.relationships
     .filter(
@@ -567,7 +522,6 @@ function relationshipsCreated(tree: HistoryTree, personId: string, known: Set<st
 
 type Batch = {
   key: string;
-  /** Mặc định: id seed theo key. Bản nháp đã ghi dùng id bản nháp. */
   batchId?: string;
   actor: { id: string | null; name: string; role: "OWNER" | "MEMBER" | "GUEST" };
   source: "DIRECT" | "PUBLISHED" | "APPROVED" | "AI_IMPORT" | "ACCOUNT";
@@ -600,14 +554,12 @@ async function writeBatch(prisma: PrismaClient, treeId: string, batch: Batch) {
       after: (change.after ?? Prisma.DbNull) as Prisma.InputJsonValue,
       details: (change.details ?? Prisma.DbNull) as Prisma.InputJsonValue,
       note: batch.note ?? null,
-      // Cùng một lô ghi cùng lúc, cách nhau 1 ms để giữ thứ tự.
       createdAt: new Date(batch.at.getTime() + index),
     };
     await prisma.treeChange.upsert({ where: { id }, update: data, create: { id, ...data } });
   }
 }
 
-/** Lịch sử tạo hồ sơ từng người một (mỗi lần thêm người là một lô, kèm quan hệ với người đã có). */
 async function creationHistory(
   prisma: PrismaClient,
   tree: HistoryTree,
@@ -648,7 +600,6 @@ async function seedHistory(env: SeedEnv) {
   const userName = async (id: string) =>
     (await prisma.user.findUniqueOrThrow({ where: { id }, select: { name: true, email: true } }));
 
-  // Cây mẫu A: trưởng họ nhập lần lượt 12 người, TK-MEMBER liên kết #6.
   const treeA = await loadHistoryTree(prisma, TREE_A.id);
   const owner = await userName(U.owner);
   await creationHistory(prisma, treeA, {
@@ -667,7 +618,6 @@ async function seedHistory(env: SeedEnv) {
     changes: [accountLinked(treeA, A.cuong, member)],
   });
 
-  // Họ Trần.
   const tran = await loadHistoryTree(prisma, TRAN.id);
   const hieu = await userName(U.tranOwner);
   const hung = await userName(U.tranHung);
@@ -680,7 +630,6 @@ async function seedHistory(env: SeedEnv) {
     source: "DIRECT",
     start: ago(148),
   });
-  // Nhánh ông Nghĩa nhập từ ảnh gia phả bằng AI.
   const known = new Set<string>([T.luc, T.gai, T.hieu, T.thanh, T.lien, T.tu, T.nghia, T.hung, T.hong, T.ha, T.toan, T.duc]);
   const imported: PendingChange[] = [];
   for (const personId of [T.nga, T.hang, T.khai, T.my, T.an]) {
@@ -695,7 +644,6 @@ async function seedHistory(env: SeedEnv) {
     at: ago(140),
     changes: imported,
   });
-  // Bản nháp anh Hưng đã tự xuất bản: thêm Gia Hân (cùng lô với bản nháp).
   known.add(T.han);
   await writeBatch(prisma, TRAN.id, {
     key: "tran-hung-published",
@@ -706,7 +654,6 @@ async function seedHistory(env: SeedEnv) {
     at: ago(60),
     changes: [personCreated(tran, T.han, [T.hung, T.ha]), ...relationshipsCreated(tran, T.han, known)],
   });
-  // Trưởng họ sửa trực tiếp: nghề nghiệp cụ Lực, tình trạng hôn nhân ông Nghĩa – bà Nga.
   await writeBatch(prisma, TRAN.id, {
     key: "tran-edit-luc",
     actor: ownerActor,
@@ -746,7 +693,6 @@ async function seedHistory(env: SeedEnv) {
       },
     ],
   });
-  // Trưởng họ xóa một hồ sơ nhập trùng (không còn trong cây).
   await writeBatch(prisma, TRAN.id, {
     key: "tran-delete-duplicate",
     actor: ownerActor,
@@ -765,7 +711,6 @@ async function seedHistory(env: SeedEnv) {
       },
     ],
   });
-  // Cộng tác viên sửa nơi sinh, trưởng họ duyệt (cùng lô với bản nháp đã duyệt).
   await writeBatch(prisma, TRAN.id, {
     key: "tran-congtac-approved",
     batchId: CHANGE_SETS.collaboratorApproved,
@@ -787,7 +732,6 @@ async function seedHistory(env: SeedEnv) {
       },
     ],
   });
-  // Liên kết tài khoản. Anh Khải từng liên kết với tài khoản roi.ho@example.com rồi rời họ.
   const linked: Array<[string, string, number]> = [
     [U.tranHung, T.hung, 130],
     [U.tranHong, T.hong, 118],
@@ -821,7 +765,6 @@ async function seedHistory(env: SeedEnv) {
     changes: [accountLinked(tran, T.khai, left, true)],
   });
 
-  // Họ Phạm: trưởng họ nhập cả cây, hai thành viên liên kết hồ sơ.
   const pham = await loadHistoryTree(prisma, PHAM.id);
   const huy = await userName(U.phamOwner);
   await creationHistory(prisma, pham, {
@@ -846,12 +789,6 @@ async function seedHistory(env: SeedEnv) {
   }
 }
 
-// ── Lịch sử thay đổi bổ sung ────────────────────────────────────────────────
-// Họ Lê Đình, Hoàng gia Anh, họ Đặng, họ Vũ: tạo hồ sơ (trưởng họ nhập, nhập bằng AI, người quản
-// lý nhánh nhập trực tiếp, xuất bản bản nháp, được duyệt), liên kết tài khoản. Mọi gia phả trên
-// cùng họ Phạm, họ Trần: sửa hồ sơ nhiều trường, sửa quan hệ, xóa hồ sơ nhập trùng, xóa quan hệ
-// nhập nhầm. Nhiều người thao tác, rải từ lúc lập gia phả tới hôm nay.
-
 type HistoryActor = {
   id: string;
   name: string;
@@ -863,7 +800,6 @@ type HistoryActor = {
 };
 
 async function historyActors(prisma: PrismaClient, treeId: string, fallbackOwner: string) {
-  // Chỉ tài khoản của seed (không đụng tới tài khoản tự tạo trên máy đang chạy).
   const rows = await prisma.membership.findMany({
     where: { treeId, userId: { startsWith: "seed-" } },
     orderBy: { joinedAt: "asc" },
@@ -904,7 +840,6 @@ const EDIT_FIELDS = ["occupation", "hometown", "birthPlace", "deathPlace", "buri
 const PUBLISH_NOTES = ["Bổ sung nhánh nhà mình", "Thêm con cháu đời mới", "Cập nhật theo gia phả chữ Hán", "Nhập lại theo sổ của ông bác"];
 const APPROVAL_NOTES = ["Đề xuất bổ sung, nhờ trưởng họ xem giúp", "Sửa theo lời kể của các cụ", "Bổ sung thông tin còn thiếu"];
 
-/** Giá trị cũ hợp lý của một trường (trước khi sửa thành giá trị hiện tại). */
 function olderValue(field: string, value: unknown, rng: Rng): unknown {
   if (field === "birthDate") {
     const date = value as { year: number; month: number | null; day: number | null };
@@ -926,9 +861,7 @@ async function richHistory(
   input: {
     key: string;
     treeId: string;
-    /** Ngày lập gia phả (bắt đầu nhập hồ sơ). */
     start: Date;
-    /** Ghi lịch sử tạo hồ sơ và liên kết tài khoản (gia phả chưa có). */
     create: boolean;
     edits: number;
     relationEdits: number;
@@ -942,7 +875,6 @@ async function richHistory(
   const end = new Date(now.getTime() - 3_600_000);
   const between = (from: Date, to: Date) =>
     new Date(Math.min(end.getTime(), from.getTime() + Math.floor(rng.next() * Math.max(0, to.getTime() - from.getTime()))));
-  /** Người thao tác ngoài trưởng họ: thành viên quản lý nhánh hoặc khách được giao nhánh. */
   const helper = () => (others.length && rng.chance(0.45) ? rng.pick(others) : owner);
   const sourceOf = (actor: HistoryActor): Batch["source"] =>
     actor.id === owner.id ? "DIRECT" : actor.role === "GUEST" || actor.requiresApproval ? "APPROVED" : rng.chance(0.35) ? "PUBLISHED" : "DIRECT";
@@ -962,13 +894,10 @@ async function richHistory(
   const persons = [...tree.persons.values()].filter((person) => person.id.startsWith("seed-")).sort(
     (a, b) => (a.birthYear ?? 9999) - (b.birthYear ?? 9999) || a.id.localeCompare(b.id),
   );
-  /** Lúc hồ sơ được tạo: sửa, liên kết phải sau lúc này. */
   const createdAt = new Map(persons.map((person) => [person.id, input.start]));
   const createdOf = (personId: string) => createdAt.get(personId) ?? input.start;
 
   if (input.create) {
-    // Trưởng họ nhập các đời đầu, mỗi tối vài người; một nhánh nhập từ ảnh gia phả bằng AI; phần
-    // còn lại do người quản lý nhánh nhập dần.
     const ownerCount = Math.ceil(persons.length * 0.45);
     const aiCount = Math.min(12, Math.floor(persons.length * 0.15));
     const known = new Set<string>();
@@ -1011,7 +940,6 @@ async function richHistory(
       known.add(person.id);
       createdAt.set(person.id, at);
     }
-    // Tài khoản liên kết hồ sơ của mình sau khi hồ sơ đã có.
     for (const membership of memberships) {
       if (!membership.personId || !tree.persons.has(membership.personId)) continue;
       const created = createdOf(membership.personId);
@@ -1026,7 +954,6 @@ async function richHistory(
     }
   }
 
-  // Sửa hồ sơ: chỉ hồ sơ chưa liên kết tài khoản (hồ sơ đã liên kết do chính chủ sửa ở trang cá nhân).
   const mapped = new Set(memberships.flatMap((row) => row.personId ?? []));
   const editable = persons.filter((person) => !mapped.has(person.id));
   for (let index = 0; index < input.edits && editable.length; index++) {
@@ -1054,7 +981,6 @@ async function richHistory(
         after[field] = values[field];
       }
     }
-    // Trường Riêng tư (điện thoại, email, địa chỉ): lịch sử chỉ ghi tên trường.
     const hidden = (person.privateFields ?? []).filter((field) => ["phone", "email", "address"].includes(field));
     const privateFields = hidden.length && rng.chance(0.25) ? [rng.pick(hidden)] : [];
     if (!Object.keys(after).length && !privateFields.length) continue;
@@ -1073,7 +999,6 @@ async function richHistory(
     ]);
   }
 
-  // Sửa quan hệ: tình trạng hôn nhân, thứ tự con, bố/mẹ nuôi.
   type RelationEdit = {
     edge: HistoryTree["relationships"][number];
     before: Record<string, unknown>;
@@ -1111,7 +1036,6 @@ async function richHistory(
   }
 
   if (!input.deletes || persons.length < 4) return;
-  // Hồ sơ nhập trùng rồi xóa (giữ người khác), và một người nhập thử bị xóa cùng hai người bị tách ra.
   const duplicate = rng.pick(persons);
   const duplicateAt = between(addDays(input.start, 10), end);
   const duplicateId = `seed-${input.key}-trung-1`;
@@ -1151,7 +1075,6 @@ async function richHistory(
       details: { names: {}, removedWithOther: true, privateFields: [] },
     })),
   ], "DIRECT");
-  // Quan hệ bố/mẹ – con nhập nhầm rồi xóa.
   const related = new Set(tree.relationships.map((edge) => [edge.fromPersonId, edge.toPersonId].sort().join()));
   const pairs = persons.flatMap((parent) =>
     persons
@@ -1185,10 +1108,6 @@ async function seedMoreHistory(env: SeedEnv) {
   await richHistory(env, { key: "tran-more", treeId: TRAN.id, start: addDays(now, -148), create: false, edits: 15, relationEdits: 3, deletes: true });
 }
 
-/**
- * Lịch sử của bản nháp sửa hồ sơ đã được trưởng họ duyệt: cùng lô với bản nháp, như khi bấm Duyệt.
- * Bản nháp loại này chỉ có thao tác sửa hồ sơ.
- */
 async function approvedEditHistory(env: SeedEnv, list: ChangeSetSeed[]) {
   const { prisma } = env;
   for (const item of list) {
@@ -1233,7 +1152,6 @@ async function approvedEditHistory(env: SeedEnv, list: ChangeSetSeed[]) {
 }
 
 export async function seedWorkflows(env: SeedEnv) {
-  // Họ Lê Đình: dữ liệu ở le-dinh-content.ts (tài khoản cần duyệt, khách đã có từ bước trước).
   const leDinh = await leDinhWorkflows(env);
   await writeInvitations(env, [...INVITATIONS, ...leDinh.invitations]);
   await writeAccessRequests(env, [...(await tranAccessRequests(env)), ...leDinh.accessRequests]);

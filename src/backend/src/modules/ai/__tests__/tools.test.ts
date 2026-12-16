@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ToolError } from "../family-graph.js";
-import { P, crowdGraph, sampleGraph } from "../testing/sample-tree.js";
+import { FamilyGraph, ToolError } from "../family-graph.js";
+import {
+  P,
+  TODAY,
+  TREE_ID,
+  crowdGraph,
+  makePerson,
+  sampleGraph,
+  sampleSnapshot,
+} from "../testing/sample-tree.js";
 import {
   FIND_PERSON_LIMIT,
   findPerson,
@@ -13,7 +21,6 @@ import {
 const ids = (items: Array<{ personId: string }>) => items.map((i) => i.personId);
 
 type Ranked = { personId: string; children?: number; adoptedChildren?: number };
-/** `getStats` trả kiểu hợp theo metric: lấy bảng xếp hạng, báo lỗi nếu không có. */
 function rankingOf(result: object): Ranked[] {
   assert.ok("ranking" in result && Array.isArray(result.ranking));
   return result.ranking as Ranked[];
@@ -25,6 +32,8 @@ describe("findPerson", () => {
   it("tìm không dấu, trùng tên thì trả cả hai kèm ghi chú hỏi lại, đời trên trước", () => {
     const result = findPerson(graph, { name: "khang" });
     assert.deepEqual(ids(result.items), [P.khang, P.khangJr]);
+    assert.equal(result.total, 2);
+    assert.equal(result.truncated, false);
     assert.match(result.note ?? "", /Có 2 người khớp tên\. Nếu câu hỏi không đủ để phân biệt, gọi ask_clarification/);
   });
 
@@ -43,8 +52,21 @@ describe("findPerson", () => {
   });
 
   it("khớp đúng họ tên đứng trước khớp một phần", () => {
-    const result = findPerson(graph, { name: "Lê Đình Minh" });
-    assert.equal(result.items[0]!.personId, P.minh);
+    const snapshot = structuredClone(sampleSnapshot);
+    snapshot.persons.push(makePerson("p-dinh-minh", "Đình Minh", "MALE"));
+    snapshot.relationships.push({
+      typeCode: "PARENT_CHILD",
+      fromPersonId: P.khangJr,
+      toPersonId: "p-dinh-minh",
+      parentKind: "BIOLOGICAL",
+      birthOrder: 1,
+      marriageStatus: null,
+      marriageOrder: null,
+    });
+    const g = new FamilyGraph(snapshot, { treeId: TREE_ID, userId: "u", mePersonId: null }, TODAY);
+    assert.ok(g.generation("p-dinh-minh") > g.generation(P.minh));
+    const result = findPerson(g, { name: "Đình Minh" });
+    assert.deepEqual(ids(result.items), ["p-dinh-minh", P.minh]);
   });
 
   it("không có ai thì trả danh sách rỗng, lý do NO_DATA và ghi chú", () => {
@@ -53,12 +75,6 @@ describe("findPerson", () => {
     assert.equal(result.total, 0);
     assert.ok("reason" in result && result.reason === "NO_DATA");
     assert.match(result.note ?? "", /Không có ai tên/);
-  });
-
-  it("ít người khớp: không bị cắt", () => {
-    const result = findPerson(graph, { name: "khang" });
-    assert.equal(result.total, 2);
-    assert.equal(result.truncated, false);
   });
 
   it("nhiều hơn 10 người khớp: báo tổng số, còn nữa, và gọi lại với offset lấy được phần còn lại", () => {
@@ -119,6 +135,55 @@ describe("getRelatives", () => {
     assert.deepEqual(ids(result.relatives), [P.hung]);
     assert.equal(result.relatives[0]!.siblingType, "anh chị em ruột (cùng cha mẹ)");
     assert.equal(result.relatives[0]!.comparedToPerson, "nhỏ hơn");
+  });
+
+  it("gia phả chưa ghi đủ cha mẹ thì không khẳng định là ruột hay khác mẹ/khác cha", () => {
+    const parentEdge = (parent: string, kid: string) => ({
+      typeCode: "PARENT_CHILD" as const,
+      fromPersonId: parent,
+      toPersonId: kid,
+      parentKind: "BIOLOGICAL" as const,
+      birthOrder: null,
+      marriageStatus: null,
+      marriageOrder: null,
+    });
+    const g = new FamilyGraph(
+      {
+        treeId: TREE_ID,
+        treeName: "t",
+        persons: [
+          makePerson("bo", "Bố", "MALE"),
+          makePerson("me1", "Mẹ một", "FEMALE"),
+          makePerson("me2", "Mẹ hai", "FEMALE"),
+          makePerson("a", "Con A", "MALE"),
+          makePerson("b", "Con B", "MALE"),
+          makePerson("c", "Con C", "MALE"),
+          makePerson("d", "Con D", "MALE"),
+          makePerson("me3", "Mẹ ba", "FEMALE"),
+          makePerson("e", "Con E", "FEMALE"),
+          makePerson("f", "Con F", "FEMALE"),
+        ],
+        relationships: [
+          parentEdge("bo", "a"),
+          parentEdge("bo", "b"),
+          parentEdge("bo", "c"),
+          parentEdge("me1", "c"),
+          parentEdge("bo", "d"),
+          parentEdge("me2", "d"),
+          parentEdge("me3", "e"),
+          parentEdge("me3", "f"),
+        ],
+        events: [],
+      },
+      { treeId: TREE_ID, userId: "u", mePersonId: null },
+      TODAY,
+    );
+    const typeOf = (personId: string, siblingId: string) =>
+      getRelatives(g, { personId, relation: "siblings" }).relatives.find((r) => r.personId === siblingId)!.siblingType;
+    assert.equal(typeOf("a", "b"), "anh chị em cùng cha (gia phả chưa ghi đủ mẹ nên chưa rõ là ruột hay khác mẹ)");
+    assert.equal(typeOf("a", "c"), "anh chị em cùng cha (gia phả chưa ghi đủ mẹ nên chưa rõ là ruột hay khác mẹ)");
+    assert.equal(typeOf("c", "d"), "cùng cha khác mẹ");
+    assert.equal(typeOf("e", "f"), "anh chị em cùng mẹ (gia phả chưa ghi đủ cha nên chưa rõ là ruột hay khác cha)");
   });
 
   it("con nuôi thì anh chị em ghi là anh chị em nuôi", () => {
@@ -222,11 +287,15 @@ describe("getStats", () => {
     ]);
   });
 
-  it("longest_lived: người thọ nhất trước, đếm người thiếu dữ liệu", () => {
+  it("longest_lived: người thọ nhất trước; thiếu dữ liệu thì có ghi chú nói rõ bao nhiêu người chưa được tính", () => {
     const result = getStats(graph, { metric: "longest_lived" });
     assert.deepEqual(ids(rankingOf(result)), [P.hanh, P.khang]);
-    assert.ok("missingData" in result);
-    assert.equal(result.missingData, 1);
+    const fields = result as Record<string, unknown>;
+    assert.equal(fields.missingData, 1);
+    assert.equal(fields.note, "1 người thiếu năm sinh hoặc năm mất nên không có trong kết quả này.");
+    const full = getStats(graph, { metric: "oldest_living" }) as Record<string, unknown>;
+    assert.equal(full.missingData, 0);
+    assert.equal("note" in full, false);
   });
 
   it("oldest_living và youngest_living", () => {
@@ -259,15 +328,6 @@ describe("getStats", () => {
       unknown
     >;
     assert.deepEqual([crowd.total, crowd.returned, crowd.truncated], [8, 5, true]);
-  });
-
-  it("thiếu dữ liệu thì có ghi chú nói rõ bao nhiêu người chưa được tính", () => {
-    const result = getStats(graph, { metric: "longest_lived" }) as Record<string, unknown>;
-    assert.equal(result.missingData, 1);
-    assert.equal(result.note, "1 người thiếu năm sinh hoặc năm mất nên không có trong kết quả này.");
-    const full = getStats(graph, { metric: "oldest_living" }) as Record<string, unknown>;
-    assert.equal(full.missingData, 0);
-    assert.equal("note" in full, false);
   });
 
   it("chưa ai đủ dữ liệu để tính tuổi thọ trung bình thì có lý do NO_DATA", () => {

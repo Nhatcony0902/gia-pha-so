@@ -1,8 +1,3 @@
-/**
- * Mô hình cây trong bộ nhớ để tính phạm vi quyền quản lý nhánh.
- * Hàm thuần, không đụng DB, để kiểm thử được từng luật phân quyền.
- * Một gia phả có thể gồm nhiều cây rời (nhiều gốc), tất cả đều bình thường.
- */
 export type GraphRelationship = {
   typeCode: string;
   fromPersonId: string;
@@ -52,7 +47,6 @@ export class TreeGraph {
     return this.spouses.get(id) ?? EMPTY;
   }
 
-  /** Cây sau khi bỏ một người hoặc một quan hệ. */
   without({ removedPersonId, removedEdge }: Removal) {
     return new TreeGraph(
       [...this.personIds].filter((id) => id !== removedPersonId),
@@ -65,7 +59,6 @@ export class TreeGraph {
     );
   }
 
-  /** Con cháu của gốc (gồm gốc) theo quan hệ cha/mẹ - con, và vợ/chồng của họ. */
   descendants(rootId: string) {
     const blood = new Set<string>();
     const spouses = new Set<string>();
@@ -84,7 +77,6 @@ export class TreeGraph {
     return { blood, spouses };
   }
 
-  /** Thành phần liên thông (vô hướng). */
   components() {
     const adjacency = new Map<string, Set<string>>();
     for (const { fromPersonId: from, toPersonId: to } of this.relationships) {
@@ -111,17 +103,11 @@ export class TreeGraph {
     return result;
   }
 
-  /** Người phụ thuộc vào `id`: chính họ, con cháu và vợ/chồng của những người đó. */
   dependents(id: string) {
     const { blood, spouses } = this.descendants(id);
     return new Set([...blood, ...spouses]);
   }
 
-  /**
-   * Những người không còn nối với phần còn lại của cây sau khi xóa người `personId`:
-   * các mảnh chỉ gồm con cháu (và vợ/chồng của họ) của người bị xóa.
-   * Dùng để hỏi người xóa: giữ lại họ (thành một nhánh riêng) hay xóa luôn.
-   */
   disconnectedAfterPersonRemoval(personId: string) {
     const dependents = this.dependents(personId);
     dependents.delete(personId);
@@ -131,7 +117,6 @@ export class TreeGraph {
     );
   }
 
-  /** Như trên, khi xóa một quan hệ. */
   disconnectedAfterEdgeRemoval(edge: GraphRelationship) {
     const lowerSides =
       edge.typeCode === "PARENT_CHILD"
@@ -146,7 +131,6 @@ export class TreeGraph {
           this.dependents(side),
         ),
       );
-    // Mảnh chứa cả hai đầu thì vẫn nối với nhau.
     return result.filter(
       (piece) => !(piece.has(edge.fromPersonId) && piece.has(edge.toPersonId)),
     );
@@ -168,21 +152,12 @@ function add(map: Map<string, Set<string>>, key: string, value: string) {
   else map.set(key, new Set([value]));
 }
 
-/** Một quyền quản lý nhánh: người gốc của nhánh. */
 export type AccessGrant = { personId: string };
 
-/** Phạm vi của một tài khoản (không phải OWNER) trên cây, từ các nhánh được giao. */
 export function coverage(graph: TreeGraph, grants: AccessGrant[]) {
-  /** Người thuộc ít nhất một nhánh (gồm gốc nhánh và vợ/chồng). */
   const covered = new Set<string>();
-  /** Người thuộc nhánh nhưng không phải gốc của nhánh đó: xóa được. */
   const coveredNonRoot = new Set<string>();
-  /** Người con mà quan hệ cha/mẹ sửa được: máu mủ trong nhánh, không phải gốc. */
   const bloodNonRoot = new Set<string>();
-  /**
-   * Máu mủ trong nhánh, gồm cả gốc: thêm con, vợ/chồng cho họ thì người mới thuộc nhánh.
-   * Đây cũng là các người gốc mà tài khoản giao tiếp nhánh được (nhánh con nằm trọn trong nhánh mình).
-   */
   const blood = new Set<string>();
   for (const grant of grants) {
     const branch = graph.descendants(grant.personId);
@@ -196,7 +171,6 @@ export function coverage(graph: TreeGraph, grants: AccessGrant[]) {
     }
     for (const id of branch.spouses) {
       covered.add(id);
-      // Vợ/chồng gả vào còn bố/mẹ trong cây thuộc nhánh khác: không xóa được từ nhánh này.
       if (!graph.parentsOf(id).size) coveredNonRoot.add(id);
     }
   }
@@ -212,11 +186,6 @@ export type StoredGrant = {
   grantedById: string | null;
 };
 
-/**
- * Các quyền còn hiệu lực. Một quyền hợp lệ khi do OWNER cấp, hoặc do người có quyền hợp lệ
- * phủ được người gốc đó cấp. Tính theo điểm cố định nên hai người cấp chéo cho nhau không tự
- * giữ quyền cho nhau được khi gốc đã mất.
- */
 export function validGrantIds(
   graph: TreeGraph,
   grants: StoredGrant[],

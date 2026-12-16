@@ -4,15 +4,9 @@ import type { AgentResult } from "./agent.js";
 
 const HEARTBEAT_MS = 15_000;
 
-/** Dòng SSE cho một sự kiện. Chỉ dùng `data:` chứa JSON có trường `type`. */
 export const sseFrame = (event: ChatStreamEvent) =>
   `data: ${JSON.stringify(event)}\n\n`;
 
-/**
- * Trả lời chat dạng SSE trên một request POST (ADR-0004). Không dùng `@Sse()` của Nest vì nó chỉ
- * hợp với GET, mà client cần gửi body và header Authorization (EventSource không gửi được).
- * Client đóng kết nối thì hủy luôn lượt gọi LLM để khỏi tốn token.
- */
 export async function streamAgentAnswer(
   res: Pick<
     Response,

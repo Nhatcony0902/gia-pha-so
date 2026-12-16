@@ -1,11 +1,4 @@
-/**
- * Nội dung các email: hàm thuần, trả về thư đã dựng xong (tiêu đề, bản text, bản HTML).
- * Gửi ngay qua `MailService.send` hoặc xếp hàng qua `MailOutboxService.enqueue`.
- * Mọi giá trị người dùng nhập phải qua `escapeHtml` trước khi chèn vào HTML.
- */
-
 export interface MailMessage {
-  /** Loại email, ghi vào hàng đợi để đọc log. */
   kind: string;
   to: string;
   subject: string;
@@ -14,7 +7,6 @@ export interface MailMessage {
 }
 
 export const webOrigin = () => process.env.WEB_ORIGIN ?? "http://localhost:5173";
-/** Đường dẫn tuyệt đối tới một trang của web, ví dụ `webUrl("/trees")`. */
 export const webUrl = (path: string) => `${webOrigin()}${path}`;
 
 export function escapeHtml(value: string) {
@@ -27,10 +19,6 @@ export function escapeHtml(value: string) {
   );
 }
 
-/**
- * Bảng màu email, khớp với giao diện web: nền kem nhạt, thẻ trắng, chữ xanh rêu, điểm nhấn vàng đồng.
- * Email dùng style inline và bảng (table) vì nhiều trình đọc thư bỏ qua thẻ <style>.
- */
 const color = {
   page: "#f4f2ec",
   card: "#ffffff",
@@ -46,18 +34,15 @@ const color = {
 const fontStack =
   "'DM Sans','Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
-/** Đoạn văn. Tham số là HTML: phần người dùng nhập phải escape trước. */
 const paragraph = (html: string) =>
   `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:${color.body}">${html}</p>`;
 
-/** Chữ đậm, đã escape. */
 const strong = (value: string) =>
   `<strong style="color:${color.ink}">${escapeHtml(value)}</strong>`;
 
 const button = (label: string, url: string) =>
   `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:26px 0 6px"><tr><td style="border-radius:10px;background:${color.accent}"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;font-family:${fontStack};font-size:15px;font-weight:700;color:${color.ink};text-decoration:none;border-radius:10px">${escapeHtml(label)}</a></td></tr></table>`;
 
-/** Khối thông tin dạng "Nhãn: giá trị", ví dụ thời gian, địa điểm của sự kiện. Đã escape. */
 const details = (rows: Array<[string, string]>) =>
   `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 4px;background:${color.soft};border:1px solid ${color.softBorder};border-radius:12px">${rows
     .map(
@@ -68,15 +53,10 @@ const details = (rows: Array<[string, string]>) =>
       "",
     )}<tr><td colspan="2" style="height:12px;line-height:12px;font-size:0">&nbsp;</td></tr></table>`;
 
-/** Khung chung của mọi email: tên ứng dụng, thẻ nội dung, chân trang. */
 function layout(input: {
-  /** Dòng xem trước hiện trong hộp thư, không hiện trong nội dung. Văn bản thường, sẽ được escape. */
   preheader: string;
-  /** Văn bản thường, sẽ được escape. */
   title: string;
-  /** HTML: phần người dùng nhập phải escape trước. */
   body: string;
-  /** Ghi chú nhỏ cuối thẻ, ví dụ lý do nhận email. HTML: phần người dùng nhập phải escape trước. */
   noteHtml?: string;
 }) {
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(input.title)}</title></head><body style="margin:0;padding:0;background:${color.page};font-family:${fontStack};color:${color.ink}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.preheader)}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${color.page}"><tr><td align="center" style="padding:36px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px"><tr><td style="padding:0 4px 18px"><span style="font-size:19px;font-weight:700;letter-spacing:-0.01em;color:${color.ink}">Gia Phả Số</span></td></tr><tr><td style="background:${color.card};border:1px solid ${color.border};border-top:4px solid ${color.accent};border-radius:14px;padding:32px 32px 26px"><h1 style="margin:0 0 18px;font-size:22px;line-height:1.35;font-weight:700;color:${color.ink}">${escapeHtml(input.title)}</h1>${input.body}${input.noteHtml ? `<p style="margin:24px 0 0;padding-top:18px;border-top:1px solid ${color.border};font-size:13px;line-height:1.6;color:${color.muted}">${input.noteHtml}</p>` : ""}</td></tr><tr><td style="padding:18px 4px 0;font-size:12px;line-height:1.6;color:${color.muted}">Email tự động từ Gia Phả Số, vui lòng không trả lời thư này.</td></tr></table></td></tr></table></body></html>`;
@@ -84,7 +64,6 @@ function layout(input: {
 
 const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
 
-/** "Thứ Bảy, 6 tháng 12, 2026 lúc 09:00" theo giờ Việt Nam. */
 export const formatDateTime = (value: Date) =>
   value.toLocaleString("vi-VN", {
     timeZone: VN_TIME_ZONE,
@@ -97,8 +76,6 @@ const formatDate = (value: Date) =>
 
 const greetingHtml = (name: string) =>
   paragraph(`Xin chào ${strong(name)},`);
-
-// ── Tài khoản ───────────────────────────────────────────────────────────────
 
 export function verificationCodeMail(input: {
   email: string;
@@ -120,7 +97,6 @@ export function verificationCodeMail(input: {
       : "đặt lại mật khẩu";
   const greeting = input.name ? `Xin chào ${input.name},` : "Xin chào,";
   const html = layout({
-    // Không đưa mã vào dòng xem trước: dòng này hiện cả trên màn hình khóa, thông báo hộp thư.
     preheader: `Mã xác thực để ${action}, hiệu lực trong 10 phút.`,
     title,
     body: `${paragraph(escapeHtml(greeting))}${paragraph(`Nhập mã dưới đây để ${action}. Mã có hiệu lực trong <strong style="color:${color.ink}">10 phút</strong>.`)}<div style="margin:22px 0 8px;padding:18px 12px;text-align:center;background:${color.soft};border:1px dashed ${color.softBorder};border-radius:12px;font-size:32px;line-height:1;letter-spacing:10px;font-weight:700;color:${color.ink}">${escapeHtml(input.code)}</div>`,
@@ -158,10 +134,6 @@ export function registrationSuccessMail(input: {
   };
 }
 
-/**
- * Báo mật khẩu vừa thay đổi. `via`: "reset" là đặt lại qua quên mật khẩu (mọi thiết bị bị đăng
- * xuất), "change" là tự đổi khi đang đăng nhập (thiết bị đang dùng vẫn đăng nhập).
- */
 export function passwordChangedMail(input: {
   email: string;
   name: string;
@@ -190,7 +162,6 @@ export function passwordChangedMail(input: {
   };
 }
 
-/** Báo tài khoản đã bị xóa vĩnh viễn theo yêu cầu của chính chủ tài khoản. */
 export function accountDeletedMail(input: {
   email: string;
   name: string;
@@ -212,7 +183,6 @@ export function accountDeletedMail(input: {
   };
 }
 
-/** Thông báo của quản trị viên: khóa, mở khóa tài khoản hoặc gia phả, đổi vai trò. Lý do luôn hiện rõ. */
 export function adminNoticeMail(input: {
   email: string;
   name: string;
@@ -237,23 +207,14 @@ export function adminNoticeMail(input: {
   };
 }
 
-// ── Gia phả và quyền ────────────────────────────────────────────────────────
-
-/**
- * Lời mời vào gia phả, hoặc lời mời liên kết hồ sơ khi người nhận đã là thành viên (`alreadyMember`).
- * Tên hồ sơ, nhánh truyền dạng nhãn đã có mã số, ví dụ "#12 Lê Văn An".
- */
 export function treeInvitationMail(input: {
   email: string;
   inviterName: string;
   treeName: string;
   personName: string | null;
-  /** Các nhánh được giao quản lý khi chấp nhận. */
   branchNames?: string[];
   canCreateEvent?: boolean;
-  /** Chỉ áp dụng khi người nhận chưa là thành viên. */
   canContributeArchive?: boolean;
-  /** Người nhận đã ở trong gia phả: lời mời chỉ để liên kết hồ sơ, giao thêm quyền. */
   alreadyMember?: boolean;
   url: string;
   expiresAt: Date;
@@ -278,7 +239,6 @@ export function treeInvitationMail(input: {
   ].filter((item): item is string => Boolean(item));
   const branches = input.branchNames ?? [];
   const rows: Array<[string, string]> = [
-    // Lời mời chỉ để liên kết đã nêu tên hồ sơ ở câu đầu.
     ...(input.personName && !linkOnly ? [["Hồ sơ", input.personName] as [string, string]] : []),
     ...(branches.length ? [["Quản lý nhánh", branches.join(", ")] as [string, string]] : []),
     ...(permissions.length ? [["Quyền", permissions.join(", ")] as [string, string]] : []),
@@ -303,7 +263,6 @@ export function treeDeletedMail(input: {
   name: string;
   treeName: string;
   deletedByName: string;
-  /** Người nhận là chính người xóa: email là xác nhận. */
   isActor: boolean;
   deletedAt: Date;
 }): MailMessage {
@@ -382,7 +341,6 @@ export function accessRequestDecidedMail(input: {
   name: string;
   treeName: string;
   approved: boolean;
-  /** Mô tả yêu cầu, ví dụ "Mời an@example.com, liên kết hồ sơ Lê Văn An". */
   summary: string;
   reason: string | null;
   url: string;
@@ -410,8 +368,6 @@ export function accessRequestDecidedMail(input: {
   };
 }
 
-// ── Sự kiện ─────────────────────────────────────────────────────────────────
-
 const eventRows = (input: {
   treeName: string;
   startAt: Date;
@@ -422,7 +378,6 @@ const eventRows = (input: {
   ...(input.location ? [["Địa điểm", input.location] as [string, string]] : []),
 ];
 
-/** Lời mời tham gia sự kiện. `reinvited`: mời lại người đã từ chối. */
 export function eventInvitationMail(input: {
   email: string;
   inviterName: string;
@@ -503,7 +458,6 @@ export function eventUpdatedMail(input: {
   email: string;
   eventTitle: string;
   treeName: string;
-  /** Từng thay đổi: nhãn, giá trị cũ, giá trị mới. */
   changes: Array<{ label: string; before: string; after: string }>;
   url: string;
 }): MailMessage {

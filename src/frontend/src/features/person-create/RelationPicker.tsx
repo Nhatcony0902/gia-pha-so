@@ -30,25 +30,19 @@ import { permissionSets } from "../family-tree/permissions";
 import { useKinshipTerms } from "../kinship/useKinship";
 import { CardHeader } from "../overview/CardHeader";
 
-/** "NONE": trưởng họ thêm người chưa gắn vào cây (một nhánh riêng). */
 export type RelationKind = "CHILD" | "SPOUSE" | "PARENT" | "NONE";
 
-/** Quan hệ gắn kèm khi tạo người mới. Số thứ tự để dạng chuỗi như ô chọn. */
 export type RelationValue = {
   kind: RelationKind;
-  /** Người thân khi là vợ/chồng hoặc bố/mẹ của người đó. */
   anchorPersonId: string;
-  /** Khi là con: bố và mẹ, để trống được một trong hai. */
   fatherId: string;
   motherId: string;
-  /** Con ruột/nuôi (khi là con), bố/mẹ ruột/nuôi (khi là bố/mẹ). */
   parentKind: ParentKind;
   birthOrder: string;
   marriageStatus: MarriageStatus;
   marriageOrder: string;
 };
 
-/** Giá trị ban đầu theo đường dẫn (?relation=CHILD|SPOUSE|PARENT&anchor=...). */
 export function initialRelation(params: URLSearchParams): RelationValue {
   const kind = params.get("relation");
   return {
@@ -63,7 +57,6 @@ export function initialRelation(params: URLSearchParams): RelationValue {
   };
 }
 
-/** Cây đang xem, bỏ những người và quan hệ mà bản nháp sẽ xóa. */
 function liveTree(graph: FamilyTreeGraph) {
   const changes = draftChangesOf(graph);
   const edges = graph.edges.filter(
@@ -83,13 +76,8 @@ const spouseIdsOf = (edges: readonly PrimitiveRelationship[], personId: string) 
 
 const parentIdsOf = (value: RelationValue) => [value.fatherId, value.motherId].filter(Boolean);
 
-/** Id tạm của người mới trong các dãy thứ tự (chưa có id thật). */
 const NEW_ID = "__new__";
 
-/**
- * Điền giá trị mặc định khi đổi quan hệ hay người thân: mở trang từ "Thêm con" của một người thì
- * người đó thành bố hoặc mẹ theo giới tính; con thứ mấy và lần kết hôn mặc định là sau cùng.
- */
 export function withRelationDefaults(graph: FamilyTreeGraph, value: RelationValue): RelationValue {
   const { edges, byId } = liveTree(graph);
   let next = value;
@@ -113,10 +101,6 @@ export function withRelationDefaults(graph: FamilyTreeGraph, value: RelationValu
   };
 }
 
-/**
- * Bố mẹ đang có của `childId` làm người mới (giới tính `gender`) không thêm được, vì một người có
- * nhiều nhất một bố và một mẹ (tính cả ruột và nuôi). Trả lời nhắn, hoặc null nếu thêm được.
- */
 function parentProblem(
   edges: readonly PrimitiveRelationship[],
   byId: ReadonlyMap<string, PersonNode>,
@@ -135,7 +119,6 @@ function parentProblem(
   );
   if (same)
     return `${name} đã có ${gender === "MALE" ? "bố" : "mẹ"} là ${same.fullName}. Một người có nhiều nhất một bố và một mẹ`;
-  // Quy tắc cố định: dâu/rể (chưa có bố mẹ trong cây, vợ/chồng có bố mẹ trong cây) không thêm tổ tiên.
   const hasParents = (id: string) =>
     edges.some((edge) => edge.type === "PARENT_CHILD" && edge.toPersonId === id);
   if (!parents.length && spouseIdsOf(edges, childId).some(hasParents))
@@ -143,10 +126,6 @@ function parentProblem(
   return null;
 }
 
-/**
- * Đổi lựa chọn trên form thành quan hệ gửi lên máy chủ. Thiếu hoặc sai thì trả lời nhắn để báo,
- * trước khi gửi (máy chủ vẫn kiểm lại). `newGender`: giới tính đang chọn của người mới.
- */
 export function relationToRequest(
   graph: FamilyTreeGraph,
   value: RelationValue,
@@ -161,7 +140,6 @@ export function relationToRequest(
   if (value.kind === "CHILD") {
     const parents = parentIdsOf(value);
     if (!parents.length) return fail("Hãy chọn bố hoặc mẹ của người mới (để trống được một trong hai)");
-    // Người làm mốc phải thuộc nhánh người dùng quản lý; người còn lại chỉ cần là vợ/chồng trong nhánh.
     const anchor = parents.find((id) => sets.addRelative.has(id));
     if (!anchor) return fail("Cần ít nhất một trong bố, mẹ là người thuộc nhánh bạn quản lý");
     const order = Number(value.birthOrder);
@@ -212,7 +190,6 @@ function Label({ children, required }: { children: React.ReactNode; required?: b
   );
 }
 
-/** Một dòng trong danh sách người thân: số thứ tự (nếu có), ảnh, mã, tên, năm sinh – mất. */
 function RelativeRow({
   person,
   order,
@@ -222,7 +199,6 @@ function RelativeRow({
   person?: PersonNode | undefined;
   order?: number | null;
   note?: string | null;
-  /** Dòng của người mới: họ tên và giới tính đang nhập. */
   newPerson?: { name: string; gender: Gender | "" };
 }) {
   const years = person ? lifespanText(person) : null;
@@ -272,19 +248,12 @@ function RelativeList({ title, empty, children }: { title: string; empty?: strin
   );
 }
 
-/** Danh sách theo thứ tự, người mới chèn vào vị trí `order` (tính từ 1). */
 function withNewAt(ids: string[], order: number) {
   const rows = [...ids];
   rows.splice(Math.max(0, Math.min(order, rows.length + 1) - 1), 0, NEW_ID);
   return rows;
 }
 
-/**
- * Gắn người mới vào cây ngay khi tạo: con (chọn bố, mẹ), vợ/chồng, hoặc bố/mẹ của một người.
- * Chọn người thân thì hiện luôn những người đang có ở vị trí đó (các con, các vợ/chồng, bố mẹ),
- * và người mới được xếp vào danh sách theo thứ tự đang chọn. Người không phải trưởng họ chỉ chọn
- * được người trong nhánh mình quản lý.
- */
 export function RelationPicker({
   graph,
   value,
@@ -295,7 +264,6 @@ export function RelationPicker({
   graph: FamilyTreeGraph;
   value: RelationValue;
   onChange: (value: RelationValue) => void;
-  /** Họ tên và giới tính đang nhập của người mới, để hiện trong danh sách và kiểm bố/mẹ. */
   newName: string;
   newGender: Gender | "";
 }) {
@@ -304,7 +272,6 @@ export function RelationPicker({
   const sets = permissionSets(graph.permissions);
   const isOwner = graph.permissions.isOwner;
   const newPerson = { name: newName, gender: newGender };
-  // Đổi quan hệ, người thân hay bố/mẹ thì điền lại số thứ tự mặc định.
   const onChange = (next: RelationValue) =>
     setValue(
       next.kind !== value.kind ||
@@ -320,10 +287,6 @@ export function RelationPicker({
   const spousesOf = (id: string) =>
     spouseIdsOf(edges, id).map((spouseId) => byId.get(spouseId)).filter((person) => person !== undefined);
 
-  /**
-   * Người chọn được làm bố (hoặc mẹ). Đã chọn người kia thì chỉ là vợ/chồng của người kia. Phải có
-   * ít nhất một người thuộc nhánh mình quản lý; người còn lại có thể là dâu/rể trong nhánh.
-   */
   const parentChoices = (role: "father" | "mother", otherId: string) => {
     const fits = (person: PersonNode) =>
       role === "father" ? person.gender !== "FEMALE" : person.gender !== "MALE";
@@ -341,8 +304,6 @@ export function RelationPicker({
           spouseIdsOf(edges, person.id).some((id) => sets.addRelative.has(id))),
     );
   };
-  // Bố/mẹ của: chỉ hiện người còn nhận thêm được bố/mẹ có giới tính của người mới (chưa đủ bố mẹ,
-  // chưa có bố khi người mới là nam / chưa có mẹ khi là nữ, không phải dâu/rể).
   const anchors = nodes.filter((person) =>
     value.kind === "PARENT"
       ? sets.parentEditable.has(person.id) && !parentProblem(edges, byId, person.id, newGender)
@@ -386,7 +347,6 @@ export function RelationPicker({
       />
     </div>
   );
-  /** Ô chọn ruột / nuôi (con ruột hay nuôi, bố mẹ ruột hay nuôi). */
   const parentKindField = (label: string) => (
     <div className={formLabelClass}>
       <Label required>{label}</Label>
@@ -402,7 +362,6 @@ export function RelationPicker({
     </div>
   );
 
-  // Con: dãy con của đúng cặp bố mẹ đã chọn (chỉ chọn mẹ thì là con riêng của mẹ).
   const parents = parentIdsOf(value);
   const numbered = parents.length ? numberedSiblings(edges, parents) : [];
   const unnumbered = parents.length
@@ -416,7 +375,6 @@ export function RelationPicker({
       ? `Con chung của ${byId.get(value.fatherId)?.fullName} và ${byId.get(value.motherId)?.fullName}`
       : `Con riêng của ${byId.get(parents[0] ?? "")?.fullName ?? ""}`;
 
-  // Vợ/chồng và bố mẹ đang có của người thân.
   const anchor = byId.get(value.anchorPersonId);
   const marriages = anchor ? numberedMarriages(edges, anchor.id) : [];
   const unnumberedSpouses = anchor
@@ -463,7 +421,6 @@ export function RelationPicker({
 
       {value.kind === "CHILD" ? (
         <div className="grid gap-4">
-          {/* Hai cột: quan hệ | ruột/nuôi, bố | mẹ, con thứ mấy. */}
           <div className="grid gap-4 md:grid-cols-2">
             {kindField}
             {parentKindField("Con ruột hay con nuôi")}

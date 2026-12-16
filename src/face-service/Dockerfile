@@ -9,7 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Thư viện hệ thống mà OpenCV (cài kèm InsightFace) cần khi import.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libxcb1 \
   && rm -rf /var/lib/apt/lists/*
@@ -17,7 +16,6 @@ RUN apt-get update \
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install -r requirements.txt -r requirements-dev.txt
 
-# Tải model lúc build (khoảng vài trăm MB) để container chạy không cần mạng.
 COPY app ./app
 RUN python -m app.download_model && chmod -R a+rX "$FACE_MODEL_ROOT"
 

@@ -1,10 +1,3 @@
-/**
- * Chạy bộ câu hỏi đánh giá chatbot và ghi báo cáo vào docs/ai/eval-results/ (LMS-016).
- *   npm run ai:eval -w @family-tree/api
- *   npm run ai:eval -w @family-tree/api -- --only Q01,Q13 --no-search
- *   npm run ai:eval -w @family-tree/api -- --out .cache/eval-results --rpm 12
- * Cần đã seed dòng họ Lê Đình (npm run db:seed). Chấm tự động chỉ để sàng lọc, vẫn phải đọc lại câu trả lời.
- */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -37,14 +30,12 @@ async function loadFixture(name: string) {
 }
 
 const DEFAULT_ASKER = "minh@example.com";
-/** Bộ câu hỏi viết cho dòng họ Lê Đình (trưởng họ: hung.ledinh@example.com); mọi câu hỏi trong cây này. */
 const DEFAULT_TREE = "seed-tree-le-dinh-an-phu";
 const { flags } = parseArgs(process.argv.slice(2));
 const only =
   typeof flags.only === "string" ? new Set(flags.only.split(",")) : null;
 const questions = evalQuestions.filter((q) => !only || only.has(q.id));
 const noSearch = Boolean(flags["no-search"]);
-// --rpm <số>: số lần gọi model chat tối đa mỗi phút (mặc định DEFAULT_CLI_RPM).
 const rpm =
   typeof flags.rpm === "string" && Number(flags.rpm) > 0
     ? Number(flags.rpm)
@@ -62,7 +53,6 @@ type Row = {
   grade: { pass: boolean; failures: string[] };
 };
 const rows: Row[] = [];
-/** Hết quota trong ngày thì dừng, không thử lại từng câu (mỗi câu mất gần 2 phút chờ). */
 let quotaExhausted = false;
 
 try {
@@ -93,8 +83,6 @@ try {
         question: question.question,
         image,
       });
-      // Người dùng thấy cả các nút lựa chọn (khi chatbot hỏi lại) và thẻ "Hồ sơ liên quan" (họ tên
-      // đầy đủ của người có link, kể cả khi câu trả lời viết "[anh Hùng](…)").
       const grade = gradeAnswer(
         question,
         [
@@ -215,7 +203,6 @@ ${r.result.trace.map((t) => `- \`${t.name}(${JSON.stringify(t.args)})\`${t.error
   )
   .join("")}`;
 
-// --out <thư mục>: ghi báo cáo chỗ khác (tính từ thư mục đang chạy lệnh).
 const dir =
   typeof flags.out === "string"
     ? pathToFileURL(`${resolve(flags.out)}/`)

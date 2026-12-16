@@ -13,17 +13,14 @@ import { AccountDeletionService } from "../account-deletion.service.js";
 const codeOf = (error: unknown) =>
   (error as { getResponse(): { code?: string } }).getResponse().code;
 
-/** Tự xóa tài khoản trên DB thật (`npm run test:db`). */
 describe("Xóa tài khoản", { skip: !dbTestsEnabled }, () => {
   let fx: DbFixture;
   let deletion: AccountDeletionService;
   const invalidated: string[] = [];
-  /** Mã OTP cuối cùng đã "gửi" theo email. */
   const sentCodes = new Map<string, string>();
   const deletedIds: string[] = [];
   let nextCode = 9000;
 
-  /** Người trong gia phả, liên kết với tài khoản `userId` (MEMBER). */
   const linkedMember = async (key: string, privateFields: string[] = []) => {
     const userId = await fx.member(key);
     const person = await fx.prisma.person.create({
@@ -143,15 +140,12 @@ describe("Xóa tài khoản", { skip: !dbTestsEnabled }, () => {
     assert.equal(await fx.prisma.asset.count({ where: { ownerUserId: userId } }), 0);
     assert.equal(await fx.prisma.changeSet.count({ where: { authorId: userId } }), 0);
     assert.equal(await fx.prisma.notification.count({ where: { userId } }), 0);
-    // Hồ sơ trong gia phả vẫn còn, trường Riêng tư bị xóa vì không còn ai liên kết.
     const person = await fx.prisma.person.findUniqueOrThrow({ where: { id: personId } });
     assert.equal(person.phone, null);
     assert.equal(person.hometown, "Nam Định");
     assert.deepEqual(person.privateFields, []);
-    // Sự kiện chuyển cho trưởng họ.
     const moved = await fx.prisma.familyEvent.findUniqueOrThrow({ where: { id: event.id } });
     assert.equal(moved.createdById, fx.ownerId);
-    // Nhật ký, lịch sử và thông báo cho trưởng họ.
     const left = await fx.prisma.auditLog.findFirst({
       where: { treeId: fx.treeId, action: "MEMBER_LEFT", entityId: userId },
     });
@@ -179,6 +173,10 @@ describe("Xóa tài khoản", { skip: !dbTestsEnabled }, () => {
   it("tài khoản chỉ có Google: xác nhận bằng mã gửi qua email", async () => {
     const userId = await fx.member("google");
     deletedIds.push(userId);
+    await fx.prisma.user.update({
+      where: { id: userId },
+      data: { googleSubject: `google-sub-${userId}`, passwordHash: null },
+    });
     const email = (await fx.prisma.user.findUniqueOrThrow({ where: { id: userId } })).email;
 
     assert.equal((await deletion.status(userId)).method, "EMAIL_CODE");

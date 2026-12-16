@@ -1,8 +1,6 @@
 const dayFormat = new Intl.DateTimeFormat("vi-VN", { day: "2-digit" });
-/** "Th 12": ngắn để vừa ô ngày (Intl cho "Tháng 12", quá dài). */
 const monthLabel = (date: Date) => `Th ${date.getMonth() + 1}`;
 
-/** Ô ngày kiểu tờ lịch: tháng nhỏ trên dải màu, ngày to bên dưới. */
 export function DateBadge({ date, tone }: { date: Date; tone: string }) {
   return (
     <span

@@ -23,10 +23,6 @@ const notFound = () =>
 
 type Row = ChangeSet & { ops: Parameters<typeof opFromStored>[0][] };
 
-/**
- * Yêu cầu chỉnh sửa ở trang của trưởng họ: bản nháp đã gửi duyệt, duyệt (ghi vào cây) hoặc
- * từ chối kèm lý do (bản nháp về lại cho tác giả sửa). Chỉ trưởng họ.
- */
 @Injectable()
 export class ChangeRequestsService {
   constructor(
@@ -56,7 +52,6 @@ export class ChangeRequestsService {
     const overlapsOf = this.overlapFinder(pending, base, names);
     const summarize = (row: Row, live: boolean): ChangeRequestSummary => {
       const ops = row.ops.map(opFromStored);
-      // Nhãn tính trên cây hiện tại; với yêu cầu đã duyệt chỉ dùng nhãn, không xét trạng thái.
       const all = applyOps(base, ops).changes.ops;
       const statuses = live ? all : [];
       return {
@@ -96,7 +91,6 @@ export class ChangeRequestsService {
     };
   }
 
-  /** Duyệt: ghi bản nháp vào cây với người duyệt là trưởng họ, rồi báo tác giả. */
   async approve(
     treeId: string,
     changeSetId: string,
@@ -114,7 +108,6 @@ export class ChangeRequestsService {
     return { success: true, changeCount };
   }
 
-  /** Từ chối kèm lý do: bản nháp về lại trạng thái đang soạn để tác giả sửa rồi gửi lại. */
   async reject(treeId: string, changeSetId: string, userId: string, body: { reason?: string | null }) {
     await this.access.owner(treeId, userId);
     const row = await this.pendingRow(treeId, changeSetId);
@@ -140,7 +133,6 @@ export class ChangeRequestsService {
         entityId: row.id,
         details: { reason, opCount: row.ops.length },
       });
-      // Từ chối có email kèm lý do (duyệt thì chỉ báo trong ứng dụng).
       if (row.authorId !== userId) {
         const [author, owner, tree] = await Promise.all([
           tx.user.findUnique({ where: { id: row.authorId }, select: { name: true, email: true } }),
@@ -199,7 +191,6 @@ export class ChangeRequestsService {
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
-  /** Các bản nháp chờ duyệt khác cùng đụng tới người hoặc quan hệ của một bản nháp. */
   private overlapFinder(rows: Row[], base: BaseTree, names: Map<string, string>) {
     const touched = new Map(rows.map((row) => [row.id, touchedIds(row.ops.map(opFromStored) as DraftOp[])]));
     const label = (id: string) => {
@@ -239,7 +230,6 @@ export class ChangeRequestsService {
         actionUrl,
       },
     });
-    // Thông báo "có yêu cầu mới" của trưởng họ đã xử lý xong.
     await this.prisma.notification.updateMany({
       where: { userId: ownerId, actionUrl: { contains: row.id }, readAt: null },
       data: { readAt: new Date() },

@@ -1,13 +1,7 @@
 import type { ExportFormat } from "./diagram-export";
 
-/**
- * Chụp bản vẽ sơ đồ thành ảnh trên trình duyệt. Thư viện chụp chỉ được tải khi người dùng xuất
- * ảnh, để không làm nặng lần mở trang.
- */
-
 type Size = { width: number; height: number };
 
-/** Chụp `element` (kích thước `size`) thành canvas với `scale` điểm ảnh mỗi px. */
 export async function captureCanvas(
   element: HTMLElement,
   size: Size,
@@ -22,7 +16,6 @@ export async function captureCanvas(
   },
 ) {
   const { domToCanvas } = await import("modern-screenshot");
-  // Phông chữ chưa tải xong thì chữ trong ảnh sẽ dùng phông dự phòng.
   await document.fonts.ready;
   return domToCanvas(element, {
     width: size.width,
@@ -34,11 +27,6 @@ export async function captureCanvas(
   });
 }
 
-/**
- * Chụp `element` thành file SVG. Chữ vẫn là chữ (phóng to không vỡ), phông chữ và ảnh đại
- * diện được nhúng vào file. Nội dung nằm trong <foreignObject>, nên mở tốt trên trình duyệt;
- * một số phần mềm vẽ có thể không sửa được từng phần.
- */
 export async function captureSvg(
   element: HTMLElement,
   size: Size,
@@ -47,7 +35,6 @@ export async function captureSvg(
     onProgress,
   }: { background: string | null; onProgress?: (done: number, total: number) => void },
 ) {
-  // domToSvg của thư viện chỉ bọc ảnh PNG trong SVG; bản foreignObject mới giữ chữ dạng vector.
   const { domToForeignObjectSvg } = await import("modern-screenshot");
   await document.fonts.ready;
   const svg = await domToForeignObjectSvg(element, {
@@ -63,7 +50,6 @@ export async function captureSvg(
   });
 }
 
-/** Đóng gói canvas thành file PNG hoặc JPG. */
 export function canvasToFile(canvas: HTMLCanvasElement, format: Exclude<ExportFormat, "svg">) {
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
@@ -75,7 +61,6 @@ export function canvasToFile(canvas: HTMLCanvasElement, format: Exclude<ExportFo
   );
 }
 
-/** Lưu file về máy. */
 export function saveFile(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -84,11 +69,9 @@ export function saveFile(blob: Blob, fileName: string) {
   document.body.append(link);
   link.click();
   link.remove();
-  // Để trình duyệt kịp bắt đầu tải trước khi thu hồi URL.
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-/** Trả bộ nhớ của canvas lớn ngay, không chờ dọn rác. */
 export function releaseCanvas(canvas: HTMLCanvasElement) {
   canvas.width = 0;
   canvas.height = 0;

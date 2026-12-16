@@ -10,10 +10,6 @@ import {
 } from "../../lib/ui-classes";
 import { REASON_MAX_LENGTH, reasonSchema, type ReasonInput } from "./format";
 
-/**
- * Hộp xác nhận thao tác quản trị. Lý do bắt buộc: lưu vào nhật ký và gửi cho người bị ảnh hưởng
- * qua thông báo và email.
- */
 export function ReasonDialog({
   title,
   description,

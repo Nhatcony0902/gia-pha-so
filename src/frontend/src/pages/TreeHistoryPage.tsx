@@ -40,13 +40,6 @@ const kindIcon: Record<string, LucideIcon> = {
   ACCOUNT: Link2,
 };
 
-/**
- * Yêu cầu chỉnh sửa và lịch sử thay đổi trên cùng một trang, mỗi phần một thẻ: trên là bản nháp
- * chờ trưởng họ duyệt (chỉ trưởng họ thấy, `?changeSet=…` cuộn tới một yêu cầu), dưới là lịch sử
- * thay đổi (mọi thành viên xem được, bộ lọc theo thành viên, người thực hiện, loại thay đổi nằm
- * trong thẻ). Yêu cầu phân quyền và lời mời nằm ở trang Phân quyền & liên
- * kết; đường dẫn cũ `?view=access&request=…` chuyển sang đó.
- */
 export function TreeHistoryPage() {
   const { treeId = "" } = useParams();
   const [params] = useSearchParams();
@@ -86,8 +79,6 @@ function TreeHistory({ treeId }: { treeId: string }) {
     kind: kinds.join(",") || undefined,
   };
   const changes = useTreeChanges(treeId, filter);
-  // Người làm: gom từ các thay đổi đã tải (thành viên không xem được danh sách tài khoản).
-  // Giữ cả người đã thấy trước đó để lọc theo một người không làm mất các lựa chọn khác.
   const knownActors = useRef(new Map<string, { name: string; code: number | null }>());
   for (const entry of changes.entries)
     if (entry.actor.id)
@@ -104,8 +95,6 @@ function TreeHistory({ treeId }: { treeId: string }) {
     setActorId("");
   };
 
-  // Thanh trượt ngày bên phải (giống trang Dòng thời gian): một mốc cho mỗi khối lịch sử đã tải,
-  // cùng thứ tự với `ChangeList` (khối có `data-post-index`).
   const historyRef = useRef<HTMLElement>(null);
   const batchDates = useMemo(
     () => groupByBatch(changes.entries).map((batch) => batch.createdAt),
@@ -117,7 +106,6 @@ function TreeHistory({ treeId }: { treeId: string }) {
       ?.scrollIntoView({ block: "start" });
   }, []);
 
-  // Cuộn gần tới cuối thì tự tải thêm.
   const sentinel = useAutoLoad({
     hasMore: Boolean(changes.hasNextPage),
     loading: changes.isFetching,
@@ -133,7 +121,6 @@ function TreeHistory({ treeId }: { treeId: string }) {
         ]}
         headerClassName={pageHeaderClass}
       />
-      {/* Nội dung giữa, thanh trượt ngày sát phải (giống trang Dòng thời gian). */}
       <div className="grid items-start lg:grid-cols-[minmax(0,1fr)_3.5rem]">
         <div className="mx-auto grid w-full max-w-[56rem] min-w-0 gap-6 px-4 py-6 lg:px-6">
           {isOwner && (

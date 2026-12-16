@@ -17,10 +17,6 @@ async function bootstrap() {
     credentials: true,
   });
   app.use(cookieParser());
-  // Route chat nhận ảnh base64 (LMS-019) nên cần body lớn hơn mặc định 100 KB. Đăng ký trước
-  // body parser mặc định của Nest; request đã parse thì parser mặc định bỏ qua.
-  // Phải bọc trong hàm có tên khác: Nest thấy middleware tên "jsonParser" thì tưởng đã có
-  // parser JSON và không đăng ký parser mặc định nữa, mọi route khác sẽ mất body.
   const chatJsonParser = json({ limit: CHAT_BODY_LIMIT });
   app.use(
     "/api/trees/:treeId/chat",
@@ -28,7 +24,6 @@ async function bootstrap() {
       chatJsonParser(req, res, next);
     },
   );
-  // Đọc ảnh, PDF gia phả (Task 21): file base64 tới 8 MB.
   const extractJsonParser = json({ limit: EXTRACT_BODY_LIMIT });
   app.use(
     "/api/trees/:treeId/ai/extract",

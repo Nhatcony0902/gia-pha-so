@@ -3,10 +3,6 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { compactDangerButtonClass, compactSecondaryButtonClass } from "../../lib/ui-classes";
 
-/**
- * Hộp xác nhận từ chối một yêu cầu, kèm lý do không bắt buộc (người gửi sẽ thấy).
- * Cùng kiểu với hộp xác nhận chung (giữa màn hình, biểu tượng tròn, hai nút).
- */
 export function RejectDialog({
   title,
   message,

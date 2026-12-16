@@ -1,12 +1,10 @@
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
 import type { ArchiveLimits } from "@family-tree/shared-types";
 
-/** Ảnh, video, tài liệu: giới hạn dung lượng mỗi file. */
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const VIDEO_MAX_BYTES = 20 * 1024 * 1024;
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
-/** Định dạng Cloudinary nhận cho ảnh và video (gửi kèm chữ ký, Cloudinary tự chặn định dạng khác). */
 export const IMAGE_FORMATS = [
   "jpg",
   "jpeg",
@@ -23,7 +21,6 @@ export const VIDEO_FORMATS = ["mp4", "mov", "webm", "m4v", "3gp"];
 
 type Signature = "pdf" | "zip" | "ole" | "rtf" | "text";
 
-/** Tài liệu nhận được: đuôi file → kiểu MIME và dấu hiệu nội dung phải khớp. */
 const DOCUMENTS: Record<string, { mime: string; signature: Signature }> = {
   pdf: { mime: "application/pdf", signature: "pdf" },
   doc: { mime: "application/msword", signature: "ole" },
@@ -67,7 +64,6 @@ export const ARCHIVE_LIMITS: ArchiveLimits = {
   documentFormats: DOCUMENT_FORMATS,
 };
 
-/** Kiểu được mở ngay trong trình duyệt. Kiểu khác luôn tải về, tránh chạy nội dung lạ. */
 const INLINE_MIME = new Set(["application/pdf", "text/plain", "text/csv"]);
 export const canOpenInline = (mimeType: string | null) =>
   Boolean(mimeType && INLINE_MIME.has(mimeType));
@@ -89,18 +85,16 @@ function matchesSignature(buffer: Buffer, signature: Signature) {
     case "rtf":
       return buffer.subarray(0, 5).toString("latin1") === "{\\rtf";
     case "text": {
-      // Văn bản thuần: không có byte 0, không mở đầu như file chạy được.
       const head = buffer.subarray(0, 4096);
       if (head.includes(0)) return false;
       return !(
-        startsWith(head, [0x4d, 0x5a]) || // MZ (Windows)
-        startsWith(head, [0x7f, 0x45, 0x4c, 0x46]) // ELF
+        startsWith(head, [0x4d, 0x5a]) ||
+        startsWith(head, [0x7f, 0x45, 0x4c, 0x46])
       );
     }
   }
 }
 
-/** Đuôi file viết thường, không có dấu chấm. */
 export function extensionOf(fileName: string) {
   const match = /\.([A-Za-z0-9]{1,10})$/.exec(fileName.trim());
   return match ? match[1]!.toLowerCase() : "";
@@ -112,10 +106,6 @@ const unsupported = () =>
     message: `Chỉ nhận tài liệu ${DOCUMENT_FORMATS.join(", ")}. Ảnh và video hãy tải theo loại tương ứng`,
   });
 
-/**
- * Kiểm tra tài liệu tải lên: đuôi file nằm trong danh sách cho phép và nội dung khớp đuôi file
- * (chặn file chạy được đổi tên). Không tin kiểu MIME trình duyệt gửi.
- */
 export function inspectDocument(fileName: string, buffer: Buffer) {
   const format = extensionOf(fileName);
   const rule = DOCUMENTS[format];
@@ -140,7 +130,6 @@ export const tooLarge = (limit: number) =>
     message: `Tệp vượt quá ${Math.round(limit / 1024 / 1024)} MB`,
   });
 
-/** Ảnh, video đã tải lên Cloudinary: kiểm tra dung lượng và định dạng trình duyệt báo lại. */
 export function assertMediaMeta(
   kind: "IMAGE" | "VIDEO",
   meta: { bytes?: number | null; format?: string | null },
@@ -161,7 +150,6 @@ export type AssetScope =
   | { source: "PROFILE"; personId: string }
   | { source: "PROFILE"; ownerUserId: string };
 
-/** Thư mục trên Cloudinary của từng nơi chứa tư liệu. */
 export function folderOf(scope: AssetScope) {
   if (scope.source === "ARCHIVE") return `gia-pha-so/trees/${scope.treeId}/archive`;
   if (scope.source === "EVENT")
@@ -170,10 +158,6 @@ export function folderOf(scope: AssetScope) {
   return `gia-pha-so/users/${scope.ownerUserId}`;
 }
 
-/**
- * Ảnh, video trình duyệt báo đã tải lên phải nằm đúng tài khoản Cloudinary, đúng loại và đúng
- * thư mục đã ký, để không ai đăng ký được file của nơi khác.
- */
 export function assertUploadedTo(
   input: { url: string; publicId: string },
   options: { cloudName: string; resourceType: "image" | "video"; folder: string },
@@ -190,14 +174,9 @@ export function assertUploadedTo(
     });
 }
 
-/** Ảnh thu nhỏ Wikimedia: chỉ nhận các cỡ chuẩn (https://w.wiki/GHai), cỡ khác báo lỗi 400. */
 const WIKIMEDIA_THUMB = /^(https:\/\/(?:upload|thumb)\.wikimedia\.org\/.+\/thumb\/.+\/)(\d+)px-([^/]+)$/;
 const WIKIMEDIA_THUMB_WIDTH = 500;
 
-/**
- * Ảnh thu nhỏ: Cloudinary thì chèn phép biến đổi ngay sau `/upload/`; ảnh thu nhỏ Wikimedia (ảnh
- * mẫu) thì đổi sang cỡ chuẩn nhỏ hơn.
- */
 export function thumbnailOf(asset: {
   kind: string;
   url: string;
@@ -224,15 +203,12 @@ export function thumbnailOf(asset: {
   return null;
 }
 
-/** Tiêu đề: bỏ khoảng trắng thừa, rỗng thành null, cắt độ dài. */
 export function cleanText(value: string | null | undefined, max: number) {
   const text = value?.replace(/\s+/g, " ").trim();
   return text ? text.slice(0, max) : null;
 }
 
-/** Tên tệp tải lên (bỏ đường dẫn, ký tự điều khiển) để làm tiêu đề mặc định. */
 export function cleanFileName(name: string) {
   const base = name.split(/[\\/]/).pop() ?? "";
-  // eslint-disable-next-line no-control-regex
   return cleanText(base.replace(/[\u0000-\u001f\u007f]/g, ""), 300);
 }

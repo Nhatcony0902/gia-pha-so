@@ -63,18 +63,25 @@ describe("seed: công cụ", () => {
 
   it("dựng hồ sơ: ngày tháng, tháng nhuận, tọa độ, trường Riêng tư sai thì báo lỗi", () => {
     const base = { id: "x", name: "Người thử", gender: "MALE" as const };
-    assert.throws(() => personData({ ...base, birth: "1990-02-30" }));
-    assert.throws(() => personData({ ...base, birth: "1990/02/01" }));
-    // Năm 1991 âm lịch không có tháng 5 nhuận (năm 1990 mới có).
-    assert.throws(() => personData({ ...base, death: { date: "1991-05-10", calendar: "LUNAR", leap: true } }));
-    assert.throws(() => personData({ ...base, location: { latitude: 21, longitude: 105 } }));
-    assert.throws(() => personData({ ...base, privateFields: ["email" as never] }));
-    assert.throws(() => personData({ ...base, birth: "2000", death: { date: "1990", calendar: "SOLAR" } }));
+    assert.throws(() => personData({ ...base, birth: "1990-02-30" }), /Ngày của ngày sinh không có trong tháng 2\/1990/);
+    assert.throws(() => personData({ ...base, birth: "1990/02/01" }), /Ngày trong seed không hợp lệ: "1990\/02\/01"/);
+    assert.throws(
+      () => personData({ ...base, death: { date: "1991-05-10", calendar: "LUNAR", leap: true } }),
+      /Năm 1991 âm lịch không có tháng 5 nhuận/,
+    );
+    assert.throws(
+      () => personData({ ...base, location: { latitude: 21, longitude: 105 } }),
+      /có tọa độ nhưng không có địa chỉ/,
+    );
+    assert.throws(() => personData({ ...base, privateFields: ["email" as never] }), /trường Riêng tư không hợp lệ: email/);
+    assert.throws(
+      () => personData({ ...base, birth: "2000", death: { date: "1990", calendar: "SOLAR" } }),
+      /ngày mất trước ngày sinh/,
+    );
     const ok = personData({ ...base, death: { date: "1990-05-10", calendar: "LUNAR", leap: true, place: "Hà Nội" } });
     assert.equal(ok.isDeceased, true);
     assert.equal(ok.deathLeap, true);
     assert.equal(ok.deathPlace, "Hà Nội");
-    // Người còn sống không có thông tin về mất.
     assert.equal(personData({ ...base }).burialPlace, null);
   });
 });

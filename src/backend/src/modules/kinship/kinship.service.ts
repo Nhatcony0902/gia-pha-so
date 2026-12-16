@@ -34,7 +34,6 @@ const ruleNotFound = () =>
     message: "Không tìm thấy bộ xưng hô",
   });
 
-/** Bảng từ đã lưu. Dữ liệu cũ có khóa không còn dùng thì bỏ qua khóa đó, không làm hỏng cả bộ. */
 function storedOverrides(value: Prisma.JsonValue): KinshipOverrides {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   const known = Object.fromEntries(Object.entries(value).filter(([key]) => isKinshipKey(key)));
@@ -42,7 +41,6 @@ function storedOverrides(value: Prisma.JsonValue): KinshipOverrides {
   return result.ok ? result.value : {};
 }
 
-/** Bộ xưng hô của từng tài khoản: chọn bộ có sẵn hoặc tự tạo (tối đa 10 bộ). */
 @Injectable()
 export class KinshipService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -90,7 +88,6 @@ export class KinshipService {
     };
   }
 
-  /** Bảng từ đang dùng, cho chatbot và cuốn gia phả. Không có tài khoản thì dùng bộ mặc định. */
   async overridesFor(userId: string | null | undefined): Promise<KinshipOverrides> {
     if (!userId) return { ...kinshipPreset(DEFAULT_KINSHIP_PRESET).overrides };
     try {
@@ -148,7 +145,6 @@ export class KinshipService {
     return this.settings(userId);
   }
 
-  /** Xóa bộ đang dùng thì quay về bộ có sẵn mặc định. */
   async deleteRule(userId: string, ruleId: string) {
     const rule = await this.prisma.kinshipRule.findFirst({
       where: { id: ruleId, userId },
